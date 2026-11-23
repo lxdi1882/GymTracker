@@ -1,0 +1,491 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import test from 'node:test';
+
+import { createWorkoutRepository } from '../src/storage/workout-repository.ts';
+
+const squat = 'barbell-squat';
+const deadlift = 'deadlift';
+const set = (weightKg, reps = 5) => ({ weightKg, reps });
+const at = (day, hour = 12) => new Date(2026, 10, day, hour);
+
+function adapter(db) {
+  const reads = [];
+  const writes = [];
+  return {
+    reads,
+    writes,
+    exec: async (sql) => db.exec(sql),
+    run: async (sql, ...params) => {
+      writes.push(sql);
+      return db.prepare(sql).run(...params);
+    },
+    first: async (sql, ...params) => {
+      reads.push({ sql, params });
+      return db.prepare(sql).get(...params) ?? null;
+    },
+    all: async (sql, ...params) => {
+      reads.push({ sql, params });
+      return db.prepare(sql).all(...params);
+    },
+  };
+}
+
+async function sandbox(t) {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  let now = at(22);
+  const sql = adapter(db);
+  const store = await createWorkoutRepository(sql, () => now);
+  return { db, sql, store, setNow: (time) => { now = time; } };
+}
+
+test('migrates existing phone history and drafts once across SQLite restarts', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'gym-workout-test-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const path = join(directory, 'gym-tracker.db');
+  const lift = { exerciseId: squat, sets: [set(60), set(65)] };
+
+  {
+    const legacy = new DatabaseSync(path);
+    try {
+      legacy.exec(`CREATE TABLE workouts (
+        id TEXT PRIMARY KEY, completedAt TEXT, draftSlot INTEGER UNIQUE, exercises TEXT NOT NULL
+      )`);
+      const insert = legacy.prepare('INSERT INTO workouts VALUES (?, ?, ?, ?)');
+      insert.run('old-session', at(17).toISOString(), null, JSON.stringify([lift]));
+      insert.run('old-draft', null, 1, JSON.stringify([{ ...lift, sets: [set(70)] }]));
+      const upgraded = await createWorkoutRepository(adapter(legacy), () => at(22));
+      const log = await upgraded.loadWorkoutLog();
+      assert.equal(log.catalog.find(({ id }) => id === squat).muscleGroup, 'Legs');
+      assert.equal(log.workouts[0].id, 'old-session');
+      assert.deepEqual(log.workouts[0].exercises, [lift]);
+      assert.deepEqual(log.draft[0].sets, [set(70)]);
+      assert.equal((await upgraded.finishDraft()).id, 'old-draft');
+    } finally {
+      legacy.close();
+    }
+  }
+
+  const reopened = new DatabaseSync(path);
+  try {
+    const store = await createWorkoutRepository(adapter(reopened));
+    const { workouts, draft } = await store.loadWorkoutLog();
+    assert.deepEqual(workouts.map(({ id }) => id), ['old-draft', 'old-session']);
+    assert.deepEqual(draft, []);
+    assert.equal(reopened.prepare('SELECT COUNT(*) AS n FROM workouts').get().n, 2);
+    assert.equal(reopened.prepare('PRAGMA user_version').get().user_version, 4);
+  } finally {
+    reopened.close();
+  }
+});
+
+test('serializes set edits, persists pause/resume time, and resets after removing or discarding a draft', async (t) => {
+  const { store, setNow, db } = await sandbox(t);
+  await Promise.all([store.addSet(squat, set(60)), store.addSet(squat, set(65)), store.addSet(deadlift, set(0, 8))]);
+  await assert.rejects(store.addSet(squat, set(Infinity)), RangeError);
+  await assert.rejects(store.addSet(squat, set(60, 0)), RangeError);
+  await assert.rejects(store.addSet('unknown', set(60)), /not found/);
+  assert.deepEqual((await store.getDraft()).exercises[0].sets, [set(60), set(65)]);
+
+  setNow(new Date(at(22).getTime() + 30_000));
+  assert.equal((await store.pauseTimer()).elapsedBeforeMs, 30_000);
+  const reopened = await createWorkoutRepository(adapter(db), () => new Date(at(22).getTime() + 90_000));
+  assert.equal((await reopened.getDraft()).runningSinceMs, null);
+  assert.equal((await reopened.resumeTimer()).runningSinceMs, at(22).getTime() + 90_000);
+
+  setNow(new Date(at(22).getTime() + 105_000));
+  await store.removeSet(squat, -1);
+  await store.removeSet(squat, 0);
+  const workout = await store.finishDraft({ programId: 4, trainingDayId: 2 });
+  assert.equal(workout.durationSeconds, 45);
+  assert.equal(workout.programId, 4);
+  assert.equal(workout.trainingDayId, 2);
+  assert.deepEqual(workout.exercises, [{ exerciseId: squat, sets: [set(65)] }, { exerciseId: deadlift, sets: [set(0, 8)] }]);
+
+  await store.addSet(squat, set(60));
+  await store.removeSet(squat, 0);
+  assert.deepEqual(await store.getDraft(), { exercises: [], elapsedBeforeMs: 0, runningSinceMs: null });
+  await store.addSet(squat, set(60));
+  await store.discardDraft();
+  assert.deepEqual((await store.loadWorkoutLog()).draft, []);
+});
+
+test('rolls back a failed finish and rejects duplicate finishes without losing workouts', async (t) => {
+  const { db, sql, store } = await sandbox(t);
+  for (const weight of [60, 65, 70]) await store.addSet(squat, set(weight));
+
+  db.exec(`CREATE TRIGGER fail_set BEFORE INSERT ON set_entries
+    WHEN NEW.weight_kg = 65 BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END;`);
+  await assert.rejects(store.finishDraft(), /simulated write failure/);
+  assert.equal((await store.listWorkouts()).workouts.length, 0);
+  assert.equal((await store.getDraft()).exercises[0].sets.length, 3);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM exercise_logs').get().n, 0);
+  db.exec('DROP TRIGGER fail_set');
+
+  sql.writes.length = 0;
+  const results = await Promise.allSettled([store.finishDraft(), store.finishDraft()]);
+  assert.equal(results.filter(({ status }) => status === 'fulfilled').length, 1);
+  assert.equal((await store.listWorkouts()).workouts.length, 1);
+  assert.equal(sql.writes.length, 4, 'finish uses four SQL writes regardless of set count');
+});
+
+test('supports exercise CRUD and protects draft/history references until a workout is deleted', async (t) => {
+  const { db, store } = await sandbox(t);
+  const input = { name: '  Front Squat  ', muscleGroup: 'Legs', subTarget: 'Quads' };
+  const exercise = await store.addExercise(input);
+  assert.equal(exercise.name, 'Front Squat');
+  assert.equal(exercise.isDefault, false);
+  assert.equal((await store.getExerciseByName('front squat')).id, exercise.id);
+  await assert.rejects(store.addExercise(input), /UNIQUE/i);
+  const changed = await store.updateExercise(exercise.id, { ...input, name: 'Paused Front Squat' });
+  assert.equal(changed.name, 'Paused Front Squat');
+  assert.equal((await store.getExercise(exercise.id)).subTarget, 'Quads');
+
+  await store.addSet(exercise.id, set(50));
+  await assert.rejects(store.deleteExercise(exercise.id), /current draft/);
+  const workout = await store.finishDraft();
+  assert.equal(await store.countExerciseUses(exercise.id), 1);
+  await assert.rejects(store.deleteExercise(exercise.id), /FOREIGN KEY/i);
+  assert.equal((await store.deleteWorkout(workout.id)).changes, 1);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM set_entries').get().n, 0);
+  assert.equal(await store.countExerciseUses(exercise.id), 0);
+  assert.equal((await store.deleteExercise(exercise.id)).changes, 1);
+  assert.equal(await store.getExercise(exercise.id), null);
+});
+
+test('history detail, date ranges, counts and keyset pagination return stable ordered data', async (t) => {
+  const { store, setNow } = await sandbox(t);
+  const early = at(19);
+  const late = at(20);
+  const saved = [];
+  for (const time of [early, late, late]) {
+    setNow(time);
+    await store.addSet(deadlift, set(75, 3));
+    await store.addSet(squat, set(65, 5));
+    await store.addSet(squat, set(70, 3));
+    saved.push(await store.finishDraft());
+  }
+  const first = await store.listWorkouts({ limit: 1, from: early, until: at(21) });
+  const rest = await store.listWorkouts({ limit: 2, cursor: first.nextCursor });
+  const ids = [...first.workouts, ...rest.workouts].map(({ id }) => id);
+  assert.equal(new Set(ids).size, 3);
+  assert.equal(ids[2], saved[0].id);
+  assert.equal(rest.nextCursor, null);
+  assert.deepEqual((await store.listWorkouts({ from: early, until: late })).workouts, [saved[0]]);
+  assert.deepEqual(await store.getLatestWorkout(), first.workouts[0]);
+  assert.deepEqual(await store.getWorkout(saved[0].id), saved[0]);
+  const summary = (await store.getWorkoutSummaries({ limit: 1 })).summaries[0];
+  assert.equal(summary.totalSets, 3);
+  assert.deepEqual(summary.exerciseNames, ['Deadlift', 'Barbell Squat']);
+});
+
+test('weekly goals and streaks count training days and tolerate the current incomplete week', async (t) => {
+  const { store, setNow } = await sandbox(t);
+  assert.equal(await store.getWeeklyGoal(), 3);
+  await assert.rejects(store.setWeeklyGoal(0), RangeError);
+  await store.setWeeklyGoal(2);
+  for (const day of [2, 4, 9, 10, 16, 16]) {
+    setNow(at(day));
+    await store.addSet(squat, set(60));
+    await store.finishDraft();
+  }
+  setNow(at(18));
+  assert.deepEqual(await store.getWeeklyStreak(), { goal: 2, thisWeek: 1, streak: 2 });
+  setNow(at(19));
+  await store.addSet(squat, set(60));
+  await store.finishDraft();
+  assert.deepEqual(await store.getWeeklyStreak(), { goal: 2, thisWeek: 2, streak: 3 });
+  setNow(at(23));
+  assert.deepEqual(await store.getWeeklyStreak(), { goal: 2, thisWeek: 0, streak: 3 });
+});
+
+test('recent PRs compare against older sessions, ignore ties, and follow set order', async (t) => {
+  const { store, sql, setNow } = await sandbox(t);
+  setNow(at(3));
+  await store.addSet(squat, set(100));
+  await store.finishDraft();
+
+  setNow(at(19));
+  for (const weight of [90, 105, 105, 110, 107]) await store.addSet(squat, set(weight));
+  await store.addSet(deadlift, set(0));
+  await store.addSet(deadlift, set(80));
+  await store.finishDraft();
+
+  setNow(at(20));
+  for (const weight of [109, 115]) await store.addSet(squat, set(weight));
+  await store.finishDraft();
+
+  setNow(at(22));
+  sql.reads.length = 0;
+  const records = await store.getRecentPersonalRecords();
+  assert.equal(sql.reads.length, 1);
+  assert.deepEqual(records.filter(({ exerciseId }) => exerciseId === squat).map(({ weightKg }) => weightKg), [115, 105, 110]);
+  assert.deepEqual(records.filter(({ exerciseId }) => exerciseId === deadlift).map(({ weightKg }) => weightKg), [80]);
+});
+
+test('history and streak lookups use indexes and a bounded number of reads with a large log', async (t) => {
+  const { db, store, sql, setNow } = await sandbox(t);
+  db.exec(`
+    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 6000)
+    INSERT INTO workout_sessions (id, completed_at, training_day, duration_seconds)
+    SELECT printf('bulk-%05d', i), strftime('%Y-%m-%dT%H:%M:%fZ', '2010-01-01', '+' || i || ' days'),
+      date('2010-01-01', '+' || i || ' days'), 100 FROM n;
+    INSERT INTO exercise_logs SELECT id, 'barbell-squat', 0 FROM workout_sessions;
+    INSERT INTO set_entries (session_id, exercise_id, position, reps, weight_kg) SELECT session_id, exercise_id, 0, 5, 60 FROM exercise_logs;
+    INSERT INTO set_entries (session_id, exercise_id, position, reps, weight_kg) SELECT session_id, exercise_id, 1, 5, 65 FROM exercise_logs;
+  `);
+  const plans = (entry) => db.prepare('EXPLAIN QUERY PLAN ' + entry.sql).all(...entry.params).map(({ detail }) => detail);
+  const page = await store.listWorkouts({ limit: 30 });
+  assert.equal(page.workouts.length, 30);
+  assert.ok(page.nextCursor);
+  sql.reads.length = 0;
+  const nextPage = await store.listWorkouts({ cursor: page.nextCursor });
+  assert.equal(nextPage.workouts.length, 30);
+  assert.equal(sql.reads.length, 1);
+  assert.ok(plans(sql.reads[0]).some((detail) => detail.includes('SEARCH') && detail.includes('workout_history_idx')));
+
+  sql.reads.length = 0;
+  setNow(at(22));
+  await store.getWeeklyStreak();
+  assert.equal(sql.reads.length, 2);
+  assert.ok(plans(sql.reads[1]).some((detail) => detail.includes('SEARCH') && detail.includes('workout_training_day_idx')));
+});
+
+test('the warm-up migration retains v1 workouts and persists warm-up labels without affecting comparison or PRs', async (t) => {
+  const { db, store, setNow } = await sandbox(t);
+  setNow(at(11));
+  await store.addSet(squat, set(60));
+  const old = await store.finishDraft();
+  db.exec('ALTER TABLE set_entries DROP COLUMN is_warmup; PRAGMA user_version = 1;');
+
+  let now = at(18);
+  const upgraded = await createWorkoutRepository(adapter(db), () => now);
+  assert.deepEqual(await upgraded.getWorkout(old.id), old);
+  assert.deepEqual((await upgraded.getExerciseBaseline(squat)).sets, [set(60)]);
+
+  await upgraded.addSet(squat, { ...set(200), isWarmup: true });
+  await upgraded.addSet(deadlift, set(100));
+  await upgraded.finishDraft();
+  assert.deepEqual((await upgraded.getExerciseBaseline(squat)).sets, [set(60)]);
+  assert.deepEqual((await upgraded.getLatestWorkout()).exercises[0].sets, [{ ...set(200), isWarmup: true }]);
+  assert.ok((await upgraded.getRecentPersonalRecords(30)).every((entry) => entry.weightKg !== 200));
+
+  now = at(20);
+  await upgraded.addSet(squat, set(60, 7));
+  await upgraded.addSet(squat, set(65));
+  await upgraded.finishDraft();
+  const progress = await upgraded.getWeeklyProgress();
+  assert.equal(progress.comparedCount, 1);
+  assert.deepEqual(progress.improvements.map(({ exerciseId, gain }) => ({ exerciseId, gain })), [{ exerciseId: squat, gain: 5.8 }]);
+  assert.deepEqual(progress.records.map(({ exerciseId, weightKg, kind }) => ({ exerciseId, weightKg, kind })), [
+    { exerciseId: squat, weightKg: 65, kind: 'strength' },
+    { exerciseId: squat, weightKg: 65, kind: 'weight' },
+  ]);
+});
+
+test('Career PP replaces weaker daily scores, grants no duplicate day, and grades below-PR gains', async (t) => {
+  const { store, setNow, sql, db } = await sandbox(t);
+  for (const [day, weight] of [[17, 70], [18, 73], [19, 75.8], [20, 60]]) {
+    setNow(at(day));
+    await store.addSet(squat, set(weight, 1));
+    await store.finishDraft();
+  }
+  const initial = await store.getCareerRank();
+  assert.equal(initial.pp, 165.55);
+  assert.deepEqual(initial.training, { level: 1, days: 4, daysToNext: 1 });
+
+  setNow(at(22));
+  await store.addSet(squat, set(72, 1));
+  await store.addSet(squat, { ...set(150, 1), isWarmup: true });
+  sql.reads.length = 0;
+  const preview = await store.previewLiftResult(squat);
+  assert.deepEqual(preview.board, [75.8, 73, 72]);
+  assert.equal(preview.ppGain, 1);
+  assert.equal(preview.strengthPR, false);
+  assert.equal(preview.weightPR, null);
+  assert.equal(preview.workingSets, 1);
+  assert.equal(sql.reads.length, 2);
+  const rankQuery = sql.reads.find(({ sql }) => sql.includes('WITH sessions'));
+  const plan = db.prepare(`EXPLAIN QUERY PLAN ${rankQuery.sql}`).all(...rankQuery.params);
+  assert.ok(plan.some(({ detail }) => detail.includes('exercise_usage_idx') && detail.includes('SEARCH')));
+  assert.equal((await store.getCareerRank()).pp, initial.pp);
+
+  const improvement = await store.finishRankedWorkout();
+  assert.equal(improvement.grade, 'A');
+  assert.equal(improvement.ppGain, preview.ppGain);
+  assert.equal(improvement.newTrainingDay, true);
+  assert.equal(improvement.training.level, 2);
+
+  await store.addSet(squat, set(72, 1));
+  const tie = await store.finishRankedWorkout();
+  assert.equal(tie.grade, 'B');
+  assert.equal(tie.ppGain, 0);
+  assert.equal(tie.newTrainingDay, false);
+  assert.deepEqual(tie.training, improvement.training);
+
+  await store.addSet(squat, set(80, 1));
+  const bothPRs = await store.finishRankedWorkout();
+  assert.equal(bothPRs.grade, 'SS+');
+  assert.equal(bothPRs.lifts[0].strengthPR, true);
+  assert.deepEqual(bothPRs.lifts[0].weightPR, set(80, 1));
+  assert.deepEqual(bothPRs.lifts[0].board, [80, 75.8, 73]);
+
+  await store.deleteWorkout(bothPRs.workout.id);
+  assert.equal((await store.getCareerRank()).pp, initial.pp + improvement.ppGain);
+});
+
+test('ranked saves separate high-rep weight records, new lift baselines, and warm-up days', async (t) => {
+  const { store, setNow, db } = await sandbox(t);
+  await store.addSet(squat, set(40, 5));
+  const first = await store.finishRankedWorkout();
+  assert.equal(first.grade, 'C');
+  assert.equal(first.lifts[0].firstScore, true);
+  assert.equal(first.lifts[0].strengthPR, false);
+  assert.ok(first.ppGain > 0);
+
+  setNow(at(23));
+  await store.addSet(squat, set(50, 12));
+  await store.addSet(deadlift, set(0, 8));
+  const weightRecord = await store.finishRankedWorkout();
+  assert.equal(weightRecord.grade, 'S');
+  assert.equal(weightRecord.ppGain, 0);
+  assert.equal(weightRecord.lifts[0].score, null);
+  assert.deepEqual(weightRecord.lifts[0].weightPR, set(50, 12));
+
+  setNow(at(24));
+  await store.addSet(deadlift, { ...set(100, 1), isWarmup: true });
+  db.exec(`CREATE TRIGGER fail_ranked BEFORE INSERT ON set_entries BEGIN SELECT RAISE(ABORT, 'ranked write failed'); END`);
+  await assert.rejects(store.finishRankedWorkout(), /ranked write failed/);
+  assert.equal((await store.getDraft()).exercises.length, 1);
+  assert.equal((await store.getCareerRank()).training.days, 2);
+  db.exec('DROP TRIGGER fail_ranked');
+  const warmup = await store.finishRankedWorkout();
+  assert.equal(warmup.grade, 'C');
+  assert.equal(warmup.workingSets, 0);
+  assert.equal(warmup.ppGain, 0);
+  assert.equal(warmup.training.days, 3);
+});
+
+
+test('freestyle grades compare logged lifts, and reserve SS grades for meaningful established PRs', async (t) => {
+  const { store, setNow } = await sandbox(t);
+  for (const day of [18, 19, 20]) {
+    setNow(at(day));
+    await store.addSet(squat, set(100, 1));
+    await store.addSet(deadlift, set(140, 1));
+    await store.finishDraft();
+  }
+
+  setNow(at(21));
+  await store.addSet(squat, set(100, 1));
+  const match = await store.finishRankedWorkout();
+  assert.equal(match.grade, 'B');
+  assert.equal(match.ppGain, 0);
+  assert.equal(match.lifts.length, 1);
+
+  setNow(at(22));
+  await store.addSet(squat, set(93, 1));
+  assert.equal((await store.finishRankedWorkout()).grade, 'C');
+
+  setNow(at(23));
+  await store.addSet(squat, set(96, 1));
+  await store.addSet(deadlift, set(140, 1));
+  assert.equal((await store.finishRankedWorkout()).grade, 'B');
+
+  setNow(at(24));
+  await store.addSet(squat, set(101, 1));
+  assert.equal((await store.finishRankedWorkout()).grade, 'S');
+  setNow(at(25));
+  await store.addSet(squat, set(104, 1));
+  assert.equal((await store.finishRankedWorkout()).grade, 'SS');
+  setNow(at(26));
+  await store.addSet(squat, set(110, 1));
+  assert.equal((await store.finishRankedWorkout()).grade, 'SS+');
+});
+
+test('migration keeps historical rank snapshots and accepts new C grades', async (t) => {
+  const { store, db, sql } = await sandbox(t);
+  await store.addSet(squat, set(60, 1));
+  const workout = (await store.finishRankedWorkout()).workout;
+  db.prepare(`UPDATE workout_rank_results SET grade = 'A+', detail = json_set(detail, '$.grade', 'A+') WHERE session_id = ?`).run(workout.id);
+  db.exec('PRAGMA user_version = 3;');
+  const reopened = await createWorkoutRepository(sql, () => at(23));
+  assert.equal((await reopened.getHistoryWorkout(workout.id)).rank.grade, 'A+');
+  await reopened.addSet(squat, { ...set(40, 1), isWarmup: true });
+  assert.equal((await reopened.finishRankedWorkout()).grade, 'C');
+});
+
+test('editing saved sets repairs later PRs, keeps metadata and drafts, and rejects stale saves', async (t) => {
+  const { store, setNow } = await sandbox(t);
+  setNow(at(18));
+  await store.addSet(squat, set(80, 1));
+  await store.finishRankedWorkout();
+
+  setNow(at(19));
+  await store.addSet(squat, set(800, 1));
+  const typo = (await store.finishRankedWorkout()).workout;
+
+  setNow(at(20));
+  await store.addSet(squat, set(85, 1));
+  const later = await store.finishRankedWorkout();
+  assert.equal(later.grade, 'C');
+
+  setNow(at(21));
+  await store.addSet(deadlift, set(100, 5));
+  const draft = await store.getDraft();
+  const fixed = [
+    { exerciseId: squat, sets: [set(75, 1), { ...set(40, 5), isWarmup: true }] },
+    { exerciseId: deadlift, sets: [set(60, 1)] },
+  ];
+  await store.updateWorkout(typo.id, fixed, typo.exercises);
+
+  assert.deepEqual(await store.getWorkout(typo.id), { ...typo, exercises: fixed });
+  assert.deepEqual(await store.getDraft(), draft);
+  await assert.rejects(store.updateWorkout(typo.id, typo.exercises, typo.exercises), /changed/);
+  assert.equal((await store.getLiftRecords(squat)).heaviestWeight, 85);
+  assert.equal((await store.getHistoryWorkout(later.workout.id)).rank.recordCount, 2);
+  assert.equal((await store.getHistoryWorkout(later.workout.id)).rank.grade, 'S');
+  assert.equal((await store.getCareerRank()).pp, 242.5);
+
+  await store.deleteWorkout(typo.id);
+  assert.equal((await store.getCareerRank()).training.days, 2);
+  assert.equal((await store.getCareerRank()).pp, 145);
+  assert.deepEqual(await store.getDraft(), draft);
+});
+
+test('replays corrections across page boundaries and rolls back failures as one unit', async (t) => {
+  const { store, db, setNow, sql } = await sandbox(t);
+  setNow(at(10));
+  await store.addSet(squat, set(800, 1));
+  const typo = (await store.finishRankedWorkout()).workout;
+  db.exec(`
+    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 110)
+    INSERT INTO workout_sessions (id, completed_at, training_day, duration_seconds)
+    SELECT printf('middle-%03d', i), strftime('%Y-%m-%dT%H:%M:%fZ', '2026-11-11', '+' || i || ' hours'),
+      date('2026-11-11', '+' || i || ' hours'), 100 FROM n;
+    INSERT INTO exercise_logs SELECT id, 'deadlift', 0 FROM workout_sessions WHERE id GLOB 'middle-*';
+    INSERT INTO set_entries (session_id, exercise_id, position, reps, weight_kg)
+      SELECT session_id, exercise_id, 0, 1, 60 FROM exercise_logs WHERE session_id GLOB 'middle-*';
+  `);
+  setNow(at(20));
+  await store.addSet(squat, set(85, 1));
+  const prior = await store.finishRankedWorkout();
+  const fixed = [{ exerciseId: squat, sets: [set(80, 1)] }];
+  db.exec(`
+    CREATE TRIGGER fail_correction BEFORE UPDATE ON workout_rank_results
+    WHEN NEW.grade = 'S' BEGIN SELECT RAISE(ABORT, 'correction failed'); END
+  `);
+  await assert.rejects(store.updateWorkout(typo.id, fixed, typo.exercises), /correction failed/);
+  assert.deepEqual(await store.getWorkout(typo.id), typo);
+  assert.equal((await store.getHistoryWorkout(prior.workout.id)).rank.grade, 'C');
+  db.exec('DROP TRIGGER fail_correction');
+
+  sql.reads.length = 0;
+  await store.updateWorkout(typo.id, fixed, typo.exercises);
+  assert.ok(sql.reads.length <= 5, 'replay reads batches instead of querying separately for every session');
+  assert.equal((await store.getHistoryWorkout(prior.workout.id)).rank.grade, 'S');
+});

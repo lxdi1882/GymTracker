@@ -1,0 +1,113 @@
+import { openDatabaseAsync } from 'expo-sqlite';
+
+import { createWorkoutRepository, type WorkoutRepository } from './storage/workout-repository';
+import type { LiftMetric, LiftRange } from './progression';
+import type { BindValue } from './storage/sqlite';
+import type { WorkoutCursor, WorkoutExercise, WorkoutSet } from './workout';
+
+let repository: Promise<WorkoutRepository> | undefined;
+
+export function getWorkoutRepository() {
+  repository ??= openDatabaseAsync('gym-tracker.db', { useNewConnection: true }).then(async (db) => {
+    try {
+      return await createWorkoutRepository({
+        exec: (sql) => db.execAsync(sql),
+        run: (sql, ...params) => db.runAsync(sql, ...params),
+        first: <T>(sql: string, ...params: BindValue[]) => db.getFirstAsync<T>(sql, ...params),
+        all: <T>(sql: string, ...params: BindValue[]) => db.getAllAsync<T>(sql, ...params),
+      });
+    } catch (error) {
+      await db.closeAsync().catch(() => {});
+      throw error;
+    }
+  }).catch((error: unknown) => {
+    repository = undefined;
+    throw error;
+  });
+
+  return repository;
+}
+
+export async function loadWorkoutLog() {
+  return (await getWorkoutRepository()).loadWorkoutLog();
+}
+
+export async function loadWorkoutPage(cursor: WorkoutCursor) {
+  return (await getWorkoutRepository()).listWorkouts({ cursor });
+}
+
+export async function addWorkoutSet(exerciseId: string, set: WorkoutSet) {
+  return (await (await getWorkoutRepository()).addSet(exerciseId, set)).exercises;
+}
+
+export async function removeWorkoutSet(exerciseId: string, index: number) {
+  return (await (await getWorkoutRepository()).removeSet(exerciseId, index)).exercises;
+}
+
+export async function finishDraft() {
+  return (await getWorkoutRepository()).finishDraft();
+}
+
+export async function loadExerciseBaseline(exerciseId: string) {
+  return (await getWorkoutRepository()).getExerciseBaseline(exerciseId);
+}
+
+export async function loadWeeklyProgress() {
+  return (await getWorkoutRepository()).getWeeklyProgress();
+}
+
+export async function loadWorkoutContext() {
+  return (await getWorkoutRepository()).loadWorkoutContext();
+}
+
+export async function loadHistoryMonth(month: string) {
+  return (await getWorkoutRepository()).getHistoryMonth(month);
+}
+
+export async function loadHistoryDay(day: string) {
+  return (await getWorkoutRepository()).getHistoryDay(day);
+}
+
+export async function loadHistoryWorkout(id: string) {
+  return (await getWorkoutRepository()).getHistoryWorkout(id);
+}
+
+export async function loadHomeTrainingHistory() {
+  return (await getWorkoutRepository()).getHomeTrainingHistory();
+}
+
+export async function loadLiftTrend(exerciseId: string) {
+  return (await getWorkoutRepository()).getLiftTrend(exerciseId);
+}
+
+export async function loadLiftPerformance(exerciseId: string, metric: LiftMetric, range: LiftRange, focusId?: string) {
+  return (await getWorkoutRepository()).getLiftPerformance(exerciseId, metric, range, focusId);
+}
+
+export async function loadLiftRecords(exerciseId: string) {
+  return (await getWorkoutRepository()).getLiftRecords(exerciseId);
+}
+
+export async function loadCareerRank() {
+  return (await getWorkoutRepository()).getCareerRank();
+}
+
+export async function previewLiftResult(exerciseId: string) {
+  return (await getWorkoutRepository()).previewLiftResult(exerciseId);
+}
+
+export async function finishRankedWorkout() {
+  return (await getWorkoutRepository()).finishRankedWorkout();
+}
+
+export async function updateHistoryWorkout(id: string, exercises: WorkoutExercise[], expected: WorkoutExercise[]) {
+  return (await getWorkoutRepository()).updateWorkout(id, exercises, expected);
+}
+
+export async function deleteHistoryWorkout(id: string) {
+  return (await getWorkoutRepository()).deleteWorkout(id);
+}
+
+export async function loadWorkoutForEdit(id: string) {
+  return (await getWorkoutRepository()).getWorkout(id);
+}

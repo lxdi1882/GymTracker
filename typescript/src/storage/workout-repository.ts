@@ -1,0 +1,702 @@
+import type { Exercise, ExerciseInput } from '../exercises.ts';
+import { shiftMonth, trainingDay as localDay, type HistoryDay, type HistorySession, type HistoryWorkout, type HomeTrainingHistory } from '../history.ts';
+import {
+  liftPlotSlots, liftRangeStart, liftTrendLimit, weekBoundaries, weeklyProgress,
+  type ExerciseBaseline, type LiftMetric, type LiftPerformance, type LiftPerformancePoint,
+  type LiftRange, type LiftRecords, type LiftTrendPoint, type StrengthChange, type StrengthRecord,
+} from '../progression.ts';
+import {
+  checkWorkoutExercises,
+  checkWorkoutSet,
+  elapsedWorkoutMs,
+  sameWorkoutExercises,
+  type Workout,
+  type WorkoutCursor,
+  type WorkoutDraft,
+  type WorkoutExercise,
+  type WorkoutPage,
+  type WorkoutSet,
+} from '../workout.ts';
+import { initialize, insertExerciseLogs, insertSetEntries } from './schema.ts';
+import { readRankHistory, readTrainingDays } from './rank-queries.ts';
+import { careerRank, compareWorkoutOrder, correctedLiftIds, createRankReplay, rankedDetail, rankLift, rankWorkout, type RankedDetail, type RankedSummary } from '../ranking.ts';
+import { inTransaction, type BindValue, type Sqlite } from './sqlite.ts';
+
+type Session = Omit<Workout, 'exercises'>;
+type ExerciseRow = Omit<Exercise, 'isDefault'> & { isDefault: number };
+type DraftRow = Omit<WorkoutDraft, 'exercises'> & { id: string; exercises: string };
+type HistoryRow = Session & { exerciseId: string | null; reps: number | null; weightKg: number | null; isWarmup: number | null };
+type PageOptions = { from?: Date; until?: Date; cursor?: WorkoutCursor | null; limit?: number };
+
+const defaultGoal = 3;
+const exerciseColumns = 'id, name, muscle_group AS muscleGroup, sub_target AS subTarget, is_default AS isDefault';
+const sessionColumns = `s.id, s.completed_at AS completedAt, s.duration_seconds AS durationSeconds,
+  s.program_id AS programId, s.training_day_id AS trainingDayId`;
+
+function emptyDraft(): WorkoutDraft {
+  return { exercises: [], elapsedBeforeMs: 0, runningSinceMs: null };
+}
+
+function dateAtOffset(date: Date, offset: number) {
+  const shifted = new Date(date);
+  shifted.setDate(shifted.getDate() + offset);
+  return shifted;
+}
+
+function exerciseModel(row: ExerciseRow | null): Exercise | null {
+  return row ? { ...row, isDefault: row.isDefault === 1 } : null;
+}
+
+function cleanExercise(input: ExerciseInput) {
+  const name = input.name.trim();
+  if (!name) throw new RangeError('An exercise needs a name.');
+  return [name, input.muscleGroup.trim(), input.subTarget.trim()] as const;
+}
+
+function historyPage({ from, until, cursor, limit = 30 }: PageOptions) {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new RangeError('Use a page size from 1 to 100.');
+  const filters: string[] = [];
+  const params: BindValue[] = [];
+  if (from) {
+    filters.push('s.completed_at >= ?');
+    params.push(from.toISOString());
+  }
+  if (until) {
+    filters.push('s.completed_at < ?');
+    params.push(until.toISOString());
+  }
+  if (cursor) {
+    filters.push('(s.completed_at, s.id) < (?, ?)');
+    params.push(cursor.completedAt, cursor.id);
+  }
+  return {
+    sql: `SELECT ${sessionColumns} FROM workout_sessions AS s
+      ${filters.length ? `WHERE ${filters.join(' AND ')}` : ''}
+      ORDER BY s.completed_at DESC, s.id DESC LIMIT ?`,
+    params: [...params, limit + 1],
+    limit,
+  };
+}
+
+const workoutDetails = (selectedSessions: string) => `
+  WITH page AS (${selectedSessions})
+  SELECT page.*, logs.exercise_id AS exerciseId, sets.reps, sets.weight_kg AS weightKg, sets.is_warmup AS isWarmup
+  FROM page
+  LEFT JOIN exercise_logs AS logs ON logs.session_id = page.id
+  LEFT JOIN set_entries AS sets ON sets.session_id = logs.session_id AND sets.exercise_id = logs.exercise_id
+  ORDER BY page.completedAt DESC, page.id DESC, logs.position, sets.position
+`;
+
+function assembleWorkouts(rows: HistoryRow[]): Workout[] {
+  const workouts = new Map<string, { workout: Workout; exercises: Map<string, WorkoutExercise> }>();
+  for (const { exerciseId, reps, weightKg, isWarmup, ...session } of rows) {
+    let entry = workouts.get(session.id);
+    if (!entry) {
+      entry = { workout: { ...session, exercises: [] }, exercises: new Map() };
+      workouts.set(session.id, entry);
+    }
+    if (exerciseId === null) continue;
+
+    let exercise = entry.exercises.get(exerciseId);
+    if (!exercise) {
+      exercise = { exerciseId, sets: [] };
+      entry.exercises.set(exerciseId, exercise);
+      entry.workout.exercises.push(exercise);
+    }
+    if (reps !== null && weightKg !== null) exercise.sets.push(isWarmup === 1 ? { reps, weightKg, isWarmup: true } : { reps, weightKg });
+  }
+
+  return Array.from(workouts.values(), ({ workout }) => workout);
+}
+
+function takePage<T extends WorkoutCursor>(items: T[], limit: number) {
+  const shown = items.slice(0, limit);
+  const last = shown.at(-1);
+  return {
+    shown,
+    nextCursor: items.length > limit && last ? { id: last.id, completedAt: last.completedAt } : null,
+  };
+}
+
+const strengthScore = `CASE WHEN e.reps = 1 THEN e.weight_kg
+  WHEN e.reps BETWEEN 2 AND 10 THEN e.weight_kg * (1.0 + e.reps / 30.0) END`;
+
+const recentRecords = (score: string, requireBaseline = false) => `
+  WITH recent AS MATERIALIZED (
+    SELECT s.id AS sessionId, s.completed_at AS completedAt, s.training_day AS day, l.exercise_id AS exerciseId,
+      e.position, e.reps, e.weight_kg AS weightKg, ${score} AS score
+    FROM workout_sessions AS s
+    JOIN exercise_logs AS l ON l.session_id = s.id
+    JOIN set_entries AS e ON e.session_id = l.session_id AND e.exercise_id = l.exercise_id
+    WHERE s.completed_at >= ? AND s.completed_at <= ? AND e.is_warmup = 0
+  ), candidates AS (
+    SELECT DISTINCT exerciseId FROM recent
+  ), past AS (
+    SELECT c.exerciseId, MAX(${score}) AS best
+    FROM candidates AS c
+    JOIN exercise_logs AS l ON l.exercise_id = c.exerciseId
+    JOIN workout_sessions AS s ON s.id = l.session_id
+    JOIN set_entries AS e ON e.session_id = l.session_id AND e.exercise_id = l.exercise_id
+    WHERE s.completed_at < ? AND e.is_warmup = 0
+    GROUP BY c.exerciseId
+  ), running_best AS (
+    SELECT recent.*, MAX(score) OVER (
+      PARTITION BY exerciseId ORDER BY completedAt, sessionId, position
+      ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+    ) AS previous
+    FROM recent
+  )
+  SELECT m.sessionId, m.completedAt, m.day, m.exerciseId, x.name AS exerciseName, m.reps, m.weightKg
+  FROM running_best AS m
+  JOIN exercises AS x ON x.id = m.exerciseId
+  LEFT JOIN past AS p ON p.exerciseId = m.exerciseId
+  WHERE ROUND(m.score, 8) > ROUND(MAX(COALESCE(p.best, 0), COALESCE(m.previous, 0)), 8)
+    ${requireBaseline ? 'AND MAX(COALESCE(p.best, 0), COALESCE(m.previous, 0)) > 0' : ''}
+  ORDER BY m.completedAt DESC, m.sessionId DESC, m.exerciseId, m.position
+`;
+
+export async function createWorkoutRepository(db: Sqlite, clock: () => Date = () => new Date()) {
+  await initialize(db);
+  let tail: Promise<unknown> = Promise.resolve();
+
+  // Keep reads and writes out of transactions belonging to other UI operations.
+  function queued<T>(operation: () => Promise<T>) {
+    const result = tail.then(operation);
+    tail = result.catch(() => {});
+    return result;
+  }
+
+  async function readDraft() {
+    const row = await db.first<DraftRow>(`
+      SELECT id, exercises, elapsed_before_ms AS elapsedBeforeMs, running_since_ms AS runningSinceMs
+      FROM draft_workout WHERE slot = 1
+    `);
+    if (!row) return null;
+    const exercises: WorkoutExercise[] = JSON.parse(row.exercises);
+    return { ...row, exercises };
+  }
+
+  async function writeDraft(draft: WorkoutDraft) {
+    if (!draft.exercises.length) {
+      await db.run('DELETE FROM draft_workout WHERE slot = 1');
+      return;
+    }
+    await db.run(`
+      INSERT INTO draft_workout (slot, exercises, elapsed_before_ms, running_since_ms) VALUES (1, ?, ?, ?)
+      ON CONFLICT (slot) DO UPDATE SET exercises = excluded.exercises,
+        elapsed_before_ms = excluded.elapsed_before_ms, running_since_ms = excluded.running_since_ms
+    `, JSON.stringify(draft.exercises), draft.elapsedBeforeMs, draft.runningSinceMs);
+  }
+
+  function updateDraft(change: (draft: WorkoutDraft) => Promise<void> | void) {
+    return queued(() => inTransaction(db, async () => {
+      const existing = await readDraft();
+      const draft: WorkoutDraft = existing
+        ? { exercises: existing.exercises, elapsedBeforeMs: existing.elapsedBeforeMs, runningSinceMs: existing.runningSinceMs }
+        : emptyDraft();
+      await change(draft);
+      if (!draft.exercises.length) {
+        draft.elapsedBeforeMs = 0;
+        draft.runningSinceMs = null;
+      }
+      await writeDraft(draft);
+      return draft;
+    }));
+  }
+
+  async function readGoal() {
+    const row = await db.first<{ value: string }>("SELECT value FROM settings WHERE key = 'weekly_goal'");
+    const goal = Number(row?.value);
+    return Number.isSafeInteger(goal) && goal > 0 ? goal : defaultGoal;
+  }
+
+  async function readWorkoutPage(options: PageOptions): Promise<WorkoutPage> {
+    const page = historyPage(options);
+    const rows = await db.all<HistoryRow>(workoutDetails(page.sql), ...page.params);
+    const { shown, nextCursor } = takePage(assembleWorkouts(rows), page.limit);
+    return { workouts: shown, nextCursor };
+  }
+
+  async function listCatalog() {
+    return (await db.all<ExerciseRow>(`SELECT ${exerciseColumns} FROM exercises ORDER BY name COLLATE NOCASE`))
+      .map((row) => ({ ...row, isDefault: row.isDefault === 1 }));
+  }
+
+  async function saveDraft(draft: NonNullable<Awaited<ReturnType<typeof readDraft>>>, now: Date, programId: number, trainingDayId: number): Promise<Workout> {
+    const completedAt = now.toISOString();
+    const durationSeconds = Math.floor(elapsedWorkoutMs(draft, now.getTime()) / 1000);
+    const payload = JSON.stringify(draft.exercises);
+    await db.run(`
+      INSERT INTO workout_sessions (id, completed_at, training_day, duration_seconds, program_id, training_day_id)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `, draft.id, completedAt, localDay(now), durationSeconds, programId, trainingDayId);
+    await db.run(insertExerciseLogs, draft.id, payload);
+    await db.run(insertSetEntries, draft.id, payload);
+    await db.run('DELETE FROM draft_workout WHERE slot = 1');
+    return { id: draft.id, completedAt, durationSeconds, programId, trainingDayId, exercises: draft.exercises };
+  }
+
+  async function writeRankDetail(id: string, detail: RankedDetail) {
+    await db.run(`
+      INSERT INTO workout_rank_results (session_id, grade, pp_gain, record_count, detail)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(session_id) DO UPDATE SET grade = excluded.grade, pp_gain = excluded.pp_gain,
+        record_count = excluded.record_count, detail = excluded.detail
+    `, id, detail.grade, detail.ppGain, detail.recordCount, JSON.stringify(detail));
+  }
+
+  async function findWorkout(id: string) {
+    const rows = await db.all<HistoryRow>(
+      workoutDetails(`SELECT ${sessionColumns} FROM workout_sessions AS s WHERE s.id = ?`), id,
+    );
+    return assembleWorkouts(rows)[0] ?? null;
+  }
+
+  async function refreshRankHistory(changed: WorkoutCursor, lifts: Set<string>, deleted: boolean) {
+    const replay = createRankReplay();
+    const limit = 100;
+    let cursor: WorkoutCursor | undefined;
+    // Corrections replay in chronological batches. History reads keep their existing query scopes.
+    for (;;) {
+      const where: string = cursor ? 'WHERE (s.completed_at, s.id) > (?, ?)' : '';
+      const args: BindValue[] = cursor ? [cursor.completedAt, cursor.id, limit] : [limit];
+      const rows = await db.all<HistoryRow & { day: string; snapshot: string | null }>(workoutDetails(`
+        SELECT ${sessionColumns}, s.training_day AS day, r.detail AS snapshot
+        FROM workout_sessions s LEFT JOIN workout_rank_results r ON r.session_id = s.id
+        ${where} ORDER BY s.completed_at, s.id LIMIT ?
+      `), ...args);
+      const metadata = new Map(rows.map(({ id, day, snapshot }) => [id, { day, snapshot }]));
+      const workouts = assembleWorkouts(rows.map(({ day: _day, snapshot: _snapshot, ...row }) => row)).reverse();
+      for (const workout of workouts) {
+        const { day, snapshot } = metadata.get(workout.id)!;
+        const affected = compareWorkoutOrder(workout, changed) >= 0;
+        const rescore = affected && (workout.id === changed.id
+          || (!!snapshot && workout.exercises.some(({ exerciseId }) => lifts.has(exerciseId))));
+        const outcome = replay(workout, day, rescore);
+        if (outcome.ranked) {
+          await writeRankDetail(workout.id, outcome.ranked);
+        } else if (deleted && affected && snapshot) {
+          const detail = JSON.parse(snapshot) as RankedDetail;
+          const { training, newTrainingDay } = outcome;
+          if (detail.training.level !== training.level || detail.training.days !== training.days
+            || detail.newTrainingDay !== newTrainingDay) {
+            await writeRankDetail(workout.id, { ...detail, training, newTrainingDay });
+          }
+        }
+      }
+      if (workouts.length < limit) return;
+      cursor = workouts[workouts.length - 1];
+    }
+  }
+
+  return {
+    loadWorkoutContext: () => queued(async () => ({
+      draft: (await readDraft())?.exercises ?? [],
+      catalog: await listCatalog(),
+    })),
+
+    getHomeTrainingHistory: () => queued(async (): Promise<HomeTrainingHistory> => {
+      const now = clock();
+      const weekStart = localDay(new Date(weekBoundaries(now).start));
+      const days = await db.all<{ day: string }>(`
+        SELECT DISTINCT training_day AS day FROM workout_sessions
+        WHERE training_day >= ? AND training_day <= ? ORDER BY training_day
+      `, weekStart, localDay(now));
+      const latest = await db.first<NonNullable<HomeTrainingHistory['latest']>>(`
+        SELECT s.training_day AS day,
+          (SELECT COUNT(*) FROM set_entries e WHERE e.session_id = s.id) AS totalSets,
+          (SELECT l.exercise_id FROM exercise_logs l
+           WHERE l.session_id = s.id ORDER BY l.position LIMIT 1) AS exerciseId
+        FROM workout_sessions s
+        WHERE s.completed_at <= ?
+        ORDER BY s.completed_at DESC, s.id DESC LIMIT 1
+      `, now.toISOString());
+      return { weekStart, trainingDays: days.map(({ day }) => day), latest };
+    }),
+
+    getHistoryMonth: (month: string) => queued(async (): Promise<HistoryDay[]> => {
+      const rows = await db.all<Required<HistoryDay>>(`
+        SELECT training_day AS day, COUNT(*) AS workoutCount,
+          COALESCE(SUM(r.record_count), 0) AS recordCount
+        FROM workout_sessions LEFT JOIN workout_rank_results r ON r.session_id = workout_sessions.id
+        WHERE training_day >= ? AND training_day < ?
+        GROUP BY training_day ORDER BY training_day
+      `, `${month}-01`, `${shiftMonth(month, 1)}-01`);
+      return rows.map(({ recordCount, ...day }) => recordCount ? { ...day, recordCount } : day);
+    }),
+
+    getHistoryDay: (day: string) => queued(async (): Promise<HistorySession[]> => {
+      const rows = await db.all<Omit<HistorySession, 'lifts' | 'rank'> & {
+        grade: RankedSummary['grade'] | null; ppGain: number | null; recordCount: number | null;
+        exerciseId: string | null; totalSets: number | null; weightKg: number | null; reps: number | null;
+      }>(`
+        WITH selected AS MATERIALIZED (
+          SELECT id, completed_at, duration_seconds FROM workout_sessions WHERE training_day = ?
+        ), ranked AS (
+          SELECT e.session_id, e.exercise_id, e.reps, e.weight_kg AS weightKg, e.is_warmup,
+            COUNT(*) OVER (PARTITION BY e.session_id, e.exercise_id) AS totalSets,
+            ROW_NUMBER() OVER (PARTITION BY e.session_id, e.exercise_id
+              ORDER BY e.is_warmup, CASE WHEN e.weight_kg > 0 THEN ${strengthScore} END DESC,
+                e.weight_kg DESC, e.reps DESC, e.position) AS rank
+          FROM selected s JOIN set_entries e ON e.session_id = s.id
+        )
+        SELECT s.id, s.completed_at AS completedAt, s.duration_seconds AS durationSeconds,
+          r.grade, r.pp_gain AS ppGain, r.record_count AS recordCount,
+          l.exercise_id AS exerciseId, selectedSet.totalSets,
+          CASE WHEN selectedSet.is_warmup = 0 THEN selectedSet.weightKg END AS weightKg,
+          CASE WHEN selectedSet.is_warmup = 0 THEN selectedSet.reps END AS reps
+        FROM selected s LEFT JOIN workout_rank_results r ON r.session_id = s.id
+        LEFT JOIN exercise_logs l ON l.session_id = s.id
+        LEFT JOIN ranked selectedSet ON selectedSet.session_id = l.session_id
+          AND selectedSet.exercise_id = l.exercise_id AND selectedSet.rank = 1
+        ORDER BY s.completed_at DESC, s.id DESC, l.position
+      `, day);
+      const sessions = new Map<string, HistorySession>();
+      for (const { exerciseId, totalSets, reps, weightKg, grade, ppGain, recordCount, ...session } of rows) {
+        let entry = sessions.get(session.id);
+        if (!entry) {
+          entry = { ...session, lifts: [], ...(grade ? { rank: { grade, ppGain: ppGain ?? 0, recordCount: recordCount ?? 0 } } : {}) };
+          sessions.set(session.id, entry);
+        }
+        if (exerciseId !== null) entry.lifts.push({
+          exerciseId,
+          totalSets: totalSets ?? 0,
+          highlight: reps === null || weightKg === null ? null : { reps, weightKg },
+        });
+      }
+      return [...sessions.values()];
+    }),
+
+    getHistoryWorkout: (id: string) => queued(async (): Promise<HistoryWorkout | null> => {
+      const rows = await db.all<HistoryRow & { day: string; detail: string | null }>(workoutDetails(`
+        SELECT ${sessionColumns}, s.training_day AS day,
+          (SELECT detail FROM workout_rank_results WHERE session_id = s.id) AS detail
+        FROM workout_sessions AS s WHERE s.id = ?
+      `), id);
+      if (!rows.length) return null;
+      const { day, detail } = rows[0];
+      const [workout] = assembleWorkouts(rows.map(({ day: _day, detail: _detail, ...row }) => row));
+      if (detail !== null) return { workout, rank: JSON.parse(detail) as RankedDetail, reconstructed: false };
+
+      const before = { day, id, completedAt: workout.completedAt };
+      const history = await readRankHistory(db, before, workout.exercises.map(({ exerciseId }) => exerciseId));
+      const { count, hasToday } = await readTrainingDays(db, before);
+      const ranked = rankWorkout(workout, history, count + Number(!hasToday), !hasToday);
+      return { workout, rank: rankedDetail(ranked), reconstructed: true };
+    }),
+
+    loadWorkoutLog: () => queued(async () => {
+      const draft = await readDraft();
+      const history = await readWorkoutPage({});
+      return { draft: draft?.exercises ?? [], ...history, catalog: await listCatalog() };
+    }),
+
+    getDraft: () => queued(async (): Promise<WorkoutDraft> => {
+      const draft = await readDraft();
+      return draft
+        ? { exercises: draft.exercises, elapsedBeforeMs: draft.elapsedBeforeMs, runningSinceMs: draft.runningSinceMs }
+        : emptyDraft();
+    }),
+
+    addSet(exerciseId: string, set: WorkoutSet) {
+      return updateDraft(async (draft) => {
+        checkWorkoutSet(set);
+        const exercise = await db.first('SELECT 1 FROM exercises WHERE id = ?', exerciseId);
+        if (!exercise) throw new Error('Exercise not found.');
+        if (!draft.exercises.length) draft.runningSinceMs = clock().getTime();
+        const entry = draft.exercises.find((item) => item.exerciseId === exerciseId);
+        if (entry) entry.sets.push({ ...set });
+        else draft.exercises.push({ exerciseId, sets: [{ ...set }] });
+      });
+    },
+
+    removeSet(exerciseId: string, index: number) {
+      return updateDraft((draft) => {
+        const position = draft.exercises.findIndex((item) => item.exerciseId === exerciseId);
+        if (position < 0 || !Number.isInteger(index) || index < 0) return;
+        const entry = draft.exercises[position];
+        if (index >= entry.sets.length) return;
+        entry.sets.splice(index, 1);
+        if (!entry.sets.length) draft.exercises.splice(position, 1);
+      });
+    },
+
+    pauseTimer: () => updateDraft((draft) => {
+      if (draft.runningSinceMs === null) return;
+      draft.elapsedBeforeMs = elapsedWorkoutMs(draft, clock().getTime());
+      draft.runningSinceMs = null;
+    }),
+
+    resumeTimer: () => updateDraft((draft) => {
+      if (draft.exercises.length && draft.runningSinceMs === null) draft.runningSinceMs = clock().getTime();
+    }),
+
+    discardDraft: () => queued(() => db.run('DELETE FROM draft_workout WHERE slot = 1')),
+
+    finishDraft: ({ programId = 0, trainingDayId = 0 } = {}) => queued(() => inTransaction(db, async () => {
+      const draft = await readDraft();
+      if (!draft?.exercises.length) throw new Error('There is no workout to finish.');
+      if (!Number.isSafeInteger(programId) || programId < 0 || !Number.isSafeInteger(trainingDayId) || trainingDayId < 0) {
+        throw new RangeError('Program and training day IDs must be non-negative integers.');
+      }
+      return saveDraft(draft, clock(), programId, trainingDayId);
+    })),
+
+    getCareerRank: () => queued(async () => {
+      const now = clock();
+      const history = await readRankHistory(db, now);
+      const { count } = await readTrainingDays(db, now);
+      return careerRank(history, count);
+    }),
+
+    previewLiftResult: (exerciseId: string) => queued(async () => {
+      const draft = await readDraft();
+      const exercise = draft?.exercises.find((item) => item.exerciseId === exerciseId);
+      if (!exercise) return null;
+      const [history] = await readRankHistory(db, clock(), [exerciseId]);
+      return rankLift(exercise, history);
+    }),
+
+    finishRankedWorkout: () => queued(() => inTransaction(db, async () => {
+      const draft = await readDraft();
+      if (!draft?.exercises.length) throw new Error('There is no workout to finish.');
+      const now = clock();
+      const history = await readRankHistory(db, now, draft.exercises.map(({ exerciseId }) => exerciseId));
+      const { count, hasToday } = await readTrainingDays(db, now);
+      const workout = await saveDraft(draft, now, 0, 0);
+      const ranked = rankWorkout(workout, history, count + Number(!hasToday), !hasToday);
+      await writeRankDetail(workout.id, rankedDetail(ranked));
+      return ranked;
+    })),
+
+    listWorkouts: (options: PageOptions = {}) => queued(() => readWorkoutPage(options)),
+    getLatestWorkout: () => queued(async () => (await readWorkoutPage({ limit: 1 })).workouts[0] ?? null),
+    getWorkout: (id: string) => queued(() => findWorkout(id)),
+
+    getWorkoutSummaries: (options: PageOptions = {}) => queued(async () => {
+      const page = historyPage(options);
+      const rows = await db.all<Session & { exerciseNames: string; totalSets: number }>(`
+        WITH page AS (${page.sql})
+        SELECT page.*, (
+          SELECT json_group_array(name)
+          FROM (SELECT x.name FROM exercise_logs l JOIN exercises x ON x.id = l.exercise_id
+            WHERE l.session_id = page.id ORDER BY l.position)
+        ) AS exerciseNames, (
+          SELECT COUNT(*) FROM set_entries WHERE session_id = page.id
+        ) AS totalSets
+        FROM page ORDER BY completedAt DESC, id DESC
+      `, ...page.params);
+      const { shown, nextCursor } = takePage(rows, page.limit);
+      return {
+        summaries: shown.map((row) => ({ ...row, exerciseNames: JSON.parse(row.exerciseNames) as string[] })),
+        nextCursor,
+      };
+    }),
+
+    updateWorkout: (id: string, exercises: WorkoutExercise[], expected: WorkoutExercise[]) => queued(() => inTransaction(db, async () => {
+      const current = await findWorkout(id);
+      if (!current) throw new Error('This workout is no longer available.');
+      if (!sameWorkoutExercises(current.exercises, expected)) {
+        throw new Error('This workout changed. Close the editor and reopen it.');
+      }
+      const allowed = new Set((await db.all<{ id: string }>('SELECT id FROM exercises')).map((row) => row.id));
+      checkWorkoutExercises(exercises, allowed);
+      if (sameWorkoutExercises(current.exercises, exercises)) return;
+      const payload = JSON.stringify(exercises);
+      await db.run('DELETE FROM exercise_logs WHERE session_id = ?', id);
+      await db.run(insertExerciseLogs, id, payload);
+      await db.run(insertSetEntries, id, payload);
+      await refreshRankHistory(current, correctedLiftIds(current.exercises, exercises), false);
+    })),
+
+    deleteWorkout: (id: string) => queued(() => inTransaction(db, async () => {
+      const current = await findWorkout(id);
+      const result = await db.run('DELETE FROM workout_sessions WHERE id = ?', id);
+      if (current && result.changes) await refreshRankHistory(current, correctedLiftIds(current.exercises, []), true);
+      return result;
+    })),
+
+    listExercises: () => queued(listCatalog),
+    getExercise: (id: string) => queued(async () => exerciseModel(await db.first<ExerciseRow>(
+      `SELECT ${exerciseColumns} FROM exercises WHERE id = ?`, id,
+    ))),
+    getExerciseByName: (name: string) => queued(async () => exerciseModel(await db.first<ExerciseRow>(
+      `SELECT ${exerciseColumns} FROM exercises WHERE name = ?`, name.trim(),
+    ))),
+
+    addExercise: (input: ExerciseInput) => queued(async () => {
+      const exercise = exerciseModel(await db.first<ExerciseRow>(`
+        INSERT INTO exercises (name, muscle_group, sub_target) VALUES (?, ?, ?) RETURNING ${exerciseColumns}
+      `, ...cleanExercise(input)));
+      if (!exercise) throw new Error('Could not create the exercise.');
+      return exercise;
+    }),
+
+    updateExercise: (id: string, input: ExerciseInput) => queued(async () => exerciseModel(await db.first<ExerciseRow>(`
+      UPDATE exercises SET name = ?, muscle_group = ?, sub_target = ? WHERE id = ? RETURNING ${exerciseColumns}
+    `, ...cleanExercise(input), id))),
+
+    countExerciseUses: (id: string) => queued(async () => {
+      const row = await db.first<{ count: number }>('SELECT COUNT(*) AS count FROM exercise_logs WHERE exercise_id = ?', id);
+      return row?.count ?? 0;
+    }),
+
+    deleteExercise: (id: string) => queued(() => inTransaction(db, async () => {
+      const draftUse = await db.first(`
+        SELECT 1 FROM draft_workout, json_each(draft_workout.exercises)
+        WHERE json_extract(value, '$.exerciseId') = ? LIMIT 1
+      `, id);
+      if (draftUse) throw new Error('That exercise is in the current draft.');
+      return db.run('DELETE FROM exercises WHERE id = ?', id);
+    })),
+
+    getWeeklyGoal: () => queued(readGoal),
+
+    setWeeklyGoal: (goal: number) => queued(async () => {
+      if (!Number.isSafeInteger(goal) || goal < 1) throw new RangeError('Use a positive whole-number goal.');
+      await db.run(`
+        INSERT INTO settings (key, value) VALUES ('weekly_goal', ?)
+        ON CONFLICT (key) DO UPDATE SET value = excluded.value
+      `, String(goal));
+    }),
+
+    getWeeklyStreak: () => queued(async () => {
+      const goal = await readGoal();
+      const now = clock();
+      const monday = dateAtOffset(now, -((now.getDay() + 6) % 7));
+      const weekStart = localDay(monday);
+      const result = await db.first<{ streak: number; thisWeek: number }>(`
+        WITH RECURSIVE weeks(week, trainingDays) AS (
+          SELECT ?, (
+            SELECT COUNT(DISTINCT training_day) FROM workout_sessions
+            WHERE training_day BETWEEN ? AND ?
+          )
+          UNION ALL
+          SELECT date(week, '-7 days'), (
+            SELECT COUNT(DISTINCT training_day) FROM workout_sessions
+            WHERE training_day BETWEEN date(week, '-7 days') AND date(week, '-1 day')
+          )
+          FROM weeks WHERE week = ? OR trainingDays >= ?
+        )
+        SELECT SUM(trainingDays >= ?) AS streak,
+               MAX(CASE WHEN week = ? THEN trainingDays END) AS thisWeek
+        FROM weeks
+      `, weekStart, weekStart, localDay(now), weekStart, goal, goal, weekStart);
+      return { goal, streak: result?.streak ?? 0, thisWeek: result?.thisWeek ?? 0 };
+    }),
+
+    getLiftPerformance: (exerciseId: string, metric: LiftMetric, range: LiftRange, focusId?: string) => queued(async (): Promise<LiftPerformance> => {
+      const now = clock();
+      const start = liftRangeStart(now, range);
+      const value = metric === 'strength' ? strengthScore : 'e.weight_kg';
+      const rows = await db.all<LiftPerformancePoint & { sessionCount: number }>(`
+        WITH ranked AS (
+          SELECT s.id, s.completed_at AS completedAt, s.training_day AS day,
+            e.weight_kg AS weightKg, e.reps, ${value} AS value,
+            ROW_NUMBER() OVER (PARTITION BY s.id ORDER BY ${value} DESC, e.position) AS best
+          FROM exercise_logs l JOIN workout_sessions s ON s.id = l.session_id
+          JOIN set_entries e ON e.session_id = l.session_id AND e.exercise_id = l.exercise_id
+          WHERE l.exercise_id = ? AND s.completed_at <= ?
+            ${start ? 'AND s.completed_at >= ?' : ''}
+            AND e.is_warmup = 0 AND e.weight_kg > 0
+            ${metric === 'strength' ? 'AND e.reps <= 10' : ''}
+        ), ordered AS (
+          SELECT id, completedAt, day, weightKg, reps, value,
+            ROW_NUMBER() OVER (ORDER BY completedAt, id) AS position,
+            COUNT(*) OVER () AS sessionCount
+          FROM ranked WHERE best = 1
+        )
+        SELECT id, completedAt, day, weightKg, reps, value, sessionCount
+        FROM ordered
+        WHERE id = ? OR sessionCount <= ${liftPlotSlots + 1} OR position = 1 OR position >= sessionCount - 1
+          OR (position - 1) * ${liftPlotSlots - 1} / (sessionCount - 1)
+            > (position - 2) * ${liftPlotSlots - 1} / (sessionCount - 1)
+        ORDER BY position
+      `, exerciseId, now.toISOString(), ...(start ? [start] : []), focusId ?? null);
+      return { sessionCount: rows[0]?.sessionCount ?? 0, points: rows.map(({ sessionCount: _, ...point }) => point) };
+    }),
+
+    getLiftRecords: (exerciseId: string) => queued(async (): Promise<LiftRecords> => {
+      const records = await db.first<LiftRecords>(`
+        SELECT MAX(${strengthScore}) AS bestEstimate, MAX(e.weight_kg) AS heaviestWeight
+        FROM exercise_logs l JOIN workout_sessions s ON s.id = l.session_id
+        JOIN set_entries e ON e.session_id = l.session_id AND e.exercise_id = l.exercise_id
+        WHERE l.exercise_id = ? AND s.completed_at <= ? AND e.is_warmup = 0 AND e.weight_kg > 0
+      `, exerciseId, clock().toISOString());
+      return records ?? { bestEstimate: null, heaviestWeight: null };
+    }),
+
+    getLiftTrend: (exerciseId: string) => queued(() => db.all<LiftTrendPoint>(`
+      WITH recent AS MATERIALIZED (
+        SELECT s.id, s.completed_at AS completedAt, s.training_day AS day
+        FROM exercise_logs l JOIN workout_sessions s ON s.id = l.session_id
+        WHERE l.exercise_id = ? AND s.completed_at <= ? AND EXISTS (
+          SELECT 1 FROM set_entries e
+          WHERE e.session_id = s.id AND e.exercise_id = l.exercise_id
+            AND e.is_warmup = 0 AND e.weight_kg > 0 AND e.reps <= 10
+        )
+        ORDER BY s.completed_at DESC, s.id DESC LIMIT ?
+      ), best AS (
+        SELECT recent.*, e.weight_kg AS weightKg, e.reps, ${strengthScore} AS estimate,
+          ROW_NUMBER() OVER (PARTITION BY recent.id ORDER BY ${strengthScore} DESC, e.position) AS rank
+        FROM recent JOIN set_entries e ON e.session_id = recent.id
+        WHERE e.exercise_id = ? AND e.is_warmup = 0 AND e.weight_kg > 0 AND e.reps <= 10
+      )
+      SELECT id, completedAt, day, weightKg, reps, estimate FROM best
+      WHERE rank = 1 ORDER BY completedAt, id
+    `, exerciseId, clock().toISOString(), liftTrendLimit, exerciseId)),
+
+    getExerciseBaseline: (exerciseId: string) => queued(async (): Promise<ExerciseBaseline | null> => {
+      const rows = await db.all<WorkoutSet & { completedAt: string }>(`
+        WITH previous AS (
+          SELECT s.id, s.completed_at AS completedAt
+          FROM exercise_logs l
+          JOIN workout_sessions s ON s.id = l.session_id
+          WHERE l.exercise_id = ? AND EXISTS (
+            SELECT 1 FROM set_entries w WHERE w.session_id = s.id AND w.exercise_id = l.exercise_id AND w.is_warmup = 0
+          )
+          ORDER BY s.completed_at DESC, s.id DESC LIMIT 1
+        )
+        SELECT previous.completedAt, e.reps, e.weight_kg AS weightKg
+        FROM previous JOIN set_entries e ON e.session_id = previous.id
+        WHERE e.exercise_id = ? AND e.is_warmup = 0 ORDER BY e.position
+      `, exerciseId, exerciseId);
+      return rows.length ? {
+        completedAt: rows[0].completedAt,
+        sets: rows.map(({ reps, weightKg }) => ({ reps, weightKg })),
+      } : null;
+    }),
+
+    getWeeklyProgress: () => queued(async () => {
+      const { start, prior, through } = weekBoundaries(clock());
+      const changes = await db.all<StrengthChange>(`
+        SELECT e.exercise_id AS exerciseId,
+          MAX(CASE WHEN s.completed_at < ? THEN ${strengthScore} END) AS previous,
+          MAX(CASE WHEN s.completed_at >= ? THEN ${strengthScore} END) AS current
+        FROM workout_sessions s JOIN set_entries e ON e.session_id = s.id
+        WHERE s.completed_at >= ? AND s.completed_at <= ? AND e.is_warmup = 0
+            AND e.weight_kg > 0 AND e.reps <= 10
+        GROUP BY e.exercise_id
+      `, start, start, prior, through);
+      const records: StrengthRecord[] = [];
+      for (const kind of ['strength', 'weight'] as const) {
+        const rows = await db.all<Omit<StrengthRecord, 'kind'>>(
+          recentRecords(kind === 'strength' ? strengthScore : 'e.weight_kg', true), start, through, start,
+        );
+        records.push(...rows.map((row) => ({ ...row, kind })));
+      }
+      return weeklyProgress(changes, records);
+    }),
+
+    getRecentPersonalRecords: (daysBack = 7) => queued(() => {
+      if (!Number.isSafeInteger(daysBack) || daysBack < 0) throw new RangeError('Use a non-negative day count.');
+      const now = clock();
+      const cutoff = dateAtOffset(now, -daysBack).toISOString();
+      return db.all<WorkoutSet & { sessionId: string; completedAt: string; exerciseId: string; exerciseName: string }>(
+        recentRecords('e.weight_kg'), cutoff, now.toISOString(), cutoff,
+      );
+    }),
+  };
+}
+
+export type WorkoutRepository = Awaited<ReturnType<typeof createWorkoutRepository>>;

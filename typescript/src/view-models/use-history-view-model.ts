@@ -1,0 +1,85 @@
+import { useEffect, useMemo, useState } from 'react';
+
+import { calendarDays, shiftMonth, trainingDay } from '../history';
+import { loadHistoryDay, loadHistoryMonth, loadHistoryWorkout } from '../workout-storage';
+
+type RequestResult<T> = { key: string; revision: number } & (
+  | { status: 'ready'; data: T }
+  | { status: 'loading' | 'error' }
+);
+
+function useHistoryResource<T>(key: string | null, load: (key: string) => Promise<T>, limit: number, revision: number) {
+  const cache = useMemo(() => new Map<string, T>(), [revision]);
+  const [result, setResult] = useState<RequestResult<T> | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (!key || cache.has(key)) return;
+    let active = true;
+    setResult({ key, revision, status: 'loading' });
+    void load(key).then((data) => {
+      if (!active) return;
+      const entries = cache;
+      entries.set(key, data);
+      for (const oldest of entries.keys()) {
+        if (entries.size <= limit) break;
+        entries.delete(oldest);
+      }
+      setResult({ key, revision, status: 'ready', data });
+    }).catch(() => {
+      if (active) setResult({ key, revision, status: 'error' });
+    });
+    return () => { active = false; };
+  }, [key, load, limit, attempt, cache, revision]);
+
+  const current = result?.key === key && result.revision === revision ? result : null;
+  const cached = key !== null && cache.has(key) ? cache.get(key) : undefined;
+  return {
+    data: cached !== undefined ? cached : current?.status === 'ready' ? current.data : undefined,
+    error: current?.status === 'error',
+    retry: () => setAttempt((value) => value + 1),
+  };
+}
+
+export function useHistoryViewModel(initialDay?: string, initialWorkoutId?: string, revision = 0) {
+  const today = trainingDay(new Date());
+  const currentMonth = today.slice(0, 7);
+  const [month, setMonth] = useState((initialDay ?? today).slice(0, 7));
+  const [chosenDay, setChosenDay] = useState(initialDay ?? null);
+  const [openedWorkout, setOpenedWorkout] = useState<string | null>(initialWorkoutId ?? null);
+  const monthResult = useHistoryResource(month, loadHistoryMonth, 6, revision);
+  const markedDays = monthResult.data;
+  const selectedDay = chosenDay && chosenDay.startsWith(month + '-')
+    ? chosenDay
+    : markedDays?.some(({ day }) => day === today) ? today
+      : markedDays?.at(-1)?.day ?? (month === currentMonth ? today : `${month}-01`);
+  const hasWorkouts = markedDays?.some(({ day }) => day === selectedDay);
+  const loadedDay = useHistoryResource(hasWorkouts ? selectedDay : null, loadHistoryDay, 12, revision);
+  const dayResult = hasWorkouts === false ? { ...loadedDay, data: [] } : loadedDay;
+  const workoutResult = useHistoryResource(openedWorkout, loadHistoryWorkout, 8, revision);
+
+  function selectMonth(next: string) {
+    setMonth(next);
+    setChosenDay(null);
+    setOpenedWorkout(null);
+  }
+
+  return {
+    month, today, currentMonth, selectedDay, days: calendarDays(month), markedDays, monthResult,
+    dayResult, openedWorkout, workoutResult,
+    shiftMonth: (offset: number) => selectMonth(shiftMonth(month, offset)),
+    goToToday: () => {
+      selectMonth(currentMonth);
+      setChosenDay(today);
+    },
+    selectDay: (next: string) => {
+      setChosenDay(next);
+      setOpenedWorkout(null);
+    },
+    preserveDayAfterChange: (deleted: boolean, id: string) => {
+      setChosenDay(selectedDay);
+      if (deleted) setOpenedWorkout((current) => current === id ? null : current);
+    },
+    toggleWorkout: (id: string) => setOpenedWorkout((current) => current === id ? null : id),
+  };
+}

@@ -1,0 +1,378 @@
+import { useRef, useState } from 'react';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import { ActivityIndicator, I18nManager, type LayoutChangeEvent, StyleSheet, Text, View } from 'react-native';
+
+import { Disclosure, MotionPressable, Reveal } from '../motion';
+import { exerciseName, type Exercise } from '../exercises';
+import { dateForDay, workoutChartTarget, type HistorySession, type HistoryWorkout } from '../history';
+import { estimateStrength, type LiftChartTarget } from '../progression';
+import { formatPoints, gainLabel, recordsLabel, type RankedSummary } from '../ranking';
+import { colors, depth } from '../theme';
+import { useHistoryViewModel } from '../view-models/use-history-view-model';
+import { WorkoutActions } from './workout-actions';
+
+const monthFormat = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
+const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+const weekdayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
+const weekdays = Array.from({ length: 7 }, (_, index) =>
+  weekdayFormat.format(new Date(2026, 10, 23 + index, 12)),
+);
+
+function workoutLabel(count: number) {
+  return count === 1 ? '1 workout' : `${count} workouts`;
+}
+
+function workoutDuration(seconds: number) {
+  return seconds > 0 ? ` · ${Math.max(1, Math.round(seconds / 60))} min` : '';
+}
+
+function HistoryStatus({ error, loading, onRetry }: { error: boolean; loading: string; onRetry: () => void }) {
+  return error ? (
+    <MotionPressable accessibilityRole="button" onPress={onRetry} style={styles.status}>
+      <Text style={styles.accent}>Couldn’t load. Tap to retry.</Text>
+    </MotionPressable>
+  ) : (
+    <View accessibilityLiveRegion="polite" style={styles.status}>
+      <ActivityIndicator size="small" color={colors.primary} />
+      <Text style={styles.muted}>{loading}</Text>
+    </View>
+  );
+}
+
+function RankPills({ rank }: { rank: RankedSummary }) {
+  return (
+    <View style={styles.pills}>
+      <View style={[styles.pill, rank.ppGain > 0 ? styles.ppPill : styles.neutralPill]}>
+        <Text style={rank.ppGain > 0 ? styles.ppInk : styles.muted}>{rank.ppGain > 0 ? gainLabel(rank.ppGain) : '0 PP gained'}</Text>
+      </View>
+      {rank.recordCount > 0 && (
+        <View style={[styles.pill, styles.prPill]}>
+          <MaterialCommunityIcons name="trophy-outline" size={15} color={colors.onTertiaryContainer} accessible={false} />
+          <Text style={styles.prInk}>{rank.recordCount} {rank.recordCount === 1 ? 'PR' : 'PRs'}</Text>
+        </View>
+      )}
+    </View>
+  );
+}
+
+function SessionCard({ session, catalog, open, onToggle, onOptions, rank, children, onLayout, onOpened }: {
+  session: HistorySession;
+  catalog: Exercise[];
+  open: boolean;
+  onToggle: () => void;
+  onOptions: () => void;
+  rank?: RankedSummary;
+  onLayout?: (event: LayoutChangeEvent) => void;
+  onOpened?: () => void;
+  children: React.ReactNode;
+}) {
+  const time = timeFormat.format(new Date(session.completedAt));
+  const count = session.lifts.reduce((total, lift) => total + lift.totalSets, 0);
+  const hiddenLifts = Math.max(0, session.lifts.length - 2);
+  const preview = session.lifts.slice(0, 2).map(({ exerciseId, highlight }) => {
+    const name = exerciseName(exerciseId, catalog);
+    return highlight ? `${name} ${highlight.weightKg} kg × ${highlight.reps}` : name;
+  }).join(' · ');
+
+  return (
+    <View style={[styles.session, open && styles.openSession]} onLayout={onLayout}>
+      <View style={styles.summaryRow}>
+        <MotionPressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          accessibilityLabel={`${open ? 'Hide details for' : 'View'} workout at ${time}${rank ? `, grade ${rank.grade}, ${rank.ppGain > 0 ? gainLabel(rank.ppGain) : '0 PP gained'}` : ''}`}
+          onPress={onToggle}
+          style={styles.summary}
+        >
+          <View style={styles.sessionHeader}>
+            <View style={[styles.grade, !rank ? styles.ungraded : rank.recordCount > 0 ? styles.prPill : styles.rankedGrade]}>
+              {rank ? (
+                <Text style={[styles.gradeText, rank.recordCount > 0 ? styles.prInk : styles.gradeInk]}>{rank.grade}</Text>
+              ) : (
+                <MaterialCommunityIcons name="dumbbell" size={23} color={colors.primary} accessible={false} />
+              )}
+            </View>
+            <View style={styles.sessionHeading}>
+              <Text style={styles.sessionTime}>{time}{workoutDuration(session.durationSeconds)}</Text>
+              <Text style={styles.muted}>{session.lifts.length} {session.lifts.length === 1 ? 'lift' : 'lifts'} · {count} {count === 1 ? 'set' : 'sets'}</Text>
+            </View>
+            <MaterialCommunityIcons name={open ? 'chevron-up' : 'chevron-down'} size={24} color={colors.primary} accessible={false} />
+          </View>
+          {rank && <RankPills rank={rank} />}
+          {!open && preview && <Text style={styles.preview} numberOfLines={2}>{preview}{hiddenLifts > 0 ? ` · +${hiddenLifts} more` : ''}</Text>}
+        </MotionPressable>
+        <MotionPressable accessibilityRole="button" accessibilityLabel={`Workout options for ${time}`}
+          onPress={onOptions} style={styles.options}>
+          <MaterialCommunityIcons name="dots-vertical" size={22} color={colors.primary} accessible={false} />
+        </MotionPressable>
+      </View>
+      <Disclosure open={open} onOpened={onOpened}>{children}</Disclosure>
+    </View>
+  );
+}
+
+function WorkoutDetails({ detail, catalog, onProgress }: {
+  detail: HistoryWorkout;
+  catalog: Exercise[];
+  onProgress: (exerciseId: string, target?: LiftChartTarget) => void;
+}) {
+  const { workout, rank, reconstructed } = detail;
+  const results = new Map(rank.lifts.map((lift) => [lift.exerciseId, lift]));
+  return (
+    <View style={styles.details}>
+      <View style={styles.resultMeta}>
+        <Text style={styles.metaStrong}>Training Level {rank.training.level}</Text>
+        {rank.newTrainingDay && <Text style={styles.ppInk}>+1 training day</Text>}
+      </View>
+      {reconstructed && <Text style={styles.muted}>Rank estimated from saved history.</Text>}
+      {workout.exercises.map(({ exerciseId, sets }) => {
+        const lift = results.get(exerciseId);
+        const record = lift ? recordsLabel(lift) : null;
+        const target = workoutChartTarget(workout, sets);
+        const name = exerciseName(exerciseId, catalog);
+        return (
+          <View key={exerciseId} style={styles.detailLift}>
+            <MotionPressable accessibilityRole="button" accessibilityLabel={`View ${name} in Progress`}
+              onPress={() => onProgress(exerciseId, target ?? undefined)} style={styles.liftButton}>
+              <View style={styles.sessionHeading}>
+                <Text style={styles.liftName}>{name}</Text>
+                {lift?.score != null && <Text style={styles.muted}>Best score {formatPoints(lift.score)}</Text>}
+                {target?.metric === 'weight' && <Text style={styles.muted}>Top weight · strength uses 1–10 reps</Text>}
+                {!target && <Text style={styles.muted}>No weighted working sets to plot for this workout</Text>}
+              </View>
+              <MaterialCommunityIcons name="chart-line" size={21} color={colors.primary} accessible={false} />
+            </MotionPressable>
+            {lift && (record || lift.ppGain > 0) && (
+              <View style={styles.pills}>
+                {lift.ppGain > 0 && <View style={[styles.pill, styles.ppPill]}><Text style={styles.ppInk}>{gainLabel(lift.ppGain)}</Text></View>}
+                {record && <View style={[styles.pill, styles.prPill]}><Text style={styles.prInk}>{record}</Text></View>}
+              </View>
+            )}
+            {sets.map((set, index) => {
+              const score = estimateStrength(set);
+              return (
+                <View key={index} style={styles.setRow}>
+                  <Text style={styles.muted}>{set.isWarmup ? 'Warm-up' : `Set ${index + 1}`}</Text>
+                  <Text style={styles.accent}>{set.weightKg} kg × {set.reps}</Text>
+                  {score !== null && <Text style={styles.score}>Score {formatPoints(score)}</Text>}
+                </View>
+              );
+            })}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+export function HistoryScreen({ catalog, initialDay, initialWorkoutId, revision, onChanged, onProgress, onWorkoutJump }: {
+  catalog: Exercise[];
+  initialDay?: string;
+  initialWorkoutId?: string;
+  onProgress: (exerciseId: string, target?: LiftChartTarget) => void;
+  onWorkoutJump: (offset: number) => void;
+  revision: number;
+  onChanged: () => void;
+}) {
+  const jumpedToWorkout = useRef(false);
+  const dayOffset = useRef(0);
+  const workoutOffset = useRef(0);
+  const history = useHistoryViewModel(initialDay, initialWorkoutId, revision);
+  const [options, setOptions] = useState<HistorySession | null>(null);
+  const [notice, setNotice] = useState('');
+  const markers = new Map(history.markedDays?.map((entry) => [entry.day, entry]));
+  const hasRecords = history.markedDays?.some(({ recordCount }) => recordCount);
+  const dayHeading = history.selectedDay === history.today ? 'Today' : dayFormat.format(dateForDay(history.selectedDay));
+
+  return (
+    <>
+      <View style={styles.calendar}>
+        <View style={styles.monthHeader}>
+          <MotionPressable
+            accessibilityRole="button"
+            accessibilityLabel="Previous month"
+            onPress={() => { setNotice(''); history.shiftMonth(-1); }}
+            style={[styles.monthArrow]}
+          >
+            <MaterialCommunityIcons name={I18nManager.isRTL ? 'chevron-right' : 'chevron-left'} color={colors.primary} size={24} accessible={false} />
+          </MotionPressable>
+          <Reveal change={history.month} distance={5} style={styles.monthTitle}>
+            <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.month}>
+              {monthFormat.format(dateForDay(history.month))}
+            </Text>
+          </Reveal>
+          <MotionPressable
+            accessibilityRole="button"
+            accessibilityLabel="Next month"
+            accessibilityState={{ disabled: history.month >= history.currentMonth }}
+            disabled={history.month >= history.currentMonth}
+            onPress={() => { setNotice(''); history.shiftMonth(1); }}
+            style={[styles.monthArrow, history.month >= history.currentMonth && styles.disabled]}
+          >
+            <MaterialCommunityIcons name={I18nManager.isRTL ? 'chevron-left' : 'chevron-right'} color={colors.primary} size={24} accessible={false} />
+          </MotionPressable>
+        </View>
+        <View style={styles.week}>
+          {weekdays.map((label, index) => <Text key={index} style={styles.weekday} numberOfLines={1}>{label}</Text>)}
+        </View>
+        {Array.from({ length: history.days.length / 7 }, (_, row) => (
+          <View key={row} style={styles.week}>
+            {history.days.slice(row * 7, row * 7 + 7).map((day, index) => {
+              if (!day) return <View key={index} style={styles.dayCell} />;
+              const marker = markers.get(day);
+              const count = marker?.workoutCount ?? 0;
+              const records = marker?.recordCount ?? 0;
+              const selected = day === history.selectedDay;
+              return (
+                <MotionPressable
+                  key={day}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${dayFormat.format(dateForDay(day))}${day === history.today ? ', today' : ''}${history.markedDays ? `, ${workoutLabel(count)}` : ''}${records ? `, ${records} personal ${records === 1 ? 'record' : 'records'}` : ''}`}
+                  accessibilityState={{ selected }}
+                  onPress={() => { setNotice(''); history.selectDay(day); }}
+                  style={[styles.dayCell]}
+                >
+                  <View style={[
+                    styles.day,
+                    day === history.today && styles.today,
+                    selected && styles.selected,
+                  ]}>
+                    <Text numberOfLines={1} style={[styles.dayNumber, selected && styles.selectedNumber]}>{Number(day.slice(-2))}</Text>
+                    <View style={[styles.marker, count > 0 && styles.trained, records > 0 && styles.recordMarker]} />
+                  </View>
+                </MotionPressable>
+              );
+            })}
+          </View>
+        ))}
+        <View style={styles.calendarFooter}>
+          <View style={styles.legendGroup}>
+            <View style={styles.legend}><View style={[styles.marker, styles.trained]} /><Text style={styles.muted}>Workout</Text></View>
+            {!!hasRecords && <View style={styles.legend}><View style={[styles.marker, styles.recordMarker]} /><Text style={styles.muted}>PR day</Text></View>}
+          </View>
+          {history.selectedDay !== history.today && (
+            <MotionPressable accessibilityRole="button" onPress={() => { setNotice(''); history.goToToday(); }} style={styles.todayButton}>
+              <Text style={styles.accent}>Today</Text>
+            </MotionPressable>
+          )}
+        </View>
+        {!history.markedDays && <HistoryStatus loading="Loading month…" error={history.monthResult.error} onRetry={history.monthResult.retry} />}
+      </View>
+
+      {history.markedDays && (
+        <View onLayout={(event) => { dayOffset.current = event.nativeEvent.layout.y; }}>
+          <Reveal change={history.selectedDay} style={styles.daily}>
+            <View style={styles.dailyHeading}>
+              <Text accessibilityRole="header" style={styles.dayHeading}>{dayHeading}</Text>
+              {history.dayResult.data && <Text style={styles.muted}>{workoutLabel(history.dayResult.data.length)}</Text>}
+            </View>
+            {!!notice && (
+              <Reveal change={notice} style={styles.notice}>
+                <Text accessibilityLiveRegion="polite" style={styles.ppInk}>{notice}</Text>
+              </Reveal>
+            )}
+            {!history.dayResult.data ? (
+              <HistoryStatus loading="Loading day…" error={history.dayResult.error} onRetry={history.dayResult.retry} />
+            ) : history.dayResult.data.length === 0 ? (
+              <View style={styles.empty}><Text style={styles.muted}>No workouts logged on this day.</Text></View>
+            ) : history.dayResult.data.map((session) => {
+              const open = history.openedWorkout === session.id;
+              const detail = open ? history.workoutResult.data : undefined;
+              const jump = open && session.id === initialWorkoutId;
+              return (
+                <SessionCard key={session.id} session={session} catalog={catalog} open={open}
+                  rank={session.rank ?? detail?.rank} onToggle={() => history.toggleWorkout(session.id)}
+                  onOptions={() => setOptions(session)}
+                  onLayout={jump ? (event) => { workoutOffset.current = event.nativeEvent.layout.y; } : undefined}
+                  onOpened={jump && detail ? () => {
+                    if (jumpedToWorkout.current) return;
+                    jumpedToWorkout.current = true;
+                    onWorkoutJump(Math.max(0, dayOffset.current + workoutOffset.current - 8));
+                  } : undefined}>
+                  {detail === undefined ? (
+                    <HistoryStatus loading="Loading workout…" error={history.workoutResult.error} onRetry={history.workoutResult.retry} />
+                  ) : detail === null ? (
+                    <Text style={styles.muted}>This workout is no longer available.</Text>
+                  ) : (
+                    <WorkoutDetails detail={detail} catalog={catalog} onProgress={onProgress} />
+                  )}
+                </SessionCard>
+              );
+            })}
+          </Reveal>
+        </View>
+      )}
+      {options && (
+        <WorkoutActions session={options} catalog={catalog} onClose={() => setOptions(null)}
+          onChanged={(change) => {
+            history.preserveDayAfterChange(change === 'deleted', options.id);
+            setNotice(change === 'deleted' ? 'Workout deleted' : 'Workout updated');
+            setOptions(null);
+            onChanged();
+          }} />
+      )}
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  calendar: { backgroundColor: colors.surfaceContainer, boxShadow: depth.raised, borderRadius: 24, paddingHorizontal: 7, paddingTop: 9, paddingBottom: 6, gap: 3 },
+  monthHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 5, paddingHorizontal: 3 },
+  monthArrow: { width: 48, height: 48, justifyContent: 'center', alignItems: 'center', borderRadius: 18, backgroundColor: colors.surfaceHigh, boxShadow: depth.recessed },
+  disabled: { opacity: 0.36 },
+  monthTitle: { flexShrink: 1 },
+  month: { color: colors.onSurface, textAlign: 'center', fontSize: 20, fontWeight: '700', flexShrink: 1 },
+  week: { flexDirection: 'row', alignItems: 'stretch' },
+  weekday: { flex: 1, color: colors.onSurfaceVariant, fontSize: 11, fontWeight: '600', textAlign: 'center', paddingVertical: 6 },
+  dayCell: { flex: 1, minWidth: 0, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  day: { width: '90%', minHeight: 39, justifyContent: 'center', alignItems: 'center', gap: 2, borderRadius: 12, borderWidth: 1, borderColor: 'transparent' },
+  today: { borderColor: colors.outline },
+  selected: { backgroundColor: colors.primaryContainer, boxShadow: depth.recessed },
+  dayNumber: { color: colors.onSurface, fontSize: 14, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  selectedNumber: { color: colors.onPrimaryContainer, fontWeight: '800' },
+  marker: { backgroundColor: 'transparent', width: 5, height: 5, borderRadius: 3 },
+  trained: { backgroundColor: colors.primary },
+  recordMarker: { backgroundColor: colors.onTertiaryContainer, borderRadius: 1, transform: [{ rotate: '45deg' }] },
+  calendarFooter: { minHeight: 40, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between', paddingHorizontal: 9 },
+  legendGroup: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 13 },
+  legend: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  todayButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 },
+  daily: { gap: 12 },
+  dailyHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: 6 },
+  dayHeading: { color: colors.onSurface, fontSize: 22, fontWeight: '700' },
+  session: { backgroundColor: colors.surfaceContainer, boxShadow: depth.compact, borderRadius: 21, padding: 11 },
+  openSession: { backgroundColor: colors.primaryContainer },
+  summaryRow: { flexDirection: 'row', alignItems: 'flex-start' },
+  options: { minHeight: 48, width: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 16 },
+  notice: { borderRadius: 14, backgroundColor: colors.secondaryContainer, paddingHorizontal: 12, paddingVertical: 9 },
+  summary: { flex: 1, gap: 8, padding: 3, minHeight: 48 },
+  sessionHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  sessionHeading: { flex: 1, gap: 3 },
+  sessionTime: { color: colors.onSurface, fontSize: 16, fontWeight: '800' },
+  grade: { minWidth: 49, minHeight: 47, borderRadius: 15, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 6, flexShrink: 1 },
+  ungraded: { backgroundColor: colors.primaryContainer, boxShadow: depth.recessed },
+  rankedGrade: { backgroundColor: colors.chartSurface },
+  gradeText: { fontSize: 21, fontWeight: '900' },
+  gradeInk: { color: colors.chartInk },
+  pills: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4, paddingHorizontal: 8, borderRadius: 13 },
+  ppPill: { backgroundColor: colors.secondaryContainer },
+  ppInk: { color: colors.onSecondaryContainer, fontSize: 13, fontWeight: '800' },
+  prPill: { backgroundColor: colors.tertiaryContainer },
+  prInk: { color: colors.onTertiaryContainer, fontWeight: '800' },
+  neutralPill: { backgroundColor: colors.surfaceHigh },
+  preview: { color: colors.onSurfaceVariant, fontSize: 13, lineHeight: 18 },
+  liftName: { color: colors.onSurface, fontSize: 15, fontWeight: '800' },
+  muted: { color: colors.onSurfaceVariant, fontSize: 13 },
+  accent: { color: colors.primary, fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  details: { paddingTop: 10, gap: 8 },
+  resultMeta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 6, paddingHorizontal: 3 },
+  metaStrong: { color: colors.onPrimaryContainer, fontSize: 13, fontWeight: '800' },
+  detailLift: { gap: 6, backgroundColor: colors.surfaceContainer, borderRadius: 15, paddingHorizontal: 10, paddingBottom: 9, boxShadow: depth.recessed },
+  liftButton: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 5 },
+  setRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: 7 },
+  score: { color: colors.onSurfaceVariant, fontSize: 12, marginStart: 'auto', fontVariant: ['tabular-nums'] },
+  empty: { backgroundColor: colors.surfaceHigh, borderRadius: 15, padding: 14, boxShadow: depth.recessed },
+  status: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 8 },
+});
