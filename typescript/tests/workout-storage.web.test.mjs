@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { addWorkoutSet, deleteHistoryWorkout, updateHistoryWorkout, finishDraft, finishRankedWorkout, loadCareerRank, loadHistoryDay, loadHistoryMonth, loadHistoryWorkout, loadWorkoutLog, loadWorkoutPage, previewLiftResult, removeWorkoutSet } from '../src/workout-storage.web.ts';
+import { addWorkoutSet, logTimedSet, removeDraftSet, loadWorkoutContext, deleteHistoryWorkout, updateHistoryWorkout, finishDraft, finishRankedWorkout, loadCareerRank, loadHistoryDay, loadHistoryMonth, loadHistoryWorkout, loadWorkoutLog, loadWorkoutPage, previewLiftResult, removeWorkoutSet } from '../src/workout-storage.web.ts';
 
 test('browser preview preserves old local history and keeps logging after switching storage on Android', async () => {
   const key = 'gym-tracker.workout-log';
@@ -60,6 +60,7 @@ test('web ranks one best score per lift per day and training days independently'
     assert.deepEqual((await previewLiftResult(exerciseId)).board, [75, 65]);
     const finish = await finishRankedWorkout();
     assert.equal(finish.ppGain, 48.75);
+  assert.equal(finish.careerPpBefore, 75);
     assert.equal(finish.training.days, 2);
     assert.equal(finish.grade, 'C');
     assert.equal((await loadCareerRank()).pp, 123.75);
@@ -114,6 +115,34 @@ test('browser updates or deletes saved workouts independently of the active draf
     assert.deepEqual((await loadWorkoutLog()).draft, recorded(90));
   } finally {
     if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+    else delete globalThis.localStorage;
+  }
+});
+
+test('browser draft clocks use the persisted start and set times', async () => {
+  const values = new Map();
+  const previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const actualNow = Date.now;
+  let now = Date.now() - 120_000;
+  Date.now = () => now;
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) },
+  });
+  try {
+    const first = await logTimedSet('barbell-squat', { weightKg: 80, reps: 5 });
+    assert.equal(first.runningSinceMs, now);
+    now += 75_000;
+    await logTimedSet('deadlift', { weightKg: 100, reps: 4 });
+    const resumed = (await loadWorkoutContext()).draftState;
+    assert.equal(resumed.exercises[1].sets[0].loggedAtMs, now);
+    assert.equal(resumed.runningSinceMs, first.runningSinceMs);
+    await removeDraftSet('deadlift', 0);
+    const empty = await removeDraftSet('barbell-squat', 0);
+    assert.equal(empty.runningSinceMs, null);
+  } finally {
+    Date.now = actualNow;
+    if (previousStorage) Object.defineProperty(globalThis, 'localStorage', previousStorage);
     else delete globalThis.localStorage;
   }
 });

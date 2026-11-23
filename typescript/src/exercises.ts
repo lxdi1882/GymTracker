@@ -25,6 +25,11 @@ export const exercises: Exercise[] = [
   { id: "leg-press-machine", name: "Leg Press Machine", muscleGroup: "Legs", subTarget: "Quads", isDefault: true },
   { id: "leg-extension", name: "Leg Extension", muscleGroup: "Legs", subTarget: "Quads", isDefault: true },
   { id: "hamstring-curls", name: "Hamstring Curls", muscleGroup: "Legs", subTarget: "Hamstrings", isDefault: true },
+  { id: "barbell-bench-press", name: "Barbell Bench Press", muscleGroup: "Chest", subTarget: "Mid", isDefault: true },
+  { id: "cable-crunch", name: "Cable Crunch", muscleGroup: "Core", subTarget: "Abs", isDefault: true },
+  { id: "hanging-knee-raise", name: "Hanging Knee Raise", muscleGroup: "Core", subTarget: "Abs", isDefault: true },
+  { id: "standing-calf-raise", name: "Standing Calf Raise", muscleGroup: "Legs", subTarget: "Calves", isDefault: true },
+  { id: "reverse-pec-deck", name: "Reverse Pec Deck", muscleGroup: "Shoulders", subTarget: "Rear Delts", isDefault: true },
 ];
 
 export function exerciseName(id: string, catalog: Exercise[] = exercises) {

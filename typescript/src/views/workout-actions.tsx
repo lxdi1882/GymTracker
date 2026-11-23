@@ -9,12 +9,14 @@ import { FocusInput, MotionPressable, Reveal } from '../motion';
 import { MotionSheet } from '../motion-sheet';
 import { colors, depth } from '../theme';
 import { parseSetInput, type Workout, type WorkoutExercise, type WorkoutSet } from '../workout';
-import { deleteHistoryWorkout, loadWorkoutForEdit, updateHistoryWorkout } from '../workout-storage';
+import { deleteHistoryWorkout, loadWorkoutForEdit, saveHistorySplit, updateHistoryWorkout } from '../workout-storage';
+
+import { SplitChoices } from './training-plan-ui';
 
 const dateTime = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
-type DraftSet = { key: number; weight: string; reps: string; warmup: boolean };
+type DraftSet = { key: number; weight: string; reps: string; warmup: boolean; loggedAtMs?: number };
 type DraftLift = { exerciseId: string; sets: DraftSet[] };
-type Stage = 'menu' | 'delete' | 'edit' | 'exercise';
+type Stage = 'menu' | 'delete' | 'edit' | 'exercise' | 'split';
 type Change = 'saved' | 'deleted';
 
 export function WorkoutActions({ session, catalog, onClose, onChanged }: {
@@ -42,7 +44,7 @@ export function WorkoutActions({ session, catalog, onClose, onChanged }: {
   }, []);
 
   function makeSet(set?: WorkoutSet): DraftSet {
-    return { key: nextSet.current++, weight: set ? String(set.weightKg) : '', reps: set ? String(set.reps) : '', warmup: !!set?.isWarmup };
+    return { key: nextSet.current++, weight: set ? String(set.weightKg) : '', reps: set ? String(set.reps) : '', warmup: !!set?.isWarmup, loggedAtMs: set?.loggedAtMs };
   }
 
   async function startEdit() {
@@ -126,7 +128,8 @@ export function WorkoutActions({ session, catalog, onClose, onChanged }: {
       const sets: WorkoutSet[] = [];
       for (const [index, set] of lift.sets.entries()) {
         try {
-          sets.push(parseSetInput(set.weight, set.reps, set.warmup));
+          const values = parseSetInput(set.weight, set.reps, set.warmup);
+          sets.push(set.loggedAtMs === undefined ? values : { ...values, loggedAtMs: set.loggedAtMs });
         } catch {
           setError(`${exerciseName(lift.exerciseId, catalog)}, set ${index + 1}. Enter a valid weight and at least one rep.`);
           return;
@@ -138,12 +141,12 @@ export function WorkoutActions({ session, catalog, onClose, onChanged }: {
   }
 
   return (
-    <MotionSheet onClose={onClose} busy={busy} compact={stage === 'menu' || stage === 'delete'} expanded={stage === 'edit' || stage === 'exercise'}>
+    <MotionSheet onClose={onClose} busy={busy} compact={stage === 'menu' || stage === 'delete'} expanded={stage === 'edit' || stage === 'exercise' || stage === 'split'}>
       {(dismiss) => (
-        <SafeAreaView edges={['bottom', 'left', 'right']} style={[styles.sheet, (stage === 'edit' || stage === 'exercise') && styles.full]}>
+        <SafeAreaView edges={['bottom', 'left', 'right']} style={[styles.sheet, (stage === 'edit' || stage === 'exercise' || stage === 'split') && styles.full]}>
           <View style={styles.heading}>
             <View style={styles.titleGroup}>
-              <Text accessibilityRole="header" style={styles.title}>{{ menu: 'Workout options', delete: 'Delete this workout?', edit: 'Edit workout', exercise: 'Choose exercise' }[stage]}</Text>
+              <Text accessibilityRole="header" style={styles.title}>{{ menu: 'Workout options', delete: 'Delete this workout?', edit: 'Edit workout', exercise: 'Choose exercise', split: 'Change workout split' }[stage]}</Text>
               {stage !== 'exercise' && <Text style={styles.muted}>{when}</Text>}
             </View>
             <MotionPressable accessibilityRole="button" accessibilityLabel={stage === 'exercise' ? 'Back to editing' : 'Close workout options'}
@@ -155,8 +158,20 @@ export function WorkoutActions({ session, catalog, onClose, onChanged }: {
           {stage === 'menu' && (
             <Reveal change={stage} style={styles.menu}>
               <Button icon="pencil-outline" onPress={startEdit}>Edit workout</Button>
+              <Button onPress={() => setStage('split')}>Change split</Button>
               <Button icon="trash-can-outline" tone="danger" onPress={() => setStage('delete')}>Delete workout</Button>
             </Reveal>
+          )}
+
+          {stage === 'split' && (
+            <>
+              {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+              <ScrollView contentContainerStyle={styles.editor}>
+                <SplitChoices choice={session.split ?? null} disabled={busy} onChoose={(split) => {
+                  void mutate(() => saveHistorySplit(session.id, split), () => dismiss(() => onChanged('saved')));
+                }} />
+              </ScrollView>
+            </>
           )}
 
           {stage === 'delete' && (

@@ -1,6 +1,7 @@
 import { openDatabaseAsync } from 'expo-sqlite';
 
 import { createWorkoutRepository, type WorkoutRepository } from './storage/workout-repository';
+import type { Muscle, Split, TrainingFocus } from './training-plan';
 import type { LiftMetric, LiftRange } from './progression';
 import type { BindValue } from './storage/sqlite';
 import type { WorkoutCursor, WorkoutExercise, WorkoutSet } from './workout';
@@ -42,6 +43,14 @@ export async function addWorkoutSet(exerciseId: string, set: WorkoutSet) {
 
 export async function removeWorkoutSet(exerciseId: string, index: number) {
   return (await (await getWorkoutRepository()).removeSet(exerciseId, index)).exercises;
+}
+
+export async function logTimedSet(exerciseId: string, set: WorkoutSet) {
+  return (await getWorkoutRepository()).addSet(exerciseId, set, true);
+}
+
+export async function removeDraftSet(exerciseId: string, index: number) {
+  return (await getWorkoutRepository()).removeSet(exerciseId, index);
 }
 
 export async function finishDraft() {
@@ -110,4 +119,20 @@ export async function deleteHistoryWorkout(id: string) {
 
 export async function loadWorkoutForEdit(id: string) {
   return (await getWorkoutRepository()).getWorkout(id);
+}
+
+export async function loadTrainingPlan() {
+  return (await getWorkoutRepository()).getTrainingPlan();
+}
+
+export async function saveTrainingFocus(focus: TrainingFocus) {
+  return (await getWorkoutRepository()).setTrainingFocus(focus);
+}
+
+export async function saveMuscleGoal(muscle: Muscle, target: number) {
+  return (await getWorkoutRepository()).setMuscleGoal(muscle, target);
+}
+
+export async function saveHistorySplit(id: string, split: Split | null) {
+  return (await getWorkoutRepository()).setSavedSplit(id, split);
 }

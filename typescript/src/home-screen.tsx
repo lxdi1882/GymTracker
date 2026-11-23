@@ -8,14 +8,18 @@ import type { WeeklyProgress } from './progression';
 import { colors, depth } from './theme';
 import type { CareerRank } from './ranking';
 import { CareerCard } from './views/rank-results';
+import { TrainingCoverage } from './views/training-plan-ui';
+import type { Muscle, PlanContext } from './training-plan';
 
 const scoreFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const weekdays = new Intl.DateTimeFormat(undefined, { weekday: 'narrow' });
 const spokenDay = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
 
-export function HomeScreen({ draft, career, recap, progressFailed, catalog, onWorkout, onHistory, onProgress, onRetry }: {
+export function HomeScreen({ draft, career, trainingPlan, onGoal, recap, progressFailed, catalog, onWorkout, onHistory, onProgress, onRetry }: {
   career: CareerRank | null | undefined;
+  trainingPlan?: PlanContext;
+  onGoal: (muscle: Muscle, target: number) => Promise<void>;
   draft: { name: string; setCount: number } | null;
   recap: { progress: WeeklyProgress; training: HomeTrainingHistory } | null;
   progressFailed: boolean;
@@ -70,6 +74,7 @@ export function HomeScreen({ draft, career, recap, progressFailed, catalog, onWo
       </View>
 
       <CareerCard career={career} onRetry={onRetry} />
+      <TrainingCoverage plan={trainingPlan} onGoal={onGoal} />
 
       <View style={[styles.tile, styles.strength]}>
         <View style={styles.tileTop}>

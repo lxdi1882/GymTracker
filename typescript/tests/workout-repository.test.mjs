@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 
+import { elapsedWorkoutMs, formatElapsed, formatSessionMinutes, lastTimedSet, loggedSetGaps, workingVolume } from '../src/workout.ts';
 import { createWorkoutRepository } from '../src/storage/workout-repository.ts';
 
 const squat = 'barbell-squat';
@@ -77,7 +78,7 @@ test('migrates existing phone history and drafts once across SQLite restarts', a
     assert.deepEqual(workouts.map(({ id }) => id), ['old-draft', 'old-session']);
     assert.deepEqual(draft, []);
     assert.equal(reopened.prepare('SELECT COUNT(*) AS n FROM workouts').get().n, 2);
-    assert.equal(reopened.prepare('PRAGMA user_version').get().user_version, 4);
+    assert.equal(reopened.prepare('PRAGMA user_version').get().user_version, 6);
   } finally {
     reopened.close();
   }
@@ -317,6 +318,9 @@ test('Career PP replaces weaker daily scores, grants no duplicate day, and grade
   const improvement = await store.finishRankedWorkout();
   assert.equal(improvement.grade, 'A');
   assert.equal(improvement.ppGain, preview.ppGain);
+  assert.equal(improvement.careerPpBefore, initial.pp);
+  assert.equal(improvement.careerPpBefore + improvement.ppGain, (await store.getCareerRank()).pp);
+  assert.equal(workingVolume(improvement.workout.exercises), 72);
   assert.equal(improvement.newTrainingDay, true);
   assert.equal(improvement.training.level, 2);
 
@@ -324,6 +328,7 @@ test('Career PP replaces weaker daily scores, grants no duplicate day, and grade
   const tie = await store.finishRankedWorkout();
   assert.equal(tie.grade, 'B');
   assert.equal(tie.ppGain, 0);
+  assert.equal(tie.careerPpBefore, improvement.careerPpBefore + improvement.ppGain);
   assert.equal(tie.newTrainingDay, false);
   assert.deepEqual(tie.training, improvement.training);
 
@@ -366,6 +371,7 @@ test('ranked saves separate high-rep weight records, new lift baselines, and war
   const warmup = await store.finishRankedWorkout();
   assert.equal(warmup.grade, 'C');
   assert.equal(warmup.workingSets, 0);
+  assert.equal(workingVolume(warmup.workout.exercises), 0);
   assert.equal(warmup.ppGain, 0);
   assert.equal(warmup.training.days, 3);
 });
@@ -488,4 +494,84 @@ test('replays corrections across page boundaries and rolls back failures as one 
   await store.updateWorkout(typo.id, fixed, typo.exercises);
   assert.ok(sql.reads.length <= 5, 'replay reads batches instead of querying separately for every session');
   assert.equal((await store.getHistoryWorkout(prior.workout.id)).rank.grade, 'S');
+});
+
+test('split labels remember lift order while coverage counts direct working sets once per day', async (t) => {
+  const { store, setNow, db, sql } = await sandbox(t);
+  db.exec('DROP TABLE workout_split_labels; PRAGMA user_version = 4;');
+  setNow(at(23));
+  let clock = at(23, 8);
+  const upgraded = await createWorkoutRepository(sql, () => clock);
+  const bench = 'barbell-bench-press';
+  const lats = 'lat-pulldown-machine';
+  const triceps = 'single-arm-cable-extension';
+  await upgraded.setMuscleGoal('chest', 3);
+  await upgraded.setTrainingFocus({ split: 'torso', core: true });
+  assert.deepEqual((await upgraded.getTrainingPlan()).focus, { split: 'torso', core: true });
+  await upgraded.addSet(bench, set(60));
+  await upgraded.addSet(lats, set(50));
+  await upgraded.addSet(triceps, { ...set(5), isWarmup: true });
+  await upgraded.addSet('cable-crunch', set(20));
+  const first = await upgraded.finishRankedWorkout();
+  assert.equal(first.workout.split, 'torso');
+  const plan = await upgraded.getTrainingPlan();
+  assert.deepEqual(plan.focus, { split: null, core: false });
+  assert.deepEqual(plan.bySplit.torso, [bench, lats, 'cable-crunch']);
+  const coverage = (value, muscle) => value.coverage.find((item) => item.muscle === muscle);
+  assert.deepEqual(coverage(plan, 'chest'), { muscle: 'chest', count: 1, target: 3 });
+  assert.equal(coverage(plan, 'triceps').count, 0);
+  assert.equal(coverage(plan, 'core').count, 1);
+  assert.equal(coverage(plan, 'front-delts').count, 0);
+
+  clock = at(23, 18);
+  await upgraded.addSet(bench, set(65));
+  await upgraded.finishRankedWorkout();
+  assert.equal(coverage(await upgraded.getTrainingPlan(), 'chest').count, 1);
+  await upgraded.setSavedSplit(first.workout.id, 'push');
+  assert.equal((await upgraded.getHistoryWorkout(first.workout.id)).workout.split, 'push');
+  assert.equal((await upgraded.getHistoryDay('2026-11-23')).find(({ id }) => id === first.workout.id).split, 'push');
+  assert.equal((await upgraded.getTrainingPlan()).bySplit.torso, undefined);
+  assert.deepEqual((await upgraded.getTrainingPlan()).bySplit.push, [bench, lats, 'cable-crunch']);
+  assert.ok(await store.getExercise(bench));
+});
+
+test('timed sets survive relaunch, track gaps across lifts, and retain timestamps after editing', async (t) => {
+  const { store, db, sql } = await sandbox(t);
+  db.exec('ALTER TABLE set_entries DROP COLUMN logged_at_ms; PRAGMA user_version = 5;');
+  const start = at(23, 8).getTime();
+  let now = start;
+  const upgraded = await createWorkoutRepository(sql, () => new Date(now));
+  await upgraded.addSet(squat, set(80), true);
+  now += 75_000;
+  await upgraded.addSet(deadlift, { ...set(60), isWarmup: true }, true);
+  now += 90_000;
+  await upgraded.addSet(squat, set(80, 4), true);
+
+  const reopened = await createWorkoutRepository(sql, () => new Date(now));
+  const { draftState } = await reopened.loadWorkoutContext();
+  assert.equal(elapsedWorkoutMs(draftState, now), 165_000);
+  assert.equal(lastTimedSet(draftState.exercises).set.loggedAtMs, now);
+  assert.equal(formatElapsed(elapsedWorkoutMs(draftState, now)), '2:45');
+  assert.equal(formatSessionMinutes(elapsedWorkoutMs(draftState, now)), '2 min');
+  assert.equal(formatSessionMinutes(3_600_000 + 95_000), '1h 1m');
+  const gaps = loggedSetGaps(draftState.exercises);
+  assert.equal(gaps.get(draftState.exercises[1].sets[0]), 75_000);
+  assert.equal(gaps.get(draftState.exercises[0].sets[1]), 90_000);
+  assert.ok(!gaps.has(draftState.exercises[0].sets[0]));
+
+  const undone = await reopened.removeSet(squat, 1);
+  assert.equal(lastTimedSet(undone.exercises).set.loggedAtMs, start + 75_000);
+  now += 20_000;
+  const finished = await reopened.finishRankedWorkout();
+  assert.equal(finished.workout.durationSeconds, 185);
+  const saved = await reopened.getWorkout(finished.workout.id);
+  assert.deepEqual(saved, finished.workout);
+  const edited = structuredClone(saved.exercises);
+  edited[0].sets[0].weightKg = 82;
+  await reopened.updateWorkout(saved.id, edited, saved.exercises);
+  const history = (await reopened.getHistoryWorkout(saved.id)).workout;
+  assert.equal(history.exercises[0].sets[0].loggedAtMs, start);
+  assert.equal(loggedSetGaps(history.exercises).get(history.exercises[1].sets[0]), 75_000);
+  assert.equal((await reopened.getDraft()).runningSinceMs, null);
+  assert.equal((await store.getWorkout(saved.id)).durationSeconds, 185);
 });

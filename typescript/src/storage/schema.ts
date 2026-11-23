@@ -1,6 +1,8 @@
 import { exercises } from '../exercises.ts';
 import { inTransaction, type Sqlite } from './sqlite.ts';
 
+const plannerLiftIds = new Set(['barbell-bench-press', 'cable-crunch', 'hanging-knee-raise', 'standing-calf-raise', 'reverse-pec-deck']);
+
 const schema = `
   CREATE TABLE exercises (
     id TEXT PRIMARY KEY NOT NULL DEFAULT (lower(hex(randomblob(16)))),
@@ -59,10 +61,10 @@ export const insertExerciseLogs = `
 `;
 
 export const insertSetEntries = `
-  INSERT INTO set_entries (session_id, exercise_id, position, reps, weight_kg, is_warmup)
+  INSERT INTO set_entries (session_id, exercise_id, position, reps, weight_kg, is_warmup, logged_at_ms)
   SELECT ?, json_extract(exercise.value, '$.exerciseId'), sets.key,
          json_extract(sets.value, '$.reps'), json_extract(sets.value, '$.weightKg'),
-         COALESCE(json_extract(sets.value, '$.isWarmup'), 0)
+         COALESCE(json_extract(sets.value, '$.isWarmup'), 0), json_extract(sets.value, '$.loggedAtMs')
   FROM json_each(?) AS exercise, json_each(exercise.value, '$.sets') AS sets
 `;
 
@@ -96,8 +98,8 @@ export async function initialize(db: Sqlite) {
   // Keep the previous table intact. The schema version makes the backfill one-time.
   await inTransaction(db, async () => {
     const version = await db.first<{ user_version: number }>('PRAGMA user_version');
-    if (version?.user_version === 4) return;
-    if (!version || ![0, 1, 2, 3].includes(version.user_version)) {
+    if (version?.user_version === 6) return;
+    if (!version || ![0, 1, 2, 3, 4, 5].includes(version.user_version)) {
       throw new Error('Unsupported gym tracker database version.');
     }
 
@@ -140,6 +142,25 @@ export async function initialize(db: Sqlite) {
         DROP TABLE previous_rank_results;
       `);
     }
-    await db.exec('PRAGMA user_version = 4;');
+    await db.exec(`
+      CREATE TABLE IF NOT EXISTS workout_split_labels (
+        session_id TEXT PRIMARY KEY NOT NULL REFERENCES workout_sessions (id) ON DELETE CASCADE,
+        split TEXT NOT NULL CHECK (split IN ('upper', 'push', 'pull', 'torso', 'arms', 'legs', 'full-body'))
+      ) WITHOUT ROWID;
+      CREATE INDEX IF NOT EXISTS workout_split_idx ON workout_split_labels (split, session_id);
+    `);
+    if (version.user_version > 0 && version.user_version < 5) {
+      await db.run(`
+        INSERT OR IGNORE INTO exercises (id, name, muscle_group, sub_target, is_default)
+        SELECT json_extract(value, '$.id'), json_extract(value, '$.name'),
+          json_extract(value, '$.muscleGroup'), json_extract(value, '$.subTarget'), 1
+        FROM json_each(?)
+      `, JSON.stringify(exercises.filter(({ id }) => plannerLiftIds.has(id))));
+    }
+    const columns = await db.all<{ name: string }>('PRAGMA table_info(set_entries)');
+    if (!columns.some(({ name }) => name === 'logged_at_ms')) {
+      await db.exec('ALTER TABLE set_entries ADD COLUMN logged_at_ms INTEGER CHECK (logged_at_ms >= 0);');
+    }
+    await db.exec('PRAGMA user_version = 6;');
   });
 }

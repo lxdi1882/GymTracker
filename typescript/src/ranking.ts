@@ -40,6 +40,8 @@ export type RankedWorkout = {
   newTrainingDay: boolean;
 };
 
+export type FinishedRankedWorkout = RankedWorkout & { careerPpBefore: number };
+
 export type RankedSummary = Pick<RankedWorkout, 'grade' | 'ppGain'> & { recordCount: number };
 export type RankedDetail = Pick<RankedWorkout, 'lifts' | 'workingSets' | 'training' | 'newTrainingDay'> & RankedSummary;
 

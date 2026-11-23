@@ -1,5 +1,6 @@
 import { estimateStrength, type LiftChartTarget } from './progression.ts';
 import type { RankedDetail, RankedSummary } from './ranking.ts';
+import type { Split } from './training-plan.ts';
 import type { Workout, WorkoutSet } from './workout.ts';
 
 export type HomeTrainingHistory = {
@@ -18,6 +19,7 @@ export type HistorySession = {
   durationSeconds: number;
   lifts: HistoryLift[];
   rank?: RankedSummary;
+  split?: Split;
 };
 
 export type HistoryWorkout = { workout: Workout; rank: RankedDetail; reconstructed: boolean };

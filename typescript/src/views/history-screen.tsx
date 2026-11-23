@@ -9,6 +9,8 @@ import { estimateStrength, type LiftChartTarget } from '../progression';
 import { formatPoints, gainLabel, recordsLabel, type RankedSummary } from '../ranking';
 import { colors, depth } from '../theme';
 import { useHistoryViewModel } from '../view-models/use-history-view-model';
+import { exerciseMuscle, muscleName, splitName } from '../training-plan';
+import { formatElapsed, loggedSetGaps } from '../workout';
 import { WorkoutActions } from './workout-actions';
 
 const monthFormat = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
@@ -95,7 +97,7 @@ function SessionCard({ session, catalog, open, onToggle, onOptions, rank, childr
             </View>
             <View style={styles.sessionHeading}>
               <Text style={styles.sessionTime}>{time}{workoutDuration(session.durationSeconds)}</Text>
-              <Text style={styles.muted}>{session.lifts.length} {session.lifts.length === 1 ? 'lift' : 'lifts'} · {count} {count === 1 ? 'set' : 'sets'}</Text>
+              <Text style={styles.muted}>{session.lifts.length} {session.lifts.length === 1 ? 'lift' : 'lifts'} · {count} {count === 1 ? 'set' : 'sets'}{session.split ? ` · ${splitName(session.split)}` : ''}</Text>
             </View>
             <MaterialCommunityIcons name={open ? 'chevron-up' : 'chevron-down'} size={24} color={colors.primary} accessible={false} />
           </View>
@@ -118,13 +120,20 @@ function WorkoutDetails({ detail, catalog, onProgress }: {
   onProgress: (exerciseId: string, target?: LiftChartTarget) => void;
 }) {
   const { workout, rank, reconstructed } = detail;
+  const gaps = loggedSetGaps(workout.exercises);
   const results = new Map(rank.lifts.map((lift) => [lift.exerciseId, lift]));
+  const trained = [...new Set(workout.exercises.flatMap(({ exerciseId, sets }) => {
+    const exercise = catalog.find(({ id }) => id === exerciseId);
+    const muscle = exercise && exerciseMuscle(exercise);
+    return muscle && sets.some((set) => !set.isWarmup) ? [muscleName[muscle]] : [];
+  }))];
   return (
     <View style={styles.details}>
       <View style={styles.resultMeta}>
         <Text style={styles.metaStrong}>Training Level {rank.training.level}</Text>
         {rank.newTrainingDay && <Text style={styles.ppInk}>+1 training day</Text>}
       </View>
+      {trained.length > 0 && <Text style={styles.muted}>Trained · {trained.join(' · ')}</Text>}
       {reconstructed && <Text style={styles.muted}>Rank estimated from saved history.</Text>}
       {workout.exercises.map(({ exerciseId, sets }) => {
         const lift = results.get(exerciseId);
@@ -151,10 +160,12 @@ function WorkoutDetails({ detail, catalog, onProgress }: {
             )}
             {sets.map((set, index) => {
               const score = estimateStrength(set);
+              const gap = gaps.get(set);
               return (
                 <View key={index} style={styles.setRow}>
                   <Text style={styles.muted}>{set.isWarmup ? 'Warm-up' : `Set ${index + 1}`}</Text>
                   <Text style={styles.accent}>{set.weightKg} kg × {set.reps}</Text>
+                  {gap !== undefined && <Text style={styles.gap}>{formatElapsed(gap)} since previous log</Text>}
                   {score !== null && <Text style={styles.score}>Score {formatPoints(score)}</Text>}
                 </View>
               );
@@ -372,6 +383,7 @@ const styles = StyleSheet.create({
   detailLift: { gap: 6, backgroundColor: colors.surfaceContainer, borderRadius: 15, paddingHorizontal: 10, paddingBottom: 9, boxShadow: depth.recessed },
   liftButton: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 5 },
   setRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: 7 },
+  gap: { color: colors.onSurfaceVariant, fontSize: 12, fontVariant: ['tabular-nums'] },
   score: { color: colors.onSurfaceVariant, fontSize: 12, marginStart: 'auto', fontVariant: ['tabular-nums'] },
   empty: { backgroundColor: colors.surfaceHigh, borderRadius: 15, padding: 14, boxShadow: depth.recessed },
   status: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 8 },

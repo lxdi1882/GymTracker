@@ -1,7 +1,10 @@
+import type { Split } from './training-plan.ts';
+
 export type WorkoutSet = {
   reps: number;
   weightKg: number;
   isWarmup?: boolean;
+  loggedAtMs?: number;
 };
 
 export type WorkoutExercise = {
@@ -13,6 +16,7 @@ export type Workout = {
   id: string;
   completedAt: string;
   durationSeconds: number;
+  split?: Split;
   programId: number;
   trainingDayId: number;
   exercises: WorkoutExercise[];
@@ -27,13 +31,66 @@ export type WorkoutDraft = {
   runningSinceMs: number | null;
 };
 
+export function workingVolume(exercises: WorkoutExercise[]) {
+  let volume = 0;
+  for (const { sets } of exercises) {
+    for (const { isWarmup, weightKg, reps } of sets) {
+      if (!isWarmup) volume += weightKg * reps;
+    }
+  }
+  return volume;
+}
+
+export function emptyWorkoutDraft(): WorkoutDraft {
+  return { exercises: [], elapsedBeforeMs: 0, runningSinceMs: null };
+}
+
+export function lastTimedSet(exercises: WorkoutExercise[]) {
+  let latest: { exerciseId: string; set: WorkoutSet & { loggedAtMs: number } } | undefined;
+  for (const { exerciseId, sets } of exercises) {
+    for (const set of sets) {
+      if (set.loggedAtMs !== undefined && (!latest || set.loggedAtMs >= latest.set.loggedAtMs)) {
+        latest = { exerciseId, set: { ...set, loggedAtMs: set.loggedAtMs } };
+      }
+    }
+  }
+  return latest;
+}
+
+export function loggedSetGaps(exercises: WorkoutExercise[]) {
+  const timed = exercises.flatMap(({ sets }) => sets.flatMap((set) =>
+    set.loggedAtMs === undefined ? [] : [{ set, at: set.loggedAtMs }]));
+  timed.sort((a, b) => a.at - b.at);
+  const gaps = new Map<WorkoutSet, number>();
+  for (let index = 1; index < timed.length; index++) {
+    gaps.set(timed[index].set, timed[index].at - timed[index - 1].at);
+  }
+  return gaps;
+}
+
+export function formatElapsed(milliseconds: number) {
+  const seconds = Math.floor(Math.max(0, milliseconds) / 1000);
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const tail = String(seconds % 60).padStart(2, '0');
+  return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${tail}` : `${minutes}:${tail}`;
+}
+
+export function formatSessionMinutes(milliseconds: number) {
+  const minutes = Math.floor(Math.max(0, milliseconds) / 60_000);
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
 export function elapsedWorkoutMs(draft: WorkoutDraft, now = Date.now()) {
   return draft.elapsedBeforeMs + (draft.runningSinceMs === null ? 0 : Math.max(0, now - draft.runningSinceMs));
 }
 
-export function checkWorkoutSet({ reps, weightKg }: WorkoutSet) {
+export function checkWorkoutSet({ reps, weightKg, loggedAtMs }: WorkoutSet) {
   if (!Number.isSafeInteger(reps) || reps < 1 || !Number.isFinite(weightKg) || weightKg < 0) {
     throw new RangeError('Enter at least one rep and a finite, non-negative weight.');
+  }
+  if (loggedAtMs !== undefined && (!Number.isSafeInteger(loggedAtMs) || loggedAtMs < 0)) {
+    throw new RangeError('The set timestamp is invalid.');
   }
 }
 
