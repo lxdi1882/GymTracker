@@ -97,9 +97,7 @@ export function TrainingCoverage({ plan, onGoal }: {
   const coverage = plan?.coverage ?? calculateCoverage([], {});
   const active = coverage.filter(({ target }) => target > 0);
   const done = active.filter(({ count, target }) => count >= target).length;
-  const due = active.filter(({ count, target }) => count < target)
-    .sort((a, b) => b.target - a.target || (b.target - b.count) - (a.target - a.count));
-  const shown = due.slice(0, 3);
+  const status = !plan ? 'Loading goals…' : !active.length ? 'Set a weekly goal' : `${done} of ${active.length} goals met`;
 
   async function change(muscle: Muscle, target: number) {
     if (busy) return;
@@ -111,35 +109,31 @@ export function TrainingCoverage({ plan, onGoal }: {
 
   return (
     <>
-      <MotionPressable accessibilityRole="button" accessibilityLabel="Muscle coverage and weekly goals" onPress={() => setOpen(true)} style={styles.coverage}>
-        <View style={styles.actionHeading}>
-          <View style={styles.grow}>
-            <Text style={styles.strong}>Muscle coverage</Text>
-            <Text style={styles.muted}>{plan ? `${done} of ${active.length} goals met this week` : 'Loading this week…'}</Text>
-          </View>
-          <MaterialCommunityIcons name="tune-variant" size={23} color={colors.primary} accessible={false} />
+      <MotionPressable accessibilityRole="button" accessibilityLabel={`Weekly muscle goals. ${status}`}
+        onPress={() => setOpen(true)} style={styles.coverage}>
+        <View style={styles.coverageIcon}>
+          <MaterialCommunityIcons name="arm-flex-outline" size={23} color={colors.onSecondaryContainer} accessible={false} />
         </View>
-        {!!plan && shown.length > 0 && (
-          <View style={styles.coverageChips}>
-            {shown.map(({ muscle, count, target }) => (
-              <View key={muscle} style={styles.coverageChip}><Text style={styles.chipText}>{muscleName[muscle]} {count}/{target}</Text></View>
-            ))}
-          </View>
-        )}
+        <View style={styles.grow}>
+          <Text style={styles.coverageTitle}>Muscle goals</Text>
+          <Text style={styles.coverageStatus}>{status}</Text>
+        </View>
+        <MaterialCommunityIcons name="chevron-right" size={22} color={colors.onSecondaryContainer} accessible={false} />
       </MotionPressable>
       {open && (
         <MotionSheet expanded busy={busy} onClose={() => setOpen(false)}>
           {(dismiss) => (
             <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.sheet}>
               <SheetTitle title="Weekly muscle goals" onClose={() => dismiss()} disabled={busy} />
-              <Text style={styles.muted}>One hit per muscle per training day. Direct working sets count.</Text>
+              <Text style={styles.muted}>One hit per muscle per training day. Some lifts count toward more than one muscle goal.</Text>
               {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
               <ScrollView contentContainerStyle={styles.sheetScroll}>
-                {coverage.map(({ muscle, count, target }) => (
+                {coverage.map(({ muscle, count, target, supportingDays }) => (
                   <View key={muscle} style={[styles.goal, target > 0 && count >= target ? styles.mint : styles.recessed]}>
                     <View style={styles.grow}>
                       <Text style={styles.strong}>{muscleName[muscle]}</Text>
                       <Text style={styles.muted}>{target ? `${count}/${target} days this week` : `${count} logged · goal off`}</Text>
+                      {!!supportingDays && <Text style={styles.muted}>{supportingDays} supporting {supportingDays === 1 ? 'day' : 'days'}</Text>}
                     </View>
                     <IconButton label={`Decrease ${muscleName[muscle]} goal`} icon="minus" disabled={busy || !target} onPress={() => void change(muscle, target - 1)} />
                     <IconButton label={`Increase ${muscleName[muscle]} goal`} icon="plus" disabled={busy || target >= 7} onPress={() => void change(muscle, target + 1)} />
@@ -270,9 +264,10 @@ const styles = StyleSheet.create({
   grow: { flex: 1, gap: 3, minWidth: 0 },
   actionHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   actionRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 58, borderRadius: 18, padding: 10 },
-  coverage: { padding: 13, gap: 8, borderRadius: 20, backgroundColor: colors.surfaceContainer, boxShadow: depth.compact },
-  coverageChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  coverageChip: { paddingHorizontal: 9, paddingVertical: 5, borderRadius: 12, backgroundColor: colors.tertiaryContainer },
+  coverage: { minHeight: 64, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 13, paddingVertical: 9, gap: 11, borderRadius: 25, backgroundColor: colors.secondaryContainer, boxShadow: depth.compact },
+  coverageIcon: { width: 41, height: 41, borderRadius: 21, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
+  coverageTitle: { color: colors.onSecondaryContainer, fontSize: 16, fontWeight: '800' },
+  coverageStatus: { color: colors.onSecondaryContainer, fontSize: 13 },
   chipText: { color: colors.onSurface, fontSize: 13, fontWeight: '700' },
   goal: { paddingVertical: 3, paddingHorizontal: 8, borderRadius: 16, flexDirection: 'row', gap: 5, alignItems: 'center' },
   shortcutGroup: { gap: 10 },

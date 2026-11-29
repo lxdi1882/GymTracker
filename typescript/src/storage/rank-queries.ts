@@ -1,4 +1,5 @@
 import { trainingDay } from '../history.ts';
+import { bodyweightLiftIds, type ExerciseDayStrength } from '../strength-rank.ts';
 import type { RankHistory } from '../ranking.ts';
 import type { Sqlite } from './sqlite.ts';
 
@@ -61,4 +62,19 @@ export async function readTrainingDays(db: Sqlite, before: RankCutoff) {
     FROM workout_sessions WHERE training_day <= ? AND ${condition}
   `, today, today, ...params);
   return { count: row?.count ?? 0, hasToday: row?.today === 1 };
+}
+
+export async function readExerciseDayStrength(db: Sqlite, through: RankCutoff) {
+  const { condition, params } = cutoff(through);
+  return db.all<ExerciseDayStrength>(`
+    WITH loads AS (
+      SELECT s.training_day AS day, e.exercise_id AS exerciseId, e.reps,
+        CASE WHEN e.exercise_id IN (SELECT value FROM json_each(?))
+          THEN e.weight_kg + e.bodyweight_kg ELSE e.weight_kg END AS loadKg
+      FROM workout_sessions s JOIN set_entries e ON e.session_id = s.id
+      WHERE ${condition} AND e.is_warmup = 0 AND e.reps BETWEEN 1 AND 10
+    )
+    SELECT day, exerciseId, MAX(CASE WHEN reps = 1 THEN loadKg ELSE loadKg * (1.0 + reps / 30.0) END) AS estimateKg
+    FROM loads WHERE loadKg > 0 GROUP BY day, exerciseId
+  `, JSON.stringify(bodyweightLiftIds), ...params);
 }

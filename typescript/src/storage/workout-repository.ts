@@ -1,5 +1,6 @@
+import { checkOpenRoutineSlot, checkRoutine, completedRoutineExercises, swapRoutineExercise, upsertRoutine, type Routine, type RoutineSession, type WorkoutFinishOptions } from '../routines.ts';
 import type { Exercise, ExerciseInput } from '../exercises.ts';
-import { shiftMonth, trainingDay as localDay, type HistoryDay, type HistorySession, type HistoryWorkout, type HomeTrainingHistory } from '../history.ts';
+import { shiftMonth, trainingDay as localDay, type HistoryDay, type HistoryLift, type HistorySession, type HistoryWorkout, type HomeTrainingHistory } from '../history.ts';
 import {
   liftPlotSlots, liftRangeStart, liftTrendLimit, weekBoundaries, weeklyProgress,
   type ExerciseBaseline, type LiftMetric, type LiftPerformance, type LiftPerformancePoint,
@@ -20,14 +21,15 @@ import {
 } from '../workout.ts';
 import { initialize, insertExerciseLogs, insertSetEntries } from './schema.ts';
 import { calculateCoverage, checkFrequency, focusFromSettings, isSplit, type Goals, type Muscle, type PlanContext, type Split, type TrainingFocus } from '../training-plan.ts';
-import { readRankHistory, readTrainingDays } from './rank-queries.ts';
-import { careerRank, compareWorkoutOrder, correctedLiftIds, createRankReplay, rankedDetail, rankLift, rankWorkout, type RankedDetail, type RankedSummary } from '../ranking.ts';
+import { readExerciseDayStrength, readRankHistory, readTrainingDays } from './rank-queries.ts';
+import { muscleStrengthProgress, workoutMuscleProgress, workoutStrengthRows } from '../strength-rank.ts';
+import { careerRank, compareWorkoutOrder, correctedLiftIds, createRankReplay, rankedDetail, rankLift, rankWorkout, trainingLevel, type RankedDetail, type RankedSummary } from '../ranking.ts';
 import { inTransaction, type BindValue, type Sqlite } from './sqlite.ts';
 
 type Session = Omit<Workout, 'exercises'>;
 type ExerciseRow = Omit<Exercise, 'isDefault'> & { isDefault: number };
 type DraftRow = Omit<WorkoutDraft, 'exercises'> & { id: string; exercises: string };
-type HistoryRow = Session & { split: Split | null; exerciseId: string | null; reps: number | null; weightKg: number | null; isWarmup: number | null; loggedAtMs: number | null };
+type HistoryRow = Session & { split: Split | null; exerciseId: string | null; reps: number | null; weightKg: number | null; isWarmup: number | null; loggedAtMs: number | null; bodyweightKg: number | null };
 type PageOptions = { from?: Date; until?: Date; cursor?: WorkoutCursor | null; limit?: number };
 
 const defaultGoal = 3;
@@ -79,8 +81,9 @@ function historyPage({ from, until, cursor, limit = 30 }: PageOptions) {
 
 const workoutDetails = (selectedSessions: string) => `
   WITH page AS (${selectedSessions})
-  SELECT page.*, logs.exercise_id AS exerciseId, sets.reps, sets.weight_kg AS weightKg, sets.is_warmup AS isWarmup, sets.logged_at_ms AS loggedAtMs
+  SELECT page.*, COALESCE(rd.routine_name, '') AS routineName, COALESCE(rd.note, '') AS note, logs.exercise_id AS exerciseId, sets.reps, sets.weight_kg AS weightKg, sets.is_warmup AS isWarmup, sets.logged_at_ms AS loggedAtMs, sets.bodyweight_kg AS bodyweightKg
   FROM page
+  LEFT JOIN workout_routine_details rd ON rd.session_id = page.id
   LEFT JOIN exercise_logs AS logs ON logs.session_id = page.id
   LEFT JOIN set_entries AS sets ON sets.session_id = logs.session_id AND sets.exercise_id = logs.exercise_id
   ORDER BY page.completedAt DESC, page.id DESC, logs.position, sets.position
@@ -88,10 +91,10 @@ const workoutDetails = (selectedSessions: string) => `
 
 function assembleWorkouts(rows: HistoryRow[]): Workout[] {
   const workouts = new Map<string, { workout: Workout; exercises: Map<string, WorkoutExercise> }>();
-  for (const { exerciseId, reps, weightKg, isWarmup, loggedAtMs, split, ...session } of rows) {
+  for (const { exerciseId, reps, weightKg, isWarmup, loggedAtMs, bodyweightKg, split, routineName, note, ...session } of rows) {
     let entry = workouts.get(session.id);
     if (!entry) {
-      entry = { workout: { ...session, exercises: [], ...(split ? { split } : {}) }, exercises: new Map() };
+      entry = { workout: { ...session, exercises: [], ...(routineName ? { routineName } : {}), ...(note ? { note } : {}), ...(split ? { split } : {}) }, exercises: new Map() };
       workouts.set(session.id, entry);
     }
     if (exerciseId === null) continue;
@@ -104,6 +107,7 @@ function assembleWorkouts(rows: HistoryRow[]): Workout[] {
     }
     if (reps !== null && weightKg !== null) exercise.sets.push({
       reps, weightKg, ...(isWarmup === 1 ? { isWarmup: true } : {}), ...(loggedAtMs !== null ? { loggedAtMs } : {}),
+      ...(bodyweightKg !== null ? { bodyweightKg } : {}),
     });
   }
 
@@ -232,6 +236,41 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, JSON.stringify(value));
   }
 
+  async function readRoutines(): Promise<Routine[]> {
+    return JSON.parse(await readTrainingSetting('routines') ?? '[]');
+  }
+
+  async function readActiveRoutine(): Promise<RoutineSession | null> {
+    return JSON.parse(await readTrainingSetting('active_routine') ?? 'null');
+  }
+
+  async function validateRoutine(routine: Routine) {
+    checkRoutine(routine, new Set((await listCatalog()).map(({ id }) => id)));
+  }
+
+  async function routinePrevious(routine: Routine, exerciseIds: string[]) {
+    const previous: RoutineSession['previous'] = Object.fromEntries(exerciseIds.map((id) => [id, []]));
+    if (!exerciseIds.length) return previous;
+    const rows = await db.all<WorkoutSet & { exerciseId: string; bodyweightKg: number | null }>(`
+      WITH latest AS (
+        SELECT value AS exerciseId, (
+          SELECT s.id FROM exercise_logs l JOIN workout_sessions s ON s.id = l.session_id
+          LEFT JOIN workout_routine_details rd ON rd.session_id = s.id
+          WHERE l.exercise_id = ids.value AND s.completed_at <= ?
+            AND EXISTS (SELECT 1 FROM set_entries e WHERE e.session_id = s.id AND e.exercise_id = ids.value AND e.is_warmup = 0)
+          ORDER BY (rd.routine_id IS ?) DESC, s.completed_at DESC, s.id DESC LIMIT 1
+        ) AS sessionId FROM json_each(?) ids
+      )
+      SELECT latest.exerciseId, e.weight_kg AS weightKg, e.reps, e.bodyweight_kg AS bodyweightKg
+        FROM latest JOIN set_entries e ON e.session_id = latest.sessionId AND e.exercise_id = latest.exerciseId
+        WHERE e.is_warmup = 0 ORDER BY e.position
+    `, clock().toISOString(), routine.id, JSON.stringify(exerciseIds));
+    for (const { exerciseId, weightKg, reps, bodyweightKg } of rows) {
+      previous[exerciseId].push({ weightKg, reps, ...(bodyweightKg != null ? { bodyweightKg } : {}) });
+    }
+    return previous;
+  }
+
   async function saveSplit(id: string, split: Split | null) {
     if (split === null) {
       await db.run('DELETE FROM workout_split_labels WHERE session_id = ?', id);
@@ -242,10 +281,13 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
     }
   }
 
-  async function saveDraft(draft: NonNullable<Awaited<ReturnType<typeof readDraft>>>, now: Date, programId: number, trainingDayId: number): Promise<Workout> {
+  async function saveDraft(draft: NonNullable<Awaited<ReturnType<typeof readDraft>>>, now: Date, programId: number, trainingDayId: number, options: WorkoutFinishOptions = {}): Promise<Workout> {
     const completedAt = now.toISOString();
     const durationSeconds = Math.floor(elapsedWorkoutMs(draft, now.getTime()) / 1000);
-    const payload = JSON.stringify(draft.exercises);
+    const active = await readActiveRoutine();
+    const exercises = active ? completedRoutineExercises(active, draft.exercises) : draft.exercises;
+    const payload = JSON.stringify(exercises);
+    const note = options.note?.trim().slice(0, 1000) || undefined;
     const savedFocus = await readTrainingSetting('draft_training_focus');
     const { split } = focusFromSettings(savedFocus);
     await db.run(`
@@ -255,9 +297,17 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
     await db.run(insertExerciseLogs, draft.id, payload);
     await db.run(insertSetEntries, draft.id, payload);
     if (split) await saveSplit(draft.id, split);
+    if (active || note) {
+      await db.run('INSERT INTO workout_routine_details (session_id, routine_id, routine_name, note) VALUES (?, ?, ?, ?)',
+        draft.id, active?.routine.id ?? null, active?.routine.name ?? null, note ?? null);
+    }
+    if (active && options.updateRoutine) {
+      await writeTrainingSetting('routines', upsertRoutine(await readRoutines(), active.routine));
+    }
+    if (active) await db.run("DELETE FROM settings WHERE key = 'active_routine'");
     await db.run('DELETE FROM draft_workout WHERE slot = 1');
     if (savedFocus) await db.run("DELETE FROM settings WHERE key = 'draft_training_focus'");
-    return { id: draft.id, completedAt, durationSeconds, programId, trainingDayId, exercises: draft.exercises, ...(split ? { split } : {}) };
+    return { id: draft.id, completedAt, durationSeconds, programId, trainingDayId, exercises, ...(active ? { routineName: active.routine.name } : {}), ...(note ? { note } : {}), ...(split ? { split } : {}) };
   }
 
   async function writeRankDetail(id: string, detail: RankedDetail) {
@@ -320,9 +370,58 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
 
   return {
     loadWorkoutContext: () => queued(async () => {
-      const draftState = await loadDraftState();
-      return { draft: draftState.exercises, draftState, catalog: await listCatalog() };
+      const row = await db.first<Omit<DraftRow, 'id'> & { routines: string; activeRoutine: string }>(`
+        SELECT COALESCE(d.exercises, '[]') AS exercises,
+          COALESCE(d.elapsed_before_ms, 0) AS elapsedBeforeMs, d.running_since_ms AS runningSinceMs,
+          COALESCE((SELECT value FROM settings WHERE key = 'routines'), '[]') AS routines,
+          COALESCE((SELECT value FROM settings WHERE key = 'active_routine'), 'null') AS activeRoutine
+        FROM (SELECT 1) singleton LEFT JOIN draft_workout d ON d.slot = 1
+      `);
+      if (!row) throw new Error('Could not read the workout draft.');
+      const draftState: WorkoutDraft = { exercises: JSON.parse(row.exercises), elapsedBeforeMs: row.elapsedBeforeMs, runningSinceMs: row.runningSinceMs };
+      const routines: Routine[] = JSON.parse(row.routines);
+      const activeRoutine: RoutineSession | null = JSON.parse(row.activeRoutine);
+      return { draft: draftState.exercises, draftState, catalog: await listCatalog(), routines, activeRoutine };
     }),
+
+    saveRoutine: (routine: Routine) => queued(() => inTransaction(db, async () => {
+      await validateRoutine(routine);
+      const routines = upsertRoutine(await readRoutines(), routine);
+      await writeTrainingSetting('routines', routines);
+      return routines;
+    })),
+
+    startRoutine: (routine: Routine) => queued(() => inTransaction(db, async () => {
+      await validateRoutine(routine);
+      if ((await readDraft())?.exercises.length || await readActiveRoutine()) throw new Error('Resume the current workout first.');
+      const previous = await routinePrevious(routine, routine.lifts.map(({ exerciseId }) => exerciseId));
+      const active = { routine, startedAt: clock().getTime(), previous };
+      await db.run("DELETE FROM settings WHERE key = 'draft_training_focus'");
+      await writeTrainingSetting('active_routine', active);
+      return active;
+    })),
+
+    updateActiveRoutine: (routine: Routine) => queued(() => inTransaction(db, async () => {
+      await validateRoutine(routine);
+      const active = await readActiveRoutine();
+      if (!active || active.routine.id !== routine.id) throw new Error('The routine changed.');
+      const added = routine.lifts.map(({ exerciseId }) => exerciseId).filter((id) => !Object.hasOwn(active.previous, id));
+      const next = { ...active, routine, previous: { ...active.previous, ...await routinePrevious(routine, added) } };
+      await writeTrainingSetting('active_routine', next);
+      return next;
+    })),
+
+    swapActiveRoutineExercise: (from: string, to: string) => queued(() => inTransaction(db, async () => {
+      const active = await readActiveRoutine();
+      const draft = await loadDraftState();
+      const next = swapRoutineExercise(active, draft.exercises, from, to);
+      await validateRoutine(next.routine);
+      if (!Object.hasOwn(next.previous, to)) {
+        next.previous = { ...next.previous, ...await routinePrevious(next.routine, [to]) };
+      }
+      await writeTrainingSetting('active_routine', next);
+      return next;
+    })),
 
     getTrainingPlan: () => queued(async (): Promise<PlanContext> => {
       const now = clock();
@@ -397,53 +496,66 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
     }),
 
     getHistoryMonth: (month: string) => queued(async (): Promise<HistoryDay[]> => {
-      const rows = await db.all<Required<HistoryDay>>(`
+      const rows = await db.all<Omit<HistoryDay, 'routineName'> & { routineName: string | null }>(`
         SELECT training_day AS day, COUNT(*) AS workoutCount,
-          COALESCE(SUM(r.record_count), 0) AS recordCount
+          COALESCE(SUM(r.record_count), 0) AS recordCount, MIN(rd.routine_name) AS routineName
         FROM workout_sessions LEFT JOIN workout_rank_results r ON r.session_id = workout_sessions.id
+        LEFT JOIN workout_routine_details rd ON rd.session_id = workout_sessions.id
         WHERE training_day >= ? AND training_day < ?
         GROUP BY training_day ORDER BY training_day
       `, `${month}-01`, `${shiftMonth(month, 1)}-01`);
-      return rows.map(({ recordCount, ...day }) => recordCount ? { ...day, recordCount } : day);
+      return rows.map(({ recordCount, routineName, ...day }) => ({
+        ...day, ...(recordCount ? { recordCount } : {}), ...(routineName ? { routineName } : {}),
+      }));
     }),
+
+    getWorkingSetCounts: (start: string, end: string) => queued(() =>
+      db.all<Pick<HistoryLift, 'exerciseId' | 'workingSets'>>(`
+        SELECT e.exercise_id AS exerciseId, COUNT(*) AS workingSets
+        FROM workout_sessions s JOIN set_entries e ON e.session_id = s.id
+        WHERE s.training_day BETWEEN ? AND ? AND e.is_warmup = 0
+        GROUP BY e.exercise_id
+      `, start, end)),
 
     getHistoryDay: (day: string) => queued(async (): Promise<HistorySession[]> => {
       const rows = await db.all<Omit<HistorySession, 'lifts' | 'rank'> & {
         split: Split | null; grade: RankedSummary['grade'] | null; ppGain: number | null; recordCount: number | null;
-        exerciseId: string | null; totalSets: number | null; weightKg: number | null; reps: number | null;
+        exerciseId: string | null; totalSets: number | null; workingSets: number | null; weightKg: number | null; reps: number | null;
       }>(`
         WITH selected AS MATERIALIZED (
           SELECT id, completed_at, duration_seconds FROM workout_sessions WHERE training_day = ?
         ), ranked AS (
           SELECT e.session_id, e.exercise_id, e.reps, e.weight_kg AS weightKg, e.is_warmup,
             COUNT(*) OVER (PARTITION BY e.session_id, e.exercise_id) AS totalSets,
+            SUM(e.is_warmup = 0) OVER (PARTITION BY e.session_id, e.exercise_id) AS workingSets,
             ROW_NUMBER() OVER (PARTITION BY e.session_id, e.exercise_id
               ORDER BY e.is_warmup, CASE WHEN e.weight_kg > 0 THEN ${strengthScore} END DESC,
                 e.weight_kg DESC, e.reps DESC, e.position) AS rank
           FROM selected s JOIN set_entries e ON e.session_id = s.id
         )
         SELECT s.id, s.completed_at AS completedAt, s.duration_seconds AS durationSeconds,
-          r.grade, r.pp_gain AS ppGain, r.record_count AS recordCount, sl.split,
-          l.exercise_id AS exerciseId, selectedSet.totalSets,
+          r.grade, r.pp_gain AS ppGain, r.record_count AS recordCount, sl.split, rd.routine_name AS routineName,
+          l.exercise_id AS exerciseId, selectedSet.totalSets, selectedSet.workingSets,
           CASE WHEN selectedSet.is_warmup = 0 THEN selectedSet.weightKg END AS weightKg,
           CASE WHEN selectedSet.is_warmup = 0 THEN selectedSet.reps END AS reps
         FROM selected s LEFT JOIN workout_rank_results r ON r.session_id = s.id
         LEFT JOIN workout_split_labels sl ON sl.session_id = s.id
+        LEFT JOIN workout_routine_details rd ON rd.session_id = s.id
         LEFT JOIN exercise_logs l ON l.session_id = s.id
         LEFT JOIN ranked selectedSet ON selectedSet.session_id = l.session_id
           AND selectedSet.exercise_id = l.exercise_id AND selectedSet.rank = 1
         ORDER BY s.completed_at DESC, s.id DESC, l.position
       `, day);
       const sessions = new Map<string, HistorySession>();
-      for (const { exerciseId, totalSets, reps, weightKg, grade, ppGain, recordCount, split, ...session } of rows) {
+      for (const { exerciseId, totalSets, workingSets, reps, weightKg, grade, ppGain, recordCount, split, routineName, ...session } of rows) {
         let entry = sessions.get(session.id);
         if (!entry) {
-          entry = { ...session, lifts: [], ...(split ? { split } : {}), ...(grade ? { rank: { grade, ppGain: ppGain ?? 0, recordCount: recordCount ?? 0 } } : {}) };
+          entry = { ...session, lifts: [], ...(routineName ? { routineName } : {}), ...(split ? { split } : {}), ...(grade ? { rank: { grade, ppGain: ppGain ?? 0, recordCount: recordCount ?? 0 } } : {}) };
           sessions.set(session.id, entry);
         }
         if (exerciseId !== null) entry.lifts.push({
           exerciseId,
-          totalSets: totalSets ?? 0,
+          totalSets: totalSets ?? 0, workingSets: workingSets ?? 0,
           highlight: reps === null || weightKg === null ? null : { reps, weightKg },
         });
       }
@@ -468,6 +580,18 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       return { workout, rank: rankedDetail(ranked), reconstructed: true };
     }),
 
+    getHistoryWorkoutPp: (id: string) => queued(async () => {
+      const workout = await findWorkout(id);
+      if (!workout) return null;
+      const timing = await db.first<{ day: string }>('SELECT training_day AS day FROM workout_sessions WHERE id = ?', id);
+      if (!timing) return null;
+      const current = workoutStrengthRows(timing.day, workout.exercises);
+      if (!current.length) return { pp: 0, gains: [] };
+      const before = await readExerciseDayStrength(db, { day: timing.day, completedAt: workout.completedAt, id });
+      const { gains } = workoutMuscleProgress(before, current);
+      return { pp: gains.reduce((total, gain) => total + gain.pp, 0), gains };
+    }),
+
     loadWorkoutLog: () => queued(async () => {
       const draft = await readDraft();
       const history = await readWorkoutPage({});
@@ -484,7 +608,11 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
         const now = clock().getTime();
         const canStart = !draft.exercises.length || (captureTime && draft.runningSinceMs === null && !draft.elapsedBeforeMs
           && !draft.exercises.some((lift) => lift.sets.some((entry) => entry.loggedAtMs !== undefined)));
-        if (canStart) draft.runningSinceMs = now;
+        const active = set.routineSlot === undefined ? null : await readActiveRoutine();
+        if (set.routineSlot !== undefined) {
+          checkOpenRoutineSlot(active, exerciseId, draft.exercises, set.routineSlot);
+        }
+        if (canStart) draft.runningSinceMs = active?.startedAt ?? now;
         const record = captureTime ? { ...set, loggedAtMs: now } : { ...set };
         const entry = draft.exercises.find((item) => item.exerciseId === exerciseId);
         if (entry) entry.sets.push(record);
@@ -514,7 +642,7 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
     }),
 
     discardDraft: () => queued(() => inTransaction(db, async () => {
-      await db.run("DELETE FROM settings WHERE key = 'draft_training_focus'");
+      await db.run("DELETE FROM settings WHERE key IN ('draft_training_focus', 'active_routine')");
       return db.run('DELETE FROM draft_workout WHERE slot = 1');
     })),
 
@@ -526,6 +654,15 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       }
       return saveDraft(draft, clock(), programId, trainingDayId);
     })),
+
+    getStrengthProgress: () => queued(async () => muscleStrengthProgress(await readExerciseDayStrength(db, clock()))),
+
+    getMuscleCareer: () => queued(async () => {
+      const now = clock();
+      const { pp, rank } = muscleStrengthProgress(await readExerciseDayStrength(db, now));
+      const { count } = await readTrainingDays(db, now);
+      return { pp, rank, training: trainingLevel(count) };
+    }),
 
     getCareerRank: () => queued(async () => {
       const now = clock();
@@ -542,16 +679,20 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       return rankLift(exercise, history);
     }),
 
-    finishRankedWorkout: () => queued(() => inTransaction(db, async () => {
+    finishRankedWorkout: (options: WorkoutFinishOptions = {}) => queued(() => inTransaction(db, async () => {
       const draft = await readDraft();
       if (!draft?.exercises.length) throw new Error('There is no workout to finish.');
       const now = clock();
       const history = await readRankHistory(db, now);
       const { count, hasToday } = await readTrainingDays(db, now);
-      const workout = await saveDraft(draft, now, 0, 0);
+      const previous = await readExerciseDayStrength(db, now);
+      const workout = await saveDraft(draft, now, 0, 0, options);
       const ranked = rankWorkout(workout, history, count + Number(!hasToday), !hasToday);
       await writeRankDetail(workout.id, rankedDetail(ranked));
-      return { ...ranked, careerPpBefore: careerRank(history, count).pp };
+      return {
+        ...ranked, careerPpBefore: careerRank(history, count).pp,
+        muscleProgress: workoutMuscleProgress(previous, workoutStrengthRows(localDay(now), workout.exercises)),
+      };
     })),
 
     listWorkouts: (options: PageOptions = {}) => queued(() => readWorkoutPage(options)),

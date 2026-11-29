@@ -1,0 +1,64 @@
+import { useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { FocusInput, MotionPressable } from '../motion';
+import { MotionSheet } from '../motion-sheet';
+import type { WorkoutFinishOptions } from '../routines';
+import { colors } from '../theme';
+
+export function WorkoutFinishSheet({ busy, canUpdate, onSave, onClose }: {
+  busy: boolean;
+  canUpdate: boolean;
+  onSave: (options: WorkoutFinishOptions) => Promise<boolean | undefined> | undefined;
+  onClose: () => void;
+}) {
+  const [note, setNote] = useState('');
+  const [updateRoutine, setUpdateRoutine] = useState(false);
+  const [failed, setFailed] = useState(false);
+  return (
+    <MotionSheet compact busy={busy} onClose={onClose}>
+      {(dismiss) => (
+        <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.content}>
+          <Text accessibilityRole="header" style={styles.title}>Finish workout</Text>
+          <Text style={styles.label}>Workout note (optional)</Text>
+          <FocusInput accessibilityLabel="Workout note" focusColor={colors.primary} value={note} maxLength={1000}
+            multiline onChangeText={setNote} editable={!busy} style={styles.input} />
+          {canUpdate && (
+            <MotionPressable accessibilityRole="switch" accessibilityState={{ checked: updateRoutine }}
+              onPress={() => setUpdateRoutine(!updateRoutine)} disabled={busy}
+              style={[styles.update, updateRoutine && styles.checked]}>
+              <Text style={styles.label}>{updateRoutine ? '✓ Save changes to the routine' : 'Save changes to the routine'}</Text>
+            </MotionPressable>
+          )}
+          {failed && <Text accessibilityRole="alert" style={styles.error}>Couldn’t save the workout. Try again.</Text>}
+          <View style={styles.actions}>
+            <MotionPressable accessibilityRole="button" disabled={busy} onPress={() => dismiss()} style={styles.cancel}>
+              <Text style={styles.label}>Keep training</Text>
+            </MotionPressable>
+            <MotionPressable accessibilityRole="button" disabled={busy} onPress={async () => {
+              if (await onSave({ note, updateRoutine })) onClose();
+              else setFailed(true);
+            }} style={styles.save}>
+              <Text style={styles.saveText}>Save workout</Text>
+            </MotionPressable>
+          </View>
+        </SafeAreaView>
+      )}
+    </MotionSheet>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { paddingHorizontal: 16, paddingVertical: 12, gap: 9 },
+  title: { color: colors.onSurface, fontWeight: '900', fontSize: 22 },
+  label: { color: colors.primary, fontWeight: '700', fontSize: 14 },
+  input: { minHeight: 65, backgroundColor: colors.surfaceHigh, color: colors.onSurface, padding: 9, fontSize: 15, textAlignVertical: 'top' },
+  update: { minHeight: 46, justifyContent: 'center', paddingHorizontal: 13, borderRadius: 22, backgroundColor: colors.surfaceHigh },
+  checked: { backgroundColor: colors.primaryContainer },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  cancel: { flexGrow: 1, minHeight: 48, paddingHorizontal: 13, justifyContent: 'center', alignItems: 'center', borderRadius: 24, backgroundColor: colors.primaryContainer },
+  save: { flexGrow: 1, minHeight: 48, paddingHorizontal: 13, justifyContent: 'center', alignItems: 'center', borderRadius: 24, backgroundColor: colors.primary },
+  saveText: { color: colors.onPrimary, fontWeight: '800', fontSize: 15 },
+  error: { color: colors.error, fontWeight: '700' },
+});

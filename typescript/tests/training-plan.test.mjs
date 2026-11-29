@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { exercises } from '../src/exercises.ts';
-import { calculateCoverage, nextWorkoutLift, workoutShortcuts } from '../src/training-plan.ts';
+import { exerciseLoad, exercises, matchesExerciseSearch } from '../src/exercises.ts';
+import { calculateCoverage, nextWorkoutLift, suggestExerciseSwaps, workoutShortcuts } from '../src/training-plan.ts';
 
 test('one-tap shortcuts keep a busy station reachable and retain the previous split order', () => {
   const a = 'barbell-bench-press';
@@ -32,4 +32,26 @@ test('coverage uses one hit per muscle per day and individual goal overrides', (
   assert.deepEqual(coverage.find(({ muscle }) => muscle === 'chest'), { muscle: 'chest', count: 2, target: 2 });
   assert.deepEqual(coverage.find(({ muscle }) => muscle === 'side-delts'), { muscle: 'side-delts', count: 1, target: 3 });
   assert.equal(coverage.find(({ muscle }) => muscle === 'triceps').count, 0);
+});
+
+test('swap suggestions prioritize matching movements and keep unrelated muscles out', () => {
+  const bench = exercises.find(({ id }) => id === 'barbell-bench-press');
+  assert.deepEqual(suggestExerciseSwaps(bench, exercises).slice(0, 3).map(({ id }) => id),
+    ['dumbbell-bench-press', 'machine-chest-press', 'smith-machine-bench-press']);
+  const pulldown = exercises.find(({ id }) => id === 'lat-pulldown-machine');
+  const suggestions = suggestExerciseSwaps(pulldown, exercises);
+  assert.ok(suggestions.some(({ id }) => id === 'close-grip-pull-ups'));
+  assert.ok(suggestions.every(({ subTarget }) => subTarget === 'Lats'));
+});
+
+test('the expanded library has stable unique entries, search, and logging modes', () => {
+  assert.equal(exercises.length, 100);
+  assert.equal(new Set(exercises.map(({ id }) => id)).size, exercises.length);
+  assert.equal(new Set(exercises.map(({ name }) => name.toLowerCase())).size, exercises.length);
+  assert.ok(matchesExerciseSearch('Push-Up', 'push up'));
+  assert.ok(matchesExerciseSearch('Rope Triceps Pushdown', 'triceps rope'));
+  assert.ok(!matchesExerciseSearch('Rope Triceps Pushdown', 'dumbbell rope'));
+  assert.equal(exerciseLoad('push-up'), 'reps-only');
+  assert.equal(exerciseLoad('dumbbell-bench-press'), 'per-hand');
+  assert.equal(exerciseLoad('pull-up'), 'bodyweight-plus-added');
 });

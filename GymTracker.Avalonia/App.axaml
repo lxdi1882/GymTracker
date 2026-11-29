@@ -7,7 +7,7 @@
 
     <Application.Styles>
         <!-- Material 3 replaces FluentTheme. Do NOT add <FluentTheme /> back. -->
-        <m3:MaterialTheme SeedColor="#C8F23D" SchemeVariant="Vibrant" />
+        <m3:MaterialTheme SeedColor="Navy" SchemeVariant="Rainbow" />
 
         <!-- Shared text styles (colors come from the M3 palette) -->
         <Style Selector="TextBlock.muted">

@@ -9,6 +9,7 @@ import { exerciseName, type Exercise } from '../exercises';
 import { dateForDay } from '../history';
 import { liftRangeStart, type LiftChartTarget, type LiftMetric, type LiftPerformancePoint, type LiftRange } from '../progression';
 import { colors, depth } from '../theme';
+import { StrengthRankPreview } from './strength-rank-preview';
 import { useLiftTrend } from '../view-models/use-lift-trend';
 
 const plotHeight = 155;
@@ -197,6 +198,7 @@ export function ProgressScreen({ catalog, exerciseId, target, revision, onExerci
 
   return (
     <>
+      <StrengthRankPreview exerciseId={exerciseId} exerciseName={name} revision={revision} />
       <MotionPressable
         accessibilityRole="button"
         accessibilityLabel={`Choose exercise for graph, current exercise ${name}`}

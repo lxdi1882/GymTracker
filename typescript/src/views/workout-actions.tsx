@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Keyboard, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { exerciseName, type Exercise } from '../exercises';
+import { exerciseLoad, exerciseName, matchesExerciseSearch, type Exercise } from '../exercises';
 import type { HistorySession } from '../history';
 import { FocusInput, MotionPressable, Reveal } from '../motion';
 import { MotionSheet } from '../motion-sheet';
@@ -14,7 +14,7 @@ import { deleteHistoryWorkout, loadWorkoutForEdit, saveHistorySplit, updateHisto
 import { SplitChoices } from './training-plan-ui';
 
 const dateTime = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
-type DraftSet = { key: number; weight: string; reps: string; warmup: boolean; loggedAtMs?: number };
+type DraftSet = { key: number; weight: string; reps: string; warmup: boolean; bodyweight: string; loggedAtMs?: number };
 type DraftLift = { exerciseId: string; sets: DraftSet[] };
 type Stage = 'menu' | 'delete' | 'edit' | 'exercise' | 'split';
 type Change = 'saved' | 'deleted';
@@ -44,7 +44,7 @@ export function WorkoutActions({ session, catalog, onClose, onChanged }: {
   }, []);
 
   function makeSet(set?: WorkoutSet): DraftSet {
-    return { key: nextSet.current++, weight: set ? String(set.weightKg) : '', reps: set ? String(set.reps) : '', warmup: !!set?.isWarmup, loggedAtMs: set?.loggedAtMs };
+    return { key: nextSet.current++, weight: set ? String(set.weightKg) : '', reps: set ? String(set.reps) : '', warmup: !!set?.isWarmup, bodyweight: set?.bodyweightKg === undefined ? '' : String(set.bodyweightKg), loggedAtMs: set?.loggedAtMs };
   }
 
   async function startEdit() {
@@ -73,7 +73,7 @@ export function WorkoutActions({ session, catalog, onClose, onChanged }: {
   }
 
   function addSet(lift: DraftLift) {
-    const set = { ...makeSet(), weight: lift.sets.at(-1)?.weight ?? '', reps: lift.sets.at(-1)?.reps ?? '' };
+    const set = { ...makeSet(), weight: lift.sets.at(-1)?.weight ?? '', reps: lift.sets.at(-1)?.reps ?? '', bodyweight: lift.sets.at(-1)?.bodyweight ?? '' };
     setError('');
     setDraft((current) => current.map((item) => item.exerciseId === lift.exerciseId ? { ...item, sets: [...item.sets, set] } : item));
   }
@@ -128,10 +128,11 @@ export function WorkoutActions({ session, catalog, onClose, onChanged }: {
       const sets: WorkoutSet[] = [];
       for (const [index, set] of lift.sets.entries()) {
         try {
-          const values = parseSetInput(set.weight, set.reps, set.warmup);
+          const weight = exerciseLoad(lift.exerciseId) === 'reps-only' && !set.weight ? '0' : set.weight;
+          const values = parseSetInput(weight, set.reps, set.warmup, exerciseLoad(lift.exerciseId) === 'bodyweight-plus-added' ? set.bodyweight : '');
           sets.push(set.loggedAtMs === undefined ? values : { ...values, loggedAtMs: set.loggedAtMs });
         } catch {
-          setError(`${exerciseName(lift.exerciseId, catalog)}, set ${index + 1}. Enter a valid weight and at least one rep.`);
+          setError(`${exerciseName(lift.exerciseId, catalog)}, set ${index + 1}. Check weight, reps, and any bodyweight.`);
           return;
         }
       }
@@ -219,7 +220,7 @@ export function WorkoutActions({ session, catalog, onClose, onChanged }: {
                               </View>
                               <View style={styles.fields}>
                                 <View style={styles.field}>
-                                  <Text style={styles.muted}>Weight (kg)</Text>
+                                  <Text style={styles.muted}>{exerciseLoad(lift.exerciseId) === 'bodyweight-plus-added' ? 'Added kg' : exerciseLoad(lift.exerciseId) === 'per-hand' ? 'Per hand (kg)' : 'Weight (kg)'}</Text>
                                   <FocusInput focusColor={colors.primary} accessibilityLabel={`${name} set ${index + 1} weight in kilograms`}
                                     value={set.weight} keyboardType="decimal-pad" maxLength={12} editable={!busy}
                                     onChangeText={(weight) => editSet(lift.exerciseId, set.key, { weight })} style={styles.input} />
@@ -231,6 +232,14 @@ export function WorkoutActions({ session, catalog, onClose, onChanged }: {
                                     onChangeText={(reps) => editSet(lift.exerciseId, set.key, { reps })} style={styles.input} />
                                 </View>
                               </View>
+                              {exerciseLoad(lift.exerciseId) === 'bodyweight-plus-added' && (
+                                <View style={styles.field}>
+                                  <Text style={styles.muted}>Bodyweight (kg)</Text>
+                                  <FocusInput focusColor={colors.primary} accessibilityLabel={`${name} set ${index + 1} bodyweight`}
+                                    value={set.bodyweight} keyboardType="decimal-pad" maxLength={8} editable={!busy}
+                                    onChangeText={(bodyweight) => editSet(lift.exerciseId, set.key, { bodyweight })} style={styles.input} />
+                                </View>
+                              )}
                             </View>
                           ))}
                           <Button icon="plus" label={`Add ${name} set`} disabled={busy} onPress={() => addSet(lift)}>Add set</Button>
@@ -258,7 +267,7 @@ export function WorkoutActions({ session, catalog, onClose, onChanged }: {
               <FocusInput focusColor={colors.primary} accessibilityLabel="Search exercises" placeholder="Search exercises"
                 value={query} onChangeText={setQuery} style={styles.input} />
               <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.editor}>
-                {catalog.filter(({ name }) => name.toLowerCase().includes(query.trim().toLowerCase())).map((exercise) => (
+                {catalog.filter(({ name }) => matchesExerciseSearch(name, query)).map((exercise) => (
                   <Button key={exercise.id} disabled={draft.some((lift) => lift.exerciseId === exercise.id && lift.exerciseId !== picker.replace)}
                     onPress={() => chooseExercise(exercise.id)}>{exercise.name}</Button>
                 ))}

@@ -4,13 +4,14 @@ import { ActivityIndicator, I18nManager, type LayoutChangeEvent, StyleSheet, Tex
 
 import { Disclosure, MotionPressable, Reveal } from '../motion';
 import { exerciseName, type Exercise } from '../exercises';
-import { dateForDay, workoutChartTarget, type HistorySession, type HistoryWorkout } from '../history';
+import { dateForDay, muscleSetBreakdown, workoutChartTarget, type HistorySession, type HistoryWorkout } from '../history';
 import { estimateStrength, type LiftChartTarget } from '../progression';
 import { formatPoints, gainLabel, recordsLabel, type RankedSummary } from '../ranking';
 import { colors, depth } from '../theme';
 import { useHistoryViewModel } from '../view-models/use-history-view-model';
-import { exerciseMuscle, muscleName, splitName } from '../training-plan';
+import { splitName } from '../training-plan';
 import { formatElapsed, loggedSetGaps } from '../workout';
+import { MuscleSplitCard } from './muscle-split-screen';
 import { WorkoutActions } from './workout-actions';
 
 const monthFormat = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
@@ -43,17 +44,13 @@ function HistoryStatus({ error, loading, onRetry }: { error: boolean; loading: s
 }
 
 function RankPills({ rank }: { rank: RankedSummary }) {
+  if (!rank.recordCount) return null;
   return (
     <View style={styles.pills}>
-      <View style={[styles.pill, rank.ppGain > 0 ? styles.ppPill : styles.neutralPill]}>
-        <Text style={rank.ppGain > 0 ? styles.ppInk : styles.muted}>{rank.ppGain > 0 ? gainLabel(rank.ppGain) : '0 PP gained'}</Text>
+      <View style={[styles.pill, styles.prPill]}>
+        <MaterialCommunityIcons name="trophy-outline" size={15} color={colors.onTertiaryContainer} accessible={false} />
+        <Text style={styles.prInk}>{rank.recordCount} {rank.recordCount === 1 ? 'PR' : 'PRs'}</Text>
       </View>
-      {rank.recordCount > 0 && (
-        <View style={[styles.pill, styles.prPill]}>
-          <MaterialCommunityIcons name="trophy-outline" size={15} color={colors.onTertiaryContainer} accessible={false} />
-          <Text style={styles.prInk}>{rank.recordCount} {rank.recordCount === 1 ? 'PR' : 'PRs'}</Text>
-        </View>
-      )}
     </View>
   );
 }
@@ -83,7 +80,7 @@ function SessionCard({ session, catalog, open, onToggle, onOptions, rank, childr
         <MotionPressable
           accessibilityRole="button"
           accessibilityState={{ expanded: open }}
-          accessibilityLabel={`${open ? 'Hide details for' : 'View'} workout at ${time}${rank ? `, grade ${rank.grade}, ${rank.ppGain > 0 ? gainLabel(rank.ppGain) : '0 PP gained'}` : ''}`}
+          accessibilityLabel={`${open ? 'Hide details for' : 'View'} workout at ${time}${rank ? `, grade ${rank.grade}` : ''}`}
           onPress={onToggle}
           style={styles.summary}
         >
@@ -97,7 +94,7 @@ function SessionCard({ session, catalog, open, onToggle, onOptions, rank, childr
             </View>
             <View style={styles.sessionHeading}>
               <Text style={styles.sessionTime}>{time}{workoutDuration(session.durationSeconds)}</Text>
-              <Text style={styles.muted}>{session.lifts.length} {session.lifts.length === 1 ? 'lift' : 'lifts'} · {count} {count === 1 ? 'set' : 'sets'}{session.split ? ` · ${splitName(session.split)}` : ''}</Text>
+              <Text style={styles.muted}>{session.lifts.length} {session.lifts.length === 1 ? 'lift' : 'lifts'} · {count} {count === 1 ? 'set' : 'sets'}{session.routineName ? ` · ${session.routineName}` : session.split ? ` · ${splitName(session.split)}` : ''}</Text>
             </View>
             <MaterialCommunityIcons name={open ? 'chevron-up' : 'chevron-down'} size={24} color={colors.primary} accessible={false} />
           </View>
@@ -114,26 +111,36 @@ function SessionCard({ session, catalog, open, onToggle, onOptions, rank, childr
   );
 }
 
-function WorkoutDetails({ detail, catalog, onProgress }: {
+type HistoryPp = NonNullable<ReturnType<typeof useHistoryViewModel>['workoutPp']['data']>;
+function WorkoutDetails({ detail, catalog, onProgress, pp, retryPp }: {
   detail: HistoryWorkout;
+  pp?: HistoryPp | null;
+  retryPp?: () => void;
   catalog: Exercise[];
   onProgress: (exerciseId: string, target?: LiftChartTarget) => void;
 }) {
   const { workout, rank, reconstructed } = detail;
   const gaps = loggedSetGaps(workout.exercises);
   const results = new Map(rank.lifts.map((lift) => [lift.exerciseId, lift]));
-  const trained = [...new Set(workout.exercises.flatMap(({ exerciseId, sets }) => {
-    const exercise = catalog.find(({ id }) => id === exerciseId);
-    const muscle = exercise && exerciseMuscle(exercise);
-    return muscle && sets.some((set) => !set.isWarmup) ? [muscleName[muscle]] : [];
-  }))];
   return (
     <View style={styles.details}>
+      {workout.note && (
+        <View style={styles.note}>
+          <MaterialCommunityIcons name="note-text-outline" size={20} color={colors.primary} accessible={false} />
+          <Text style={styles.noteText}>{workout.note}</Text>
+        </View>
+      )}
       <View style={styles.resultMeta}>
         <Text style={styles.metaStrong}>Training Level {rank.training.level}</Text>
         {rank.newTrainingDay && <Text style={styles.ppInk}>+1 training day</Text>}
       </View>
-      {trained.length > 0 && <Text style={styles.muted}>Trained · {trained.join(' · ')}</Text>}
+      {pp && pp.pp > 0 && (
+        <Reveal change={workout.id} distance={5} style={styles.ppRecap}>
+          <Text style={styles.ppInk}>{gainLabel(pp.pp)}</Text>
+          <Text style={styles.muted}>{pp.gains.map(({ name }) => name).join(' · ')}</Text>
+        </Reveal>
+      )}
+      {retryPp && <MotionPressable accessibilityRole="button" onPress={retryPp} style={styles.todayButton}><Text style={styles.accent}>Retry PP</Text></MotionPressable>}
       {reconstructed && <Text style={styles.muted}>Rank estimated from saved history.</Text>}
       {workout.exercises.map(({ exerciseId, sets }) => {
         const lift = results.get(exerciseId);
@@ -152,9 +159,8 @@ function WorkoutDetails({ detail, catalog, onProgress }: {
               </View>
               <MaterialCommunityIcons name="chart-line" size={21} color={colors.primary} accessible={false} />
             </MotionPressable>
-            {lift && (record || lift.ppGain > 0) && (
+            {record && (
               <View style={styles.pills}>
-                {lift.ppGain > 0 && <View style={[styles.pill, styles.ppPill]}><Text style={styles.ppInk}>{gainLabel(lift.ppGain)}</Text></View>}
                 {record && <View style={[styles.pill, styles.prPill]}><Text style={styles.prInk}>{record}</Text></View>}
               </View>
             )}
@@ -194,6 +200,7 @@ export function HistoryScreen({ catalog, initialDay, initialWorkoutId, revision,
   const [notice, setNotice] = useState('');
   const markers = new Map(history.markedDays?.map((entry) => [entry.day, entry]));
   const hasRecords = history.markedDays?.some(({ recordCount }) => recordCount);
+  const muscles = history.dayResult.data && muscleSetBreakdown(history.dayResult.data.flatMap(({ lifts }) => lifts), catalog);
   const dayHeading = history.selectedDay === history.today ? 'Today' : dayFormat.format(dateForDay(history.selectedDay));
 
   return (
@@ -227,6 +234,7 @@ export function HistoryScreen({ catalog, initialDay, initialWorkoutId, revision,
         <View style={styles.week}>
           {weekdays.map((label, index) => <Text key={index} style={styles.weekday} numberOfLines={1}>{label}</Text>)}
         </View>
+        <Reveal change={history.month} distance={5}>
         {Array.from({ length: history.days.length / 7 }, (_, row) => (
           <View key={row} style={styles.week}>
             {history.days.slice(row * 7, row * 7 + 7).map((day, index) => {
@@ -234,29 +242,43 @@ export function HistoryScreen({ catalog, initialDay, initialWorkoutId, revision,
               const marker = markers.get(day);
               const count = marker?.workoutCount ?? 0;
               const records = marker?.recordCount ?? 0;
+              const routineName = marker?.routineName;
               const selected = day === history.selectedDay;
+              const content = (
+                <>
+                  <View style={styles.dayTop}>
+                    <Text numberOfLines={1} style={[styles.dayNumber, selected && styles.selectedNumber]}>{Number(day.slice(-2))}</Text>
+                    {count > 0 && <View style={[styles.marker, styles.trained, records > 0 && styles.recordMarker]} />}
+                  </View>
+                  {routineName && <Text numberOfLines={1} maxFontSizeMultiplier={1.15}
+                    style={[styles.routineLabel, selected && styles.selectedNumber]}>{routineName}</Text>}
+                  {!routineName && count > 1 && <Text style={styles.routineLabel}>{count}×</Text>}
+                </>
+              );
               return (
                 <MotionPressable
                   key={day}
                   accessibilityRole="button"
-                  accessibilityLabel={`${dayFormat.format(dateForDay(day))}${day === history.today ? ', today' : ''}${history.markedDays ? `, ${workoutLabel(count)}` : ''}${records ? `, ${records} personal ${records === 1 ? 'record' : 'records'}` : ''}`}
+                  accessibilityLabel={`${dayFormat.format(dateForDay(day))}${day === history.today ? ', today' : ''}${history.markedDays ? `, ${workoutLabel(count)}` : ''}${routineName ? `, ${routineName}` : ''}${records ? `, ${records} personal ${records === 1 ? 'record' : 'records'}` : ''}`}
                   accessibilityState={{ selected }}
-                  onPress={() => { setNotice(''); history.selectDay(day); }}
+                  onPress={() => { if (!selected) { setNotice(''); history.selectDay(day); } }}
                   style={[styles.dayCell]}
                 >
                   <View style={[
                     styles.day,
+                    count > 0 && styles.workoutDay,
                     day === history.today && styles.today,
                     selected && styles.selected,
                   ]}>
-                    <Text numberOfLines={1} style={[styles.dayNumber, selected && styles.selectedNumber]}>{Number(day.slice(-2))}</Text>
-                    <View style={[styles.marker, count > 0 && styles.trained, records > 0 && styles.recordMarker]} />
+                    {selected ? <Reveal change={day} distance={4} style={styles.dayContent}>{content}</Reveal>
+                      : <View style={styles.dayContent}>{content}</View>}
                   </View>
                 </MotionPressable>
               );
             })}
           </View>
         ))}
+        </Reveal>
         <View style={styles.calendarFooter}>
           <View style={styles.legendGroup}>
             <View style={styles.legend}><View style={[styles.marker, styles.trained]} /><Text style={styles.muted}>Workout</Text></View>
@@ -278,6 +300,7 @@ export function HistoryScreen({ catalog, initialDay, initialWorkoutId, revision,
               <Text accessibilityRole="header" style={styles.dayHeading}>{dayHeading}</Text>
               {history.dayResult.data && <Text style={styles.muted}>{workoutLabel(history.dayResult.data.length)}</Text>}
             </View>
+            {!!muscles?.total && <MuscleSplitCard key={history.selectedDay} split={muscles} />}
             {!!notice && (
               <Reveal change={notice} style={styles.notice}>
                 <Text accessibilityLiveRegion="polite" style={styles.ppInk}>{notice}</Text>
@@ -306,7 +329,8 @@ export function HistoryScreen({ catalog, initialDay, initialWorkoutId, revision,
                   ) : detail === null ? (
                     <Text style={styles.muted}>This workout is no longer available.</Text>
                   ) : (
-                    <WorkoutDetails detail={detail} catalog={catalog} onProgress={onProgress} />
+                    <WorkoutDetails detail={detail} catalog={catalog} onProgress={onProgress} pp={history.workoutPp.data}
+                      retryPp={history.workoutPp.error ? history.workoutPp.retry : undefined} />
                   )}
                 </SessionCard>
               );
@@ -337,7 +361,11 @@ const styles = StyleSheet.create({
   week: { flexDirection: 'row', alignItems: 'stretch' },
   weekday: { flex: 1, color: colors.onSurfaceVariant, fontSize: 11, fontWeight: '600', textAlign: 'center', paddingVertical: 6 },
   dayCell: { flex: 1, minWidth: 0, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
-  day: { width: '90%', minHeight: 39, justifyContent: 'center', alignItems: 'center', gap: 2, borderRadius: 12, borderWidth: 1, borderColor: 'transparent' },
+  day: { width: '94%', minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 13, borderWidth: 1, borderColor: 'transparent' },
+  dayContent: { width: '100%', minHeight: 36, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 2, gap: 1 },
+  dayTop: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  workoutDay: { backgroundColor: colors.surfaceHigh },
+  routineLabel: { color: colors.onSurfaceVariant, fontSize: 10, fontWeight: '700', textAlign: 'center', maxWidth: '100%' },
   today: { borderColor: colors.outline },
   selected: { backgroundColor: colors.primaryContainer, boxShadow: depth.recessed },
   dayNumber: { color: colors.onSurface, fontSize: 14, fontWeight: '600', fontVariant: ['tabular-nums'] },
@@ -352,6 +380,9 @@ const styles = StyleSheet.create({
   daily: { gap: 12 },
   dailyHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: 6 },
   dayHeading: { color: colors.onSurface, fontSize: 22, fontWeight: '700' },
+  note: { flexDirection: 'row', alignItems: 'center', gap: 7, borderRadius: 14, padding: 9, backgroundColor: colors.surfaceContainer },
+  noteText: { flex: 1, color: colors.onSurface, fontSize: 14 },
+  ppRecap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, backgroundColor: colors.secondaryContainer, borderRadius: 14, padding: 9 },
   session: { backgroundColor: colors.surfaceContainer, boxShadow: depth.compact, borderRadius: 21, padding: 11 },
   openSession: { backgroundColor: colors.primaryContainer },
   summaryRow: { flexDirection: 'row', alignItems: 'flex-start' },
@@ -368,11 +399,9 @@ const styles = StyleSheet.create({
   gradeInk: { color: colors.chartInk },
   pills: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   pill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4, paddingHorizontal: 8, borderRadius: 13 },
-  ppPill: { backgroundColor: colors.secondaryContainer },
   ppInk: { color: colors.onSecondaryContainer, fontSize: 13, fontWeight: '800' },
   prPill: { backgroundColor: colors.tertiaryContainer },
   prInk: { color: colors.onTertiaryContainer, fontWeight: '800' },
-  neutralPill: { backgroundColor: colors.surfaceHigh },
   preview: { color: colors.onSurfaceVariant, fontSize: 13, lineHeight: 18 },
   liftName: { color: colors.onSurface, fontSize: 15, fontWeight: '800' },
   muted: { color: colors.onSurfaceVariant, fontSize: 13 },

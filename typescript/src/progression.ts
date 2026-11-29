@@ -84,7 +84,7 @@ function strongest(sets: WorkoutSet[]) {
   }, null);
 }
 
-export function baselineTarget(baseline: ExerciseBaseline, weight: number | null) {
+export function baselineTarget(baseline: Pick<ExerciseBaseline, 'sets'>, weight: number | null) {
   const sameWeight = baseline.sets.filter((set) => set.weightKg === weight && !set.isWarmup);
   return sameWeight.reduce<WorkoutSet | null>((best, set) => !best || set.reps > best.reps ? set : best, null)
     ?? strongest(baseline.sets)
@@ -92,7 +92,7 @@ export function baselineTarget(baseline: ExerciseBaseline, weight: number | null
     ?? null;
 }
 
-export function setComparison(set: WorkoutSet, baseline: ExerciseBaseline | null) {
+export function setComparison(set: WorkoutSet, baseline: Pick<ExerciseBaseline, 'sets'> | null) {
   if (set.isWarmup) return { headline: 'Warm-up logged', detail: null };
   if (!baseline) return { headline: 'Baseline logged', detail: null };
 

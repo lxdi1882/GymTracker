@@ -1,6 +1,8 @@
+import { checkOpenRoutineSlot, checkRoutine, completedRoutineExercises, swapRoutineExercise, upsertRoutine, type Routine, type RoutineSession, type WorkoutFinishOptions } from './routines.ts';
+import { muscleStrengthProgress, workoutMuscleProgress, workoutStrengthRows } from './strength-rank.ts';
 import { highlightSet, trainingDay, type HistoryDay, type HistorySession, type HistoryWorkout, type HomeTrainingHistory } from './history.ts';
 import { estimateStrength, liftPlotSlots, liftRangeStart, liftTrendLimit, type LiftMetric, type LiftPerformance, type LiftPerformancePoint, type LiftRange, type LiftRecords, type LiftTrendPoint, weekBoundaries, weeklyProgress, type StrengthChange, type StrengthRecord } from './progression.ts';
-import { careerRank, compareWorkoutOrder, correctedLiftIds, createRankReplay, rankedDetail, rankedSummary, rankHistoryFromWorkouts, rankLift, rankWorkout, type RankedDetail } from './ranking.ts';
+import { careerRank, compareWorkoutOrder, correctedLiftIds, createRankReplay, rankedDetail, rankedSummary, rankHistoryFromWorkouts, rankLift, rankWorkout, trainingLevel, type RankedDetail } from './ranking.ts';
 import { calculateCoverage, checkFrequency, defaultFocus, isSplit, type Goals, type Muscle, type PlanContext, type Split, type TrainingFocus } from './training-plan.ts';
 import { exercises } from './exercises.ts';
 import { checkWorkoutExercises, checkWorkoutSet, sameWorkoutExercises, type Workout, type WorkoutCursor, type WorkoutDraft, type WorkoutExercise, type WorkoutSet } from './workout.ts';
@@ -8,8 +10,8 @@ import { checkWorkoutExercises, checkWorkoutSet, sameWorkoutExercises, type Work
 const key = 'gym-tracker.workout-log';
 const pageSize = 30;
 
-type LegacyWorkout = Pick<Workout, 'id' | 'completedAt' | 'exercises'> & Partial<Workout> & { rank?: RankedDetail };
-type BrowserLog = { draft: WorkoutExercise[]; workouts: LegacyWorkout[]; startedAt?: number; focus?: TrainingFocus; goals?: Goals };
+type LegacyWorkout = Pick<Workout, 'id' | 'completedAt' | 'exercises'> & Partial<Workout> & { rank?: RankedDetail; routineId?: string };
+type BrowserLog = { draft: WorkoutExercise[]; workouts: LegacyWorkout[]; startedAt?: number; focus?: TrainingFocus; goals?: Goals; routines?: Routine[]; activeRoutine?: RoutineSession };
 
 function readLog(): BrowserLog {
   const saved = localStorage.getItem(key);
@@ -58,9 +60,12 @@ function appendSet(exerciseId: string, set: WorkoutSet, captureTime: boolean) {
   const now = Date.now();
   const record = captureTime ? { ...set, loggedAtMs: now } : set;
   const existing = state.draft.find((item) => item.exerciseId === exerciseId);
+  if (set.routineSlot !== undefined) {
+    checkOpenRoutineSlot(state.activeRoutine ?? null, exerciseId, state.draft, set.routineSlot);
+  }
   if (existing) existing.sets.push(record);
   else state.draft.push({ exerciseId, sets: [record] });
-  state.startedAt ??= now;
+  state.startedAt ??= state.activeRoutine?.startedAt ?? now;
   writeLog(state);
   return draftState(state);
 }
@@ -89,7 +94,7 @@ export async function removeDraftSet(exerciseId: string, index: number) {
   return draftState(state);
 }
 
-function createFinishedWorkout({ draft, startedAt, focus }: BrowserLog, now: Date): Workout {
+function createFinishedWorkout({ draft, startedAt, focus, activeRoutine }: BrowserLog, now: Date, note?: string): LegacyWorkout {
   if (!draft.length) throw new Error('There is no workout to finish.');
   return {
     id: crypto.randomUUID(),
@@ -97,7 +102,9 @@ function createFinishedWorkout({ draft, startedAt, focus }: BrowserLog, now: Dat
     durationSeconds: startedAt === undefined ? 0 : Math.floor(Math.max(0, now.getTime() - startedAt) / 1000),
     programId: 0,
     trainingDayId: 0,
-    exercises: draft,
+    exercises: activeRoutine ? completedRoutineExercises(activeRoutine, draft) : draft,
+    ...(activeRoutine ? { routineName: activeRoutine.routine.name, routineId: activeRoutine.routine.id } : {}),
+    ...(note?.trim() ? { note: note.trim().slice(0, 1000) } : {}),
     ...(focus?.split ? { split: focus.split } : {}),
   };
 
@@ -106,7 +113,7 @@ function createFinishedWorkout({ draft, startedAt, focus }: BrowserLog, now: Dat
 export async function finishDraft() {
   const state = readLog();
   const workout = createFinishedWorkout(state, new Date());
-  writeLog({ goals: state.goals, draft: [], workouts: [workout, ...state.workouts] });
+  writeLog({ goals: state.goals, routines: state.routines, draft: [], workouts: [workout, ...state.workouts] });
   return workout;
 }
 
@@ -135,7 +142,7 @@ export async function previewLiftResult(exerciseId: string) {
   return rankLift(exercise, history);
 }
 
-export async function finishRankedWorkout() {
+export async function finishRankedWorkout(options: WorkoutFinishOptions = {}) {
   const state = readLog();
   const now = new Date();
   const today = trainingDay(now);
@@ -145,10 +152,16 @@ export async function finishRankedWorkout() {
   const newTrainingDay = !days.has(today);
   const careerPpBefore = careerRank(history, days.size).pp;
   days.add(today);
-  const workout = createFinishedWorkout(state, now);
+  const saved = createFinishedWorkout(state, now, options.note);
+  const workout = normalizeWorkout(saved);
   const ranked = rankWorkout(workout, history, days.size, newTrainingDay);
-  writeLog({ goals: state.goals, draft: [], workouts: [{ ...workout, rank: rankedDetail(ranked) }, ...state.workouts] });
-  return { ...ranked, careerPpBefore };
+  const routines = options.updateRoutine && state.activeRoutine
+    ? upsertRoutine(state.routines ?? [], state.activeRoutine.routine) : state.routines;
+  writeLog({ goals: state.goals, routines, draft: [], workouts: [{ ...saved, rank: rankedDetail(ranked) }, ...state.workouts] });
+  return {
+    ...ranked, careerPpBefore,
+    muscleProgress: workoutMuscleProgress(workoutStrengthHistory(workouts), workoutStrengthRows(today, workout.exercises)),
+  };
 }
 
 function refreshRankHistory(state: BrowserLog, changed: LegacyWorkout, lifts: Set<string>, deleted: boolean) {
@@ -233,7 +246,7 @@ export async function loadWeeklyProgress() {
 
 export async function loadWorkoutContext() {
   const state = readLog();
-  return { draft: state.draft, draftState: draftState(state), catalog: exercises };
+  return { draft: state.draft, draftState: draftState(state), catalog: exercises, routines: state.routines ?? [], activeRoutine: state.activeRoutine ?? null };
 }
 
 export async function loadHistoryMonth(month: string): Promise<HistoryDay[]> {
@@ -243,9 +256,26 @@ export async function loadHistoryMonth(month: string): Promise<HistoryDay[]> {
     if (!day.startsWith(month + '-')) continue;
     const prior = days.get(day);
     const recordCount = (prior?.recordCount ?? 0) + (workout.rank?.recordCount ?? 0);
-    days.set(day, { day, workoutCount: (prior?.workoutCount ?? 0) + 1, ...(recordCount ? { recordCount } : {}) });
+    const routineName = prior?.routineName && workout.routineName
+      ? (prior.routineName < workout.routineName ? prior.routineName : workout.routineName)
+      : prior?.routineName ?? workout.routineName;
+    days.set(day, { day, workoutCount: (prior?.workoutCount ?? 0) + 1,
+      ...(recordCount ? { recordCount } : {}), ...(routineName ? { routineName } : {}) });
   }
   return [...days.values()].sort((a, b) => a.day.localeCompare(b.day));
+}
+
+export async function loadWorkingSetCounts(start: string, end: string) {
+  const counts = new Map<string, number>();
+  for (const workout of readLog().workouts) {
+    const day = trainingDay(new Date(workout.completedAt));
+    if (day < start || day > end) continue;
+    for (const { exerciseId, sets } of workout.exercises) {
+      const working = sets.filter((set) => !set.isWarmup).length;
+      if (working) counts.set(exerciseId, (counts.get(exerciseId) ?? 0) + working);
+    }
+  }
+  return [...counts].map(([exerciseId, workingSets]) => ({ exerciseId, workingSets }));
 }
 
 export async function loadHistoryDay(day: string): Promise<HistorySession[]> {
@@ -253,7 +283,8 @@ export async function loadHistoryDay(day: string): Promise<HistorySession[]> {
     id: workout.id,
     completedAt: workout.completedAt,
     durationSeconds: workout.durationSeconds ?? 0,
-    lifts: workout.exercises.map(({ exerciseId, sets }) => ({ exerciseId, totalSets: sets.length, highlight: highlightSet(sets) })),
+    ...(workout.routineName ? { routineName: workout.routineName } : {}),
+    lifts: workout.exercises.map(({ exerciseId, sets }) => ({ exerciseId, totalSets: sets.length, workingSets: sets.filter((set) => !set.isWarmup).length, highlight: highlightSet(sets) })),
     ...(workout.rank ? { rank: rankedSummary(workout.rank) } : {}),
     ...(workout.split ? { split: workout.split } : {}),
   }));
@@ -411,4 +442,93 @@ export async function saveHistorySplit(id: string, split: Split | null) {
   if (split) workout.split = split;
   else delete workout.split;
   writeLog(state);
+}
+
+function workoutStrengthHistory(workouts: Workout[]) {
+  return workouts.flatMap((workout) => workoutStrengthRows(workoutDay(workout), workout.exercises));
+}
+
+export async function loadStrengthProgress() {
+  return muscleStrengthProgress(workoutStrengthHistory(savedRankWorkouts(readLog(), new Date())));
+}
+
+export async function loadMuscleCareer() {
+  const workouts = savedRankWorkouts(readLog(), new Date());
+  const { pp, rank } = muscleStrengthProgress(workoutStrengthHistory(workouts));
+  return { pp, rank, training: trainingLevel(new Set(workouts.map(workoutDay)).size) };
+}
+
+const routineExerciseIds = new Set(exercises.map(({ id }) => id));
+
+function routinePrevious(state: BrowserLog, routine: Routine, ids: string[]) {
+  const workouts = state.workouts
+    .filter(({ completedAt }) => completedAt <= new Date().toISOString())
+    .sort((a, b) => Number(b.routineId === routine.id) - Number(a.routineId === routine.id)
+      || compareWorkoutOrder(normalizeWorkout(b), normalizeWorkout(a)));
+  const previous: RoutineSession['previous'] = {};
+  for (const id of ids) {
+    const lift = workouts.map((workout) => workout.exercises.find(({ exerciseId }) => exerciseId === id))
+      .find((exercise) => exercise?.sets.some((set) => !set.isWarmup));
+    previous[id] = lift?.sets.filter((set) => !set.isWarmup) ?? [];
+  }
+  return previous;
+}
+
+export async function saveRoutine(routine: Routine) {
+  checkRoutine(routine, routineExerciseIds);
+  const state = readLog();
+  state.routines = upsertRoutine(state.routines ?? [], routine);
+  writeLog(state);
+  return state.routines;
+}
+
+export async function startRoutine(routine: Routine) {
+  checkRoutine(routine, routineExerciseIds);
+  const state = readLog();
+  if (state.draft.length || state.activeRoutine) throw new Error('Resume the current workout first.');
+  const previous = routinePrevious(state, routine, routine.lifts.map(({ exerciseId }) => exerciseId));
+  delete state.focus;
+  state.activeRoutine = { routine, startedAt: Date.now(), previous };
+  writeLog(state);
+  return state.activeRoutine;
+}
+
+export async function updateActiveRoutine(routine: Routine) {
+  checkRoutine(routine, routineExerciseIds);
+  const state = readLog();
+  const active = state.activeRoutine;
+  if (!active || active.routine.id !== routine.id) throw new Error('The routine changed.');
+  const added = routine.lifts.map(({ exerciseId }) => exerciseId).filter((id) => !Object.hasOwn(active.previous, id));
+  state.activeRoutine = { ...active, routine, previous: { ...active.previous, ...routinePrevious(state, routine, added) } };
+  writeLog(state);
+  return state.activeRoutine;
+}
+
+export async function swapActiveRoutineExercise(from: string, to: string) {
+  const state = readLog();
+  const next = swapRoutineExercise(state.activeRoutine ?? null, state.draft, from, to);
+  checkRoutine(next.routine, routineExerciseIds);
+  if (!Object.hasOwn(next.previous, to)) {
+    next.previous = { ...next.previous, ...routinePrevious(state, next.routine, [to]) };
+  }
+  state.activeRoutine = next;
+  writeLog(state);
+  return next;
+}
+
+export async function discardRoutine() {
+  const state = readLog();
+  writeLog({ workouts: state.workouts, draft: [], goals: state.goals, routines: state.routines });
+}
+
+export async function loadHistoryWorkoutPp(id: string) {
+  const { workouts } = readLog();
+  const saved = workouts.find((item) => item.id === id);
+  if (!saved) return null;
+  const workout = normalizeWorkout(saved);
+  const current = workoutStrengthRows(workoutDay(workout), workout.exercises);
+  if (!current.length) return { pp: 0, gains: [] };
+  const prior = workouts.map(normalizeWorkout).filter((item) => compareWorkoutOrder(item, workout) < 0);
+  const { gains } = workoutMuscleProgress(workoutStrengthHistory(prior), current);
+  return { pp: gains.reduce((total, gain) => total + gain.pp, 0), gains };
 }

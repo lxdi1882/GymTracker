@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 
-import { calendarDays, shiftMonth, workoutChartTarget } from '../src/history.ts';
+import { calendarDays, largestMuscleShareChange, muscleRangeStart, previousMusclePeriod, muscleSetBreakdown, shiftMonth, workoutChartTarget } from '../src/history.ts';
 import { createWorkoutRepository } from '../src/storage/workout-repository.ts';
 
 function temporaryDatabase(t) {
@@ -67,10 +67,10 @@ test('history reads the month, day, and one workout independently', async (t) =>
   assert.deepEqual(await store.getHistoryDay('2026-11-19'), []);
   const recap = await store.getHistoryDay('2026-11-18');
   assert.deepEqual(recap.map(({ id }) => id), [second.id, first.id]);
-  assert.deepEqual(recap[0].lifts[0], { exerciseId: 'dips', totalSets: 2, highlight: { weightKg: 0, reps: 10 } });
+  assert.deepEqual(recap[0].lifts[0], { exerciseId: 'dips', totalSets: 2, workingSets: 2, highlight: { weightKg: 0, reps: 10 } });
   assert.deepEqual(recap[1].lifts, [
-    { exerciseId: 'barbell-squat', totalSets: 3, highlight: { weightKg: 65, reps: 5 } },
-    { exerciseId: 'deadlift', totalSets: 1, highlight: null },
+    { exerciseId: 'barbell-squat', totalSets: 3, workingSets: 2, highlight: { weightKg: 65, reps: 5 } },
+    { exerciseId: 'deadlift', totalSets: 1, workingSets: 0, highlight: null },
   ]);
   assert.deepEqual(await store.getWorkout(first.id), first);
 });
@@ -299,4 +299,85 @@ test('an edited high-rep workout links to Top weight and retains its exact sessi
   assert.deepEqual(weights.points.map(({ id, value, reps }) => ({ id, value, reps })), [
     { id: original.id, value: 2, reps: 55 }, { id: later.id, value: 60, reps: 5 },
   ]);
+});
+
+test('calendar shows routine names and working-set shares while session PP follows the current history', async (t) => {
+  const { adapter } = temporaryDatabase(t);
+  let now = new Date(2026, 10, 23, 10);
+  const store = await createWorkoutRepository(adapter, () => now);
+  const bench = 'barbell-bench-press';
+  const row = 't-bar-rows-wide-grip';
+  await store.startRoutine({ id: 'upper', name: 'Upper', lifts: [{ exerciseId: bench, setCount: 2 }, { exerciseId: row, setCount: 1 }] });
+  await store.addSet(bench, { weightKg: 90, reps: 1, routineSlot: 0 }, true);
+  await store.addSet(bench, { weightKg: 30, reps: 5, isWarmup: true, routineSlot: 1 }, true);
+  await store.addSet(row, { weightKg: 65, reps: 1, routineSlot: 0 }, true);
+  const first = await store.finishRankedWorkout({ note: 'First upper day.' });
+  now = new Date(2026, 10, 23, 16);
+  await store.addSet(bench, { weightKg: 80, reps: 1 });
+  const second = await store.finishRankedWorkout();
+  assert.equal((await store.getHistoryMonth('2026-11'))[0].routineName, 'Upper');
+  const sessions = await store.getHistoryDay('2026-11-23');
+  assert.equal(sessions[1].routineName, 'Upper');
+  const { catalog } = await store.loadWorkoutContext();
+  assert.deepEqual(muscleSetBreakdown(sessions.flatMap(({ lifts }) => lifts), catalog), {
+    total: 3, breakdown: [{ name: 'Chest', sets: 2, percent: 67, subgroups: [{ name: 'Mid chest', sets: 2, percent: 100 }] },
+      { name: 'Back', sets: 1, percent: 33, subgroups: [{ name: 'Upper Back', sets: 1, percent: 100 }] }],
+  });
+  assert.equal((await store.getHistoryWorkoutPp(first.workout.id)).pp, 150);
+  assert.equal((await store.getHistoryWorkoutPp(second.workout.id)).pp, 0);
+  await store.deleteWorkout(first.workout.id);
+  assert.equal((await store.getHistoryWorkoutPp(second.workout.id)).pp, 80 / 90 * 100);
+  assert.equal((await store.getHistoryMonth('2026-11'))[0].routineName, undefined);
+});
+
+test('muscle filters use rolling local dates and include only completed working sets in the range', async (t) => {
+  assert.equal(muscleRangeStart('2026-11-24', 'today'), '2026-11-24');
+  assert.equal(muscleRangeStart('2026-11-24', 'month'), '2026-10-26');
+  assert.equal(muscleRangeStart('2026-05-31', 'quarter'), '2026-02-28');
+  assert.equal(muscleRangeStart('2024-02-29', 'year'), '2023-02-28');
+
+  const { adapter, queries, plan } = temporaryDatabase(t);
+  let now = new Date(2026, 9, 25, 12);
+  const store = await createWorkoutRepository(adapter, () => now);
+  await store.addSet('barbell-squat', { weightKg: 80, reps: 5 });
+  await store.finishDraft();
+  now = new Date(2026, 9, 26, 12);
+  await store.addSet('barbell-bench-press', { weightKg: 90, reps: 5 });
+  await store.finishDraft();
+  now = new Date(2026, 10, 24, 12);
+  await store.addSet('deadlift', { weightKg: 60, reps: 6, isWarmup: true });
+  await store.addSet('deadlift', { weightKg: 110, reps: 3 });
+  await store.finishDraft();
+  await store.addSet('barbell-bench-press', { weightKg: 90, reps: 5 });
+
+  queries.length = 0;
+  const rows = (await store.getWorkingSetCounts('2026-10-26', '2026-11-24'))
+    .map(({ exerciseId, workingSets }) => ({ exerciseId, workingSets }))
+    .sort((a, b) => a.exerciseId.localeCompare(b.exerciseId));
+  assert.deepEqual(rows, [
+    { exerciseId: 'barbell-bench-press', workingSets: 1 },
+    { exerciseId: 'deadlift', workingSets: 1 },
+  ]);
+  assert.equal(queries.length, 1);
+  assert.match(plan(queries[0]), /SEARCH s USING INDEX workout_training_day_idx|SEARCH s USING COVERING INDEX workout_training_day_idx/);
+});
+
+test('muscle report groups arm heads and compares working-set shares over two equal periods', async (t) => {
+  assert.deepEqual(previousMusclePeriod('2026-10-26', '2026-11-24'), { start: '2026-09-26', end: '2026-10-25' });
+  assert.deepEqual(previousMusclePeriod('2024-03-01', '2024-03-01'), { start: '2024-02-29', end: '2024-02-29' });
+  const { adapter } = temporaryDatabase(t);
+  const store = await createWorkoutRepository(adapter);
+  const { catalog } = await store.loadWorkoutContext();
+  const current = muscleSetBreakdown([
+    { exerciseId: 'preacher-curls-machine', workingSets: 2 },
+    { exerciseId: 'dips', workingSets: 2 },
+    { exerciseId: 'single-arm-cable-extension', workingSets: 2 },
+    { exerciseId: 'barbell-bench-press', workingSets: 4 },
+  ], catalog);
+  const previous = muscleSetBreakdown([{ exerciseId: 'barbell-bench-press', workingSets: 3 }], catalog);
+  assert.deepEqual(current.breakdown[0], {
+    name: 'Arms', sets: 6, percent: 60, subgroups: [{ name: 'Triceps', sets: 4, percent: 67 }, { name: 'Biceps', sets: 2, percent: 33 }],
+  });
+  assert.deepEqual(largestMuscleShareChange(current, previous), { name: 'Arms', points: 60 });
+  assert.deepEqual(largestMuscleShareChange(previous, current), { name: 'Chest', points: 60 });
 });

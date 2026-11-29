@@ -78,7 +78,7 @@ test('migrates existing phone history and drafts once across SQLite restarts', a
     assert.deepEqual(workouts.map(({ id }) => id), ['old-draft', 'old-session']);
     assert.deepEqual(draft, []);
     assert.equal(reopened.prepare('SELECT COUNT(*) AS n FROM workouts').get().n, 2);
-    assert.equal(reopened.prepare('PRAGMA user_version').get().user_version, 6);
+    assert.equal(reopened.prepare('PRAGMA user_version').get().user_version, 9);
   } finally {
     reopened.close();
   }
@@ -136,11 +136,11 @@ test('rolls back a failed finish and rejects duplicate finishes without losing w
 
 test('supports exercise CRUD and protects draft/history references until a workout is deleted', async (t) => {
   const { db, store } = await sandbox(t);
-  const input = { name: '  Front Squat  ', muscleGroup: 'Legs', subTarget: 'Quads' };
+  const input = { name: '  Pause Front Squat  ', muscleGroup: 'Legs', subTarget: 'Quads' };
   const exercise = await store.addExercise(input);
-  assert.equal(exercise.name, 'Front Squat');
+  assert.equal(exercise.name, 'Pause Front Squat');
   assert.equal(exercise.isDefault, false);
-  assert.equal((await store.getExerciseByName('front squat')).id, exercise.id);
+  assert.equal((await store.getExerciseByName('pause front squat')).id, exercise.id);
   await assert.rejects(store.addExercise(input), /UNIQUE/i);
   const changed = await store.updateExercise(exercise.id, { ...input, name: 'Paused Front Squat' });
   assert.equal(changed.name, 'Paused Front Squat');
@@ -574,4 +574,125 @@ test('timed sets survive relaunch, track gaps across lifts, and retain timestamp
   assert.equal(loggedSetGaps(history.exercises).get(history.exercises[1].sets[0]), 75_000);
   assert.equal((await reopened.getDraft()).runningSinceMs, null);
   assert.equal((await store.getWorkout(saved.id)).durationSeconds, 185);
+});
+
+test('muscle PP and pull-up rank follow saved bodyweight and history corrections', async (t) => {
+  const { store, setNow } = await sandbox(t);
+  const pullup = 'close-grip-pull-ups';
+  setNow(at(17));
+  await store.addSet(pullup, set(12.5, 4));
+  await store.finishDraft();
+  assert.equal((await store.getMuscleCareer()).pp, 0);
+
+  setNow(at(18));
+  await store.addSet(pullup, { ...set(12.5, 4), bodyweightKg: 69 });
+  const result = await store.finishRankedWorkout();
+  const initial = await store.getStrengthProgress();
+  assert.equal(result.muscleProgress.pp, initial.pp);
+  assert.deepEqual(result.muscleProgress.gains.map(({ name }) => name), ['Lats']);
+  assert.equal(initial.liftBests[pullup], 81.5 * (1 + 4 / 30));
+  const saved = await store.getWorkout(result.workout.id);
+  assert.equal(saved.exercises[0].sets[0].bodyweightKg, 69);
+
+  await store.updateWorkout(saved.id, [{ exerciseId: pullup, sets: [{ ...set(12.5, 4), bodyweightKg: 70 }] }], saved.exercises);
+  assert.ok((await store.getMuscleCareer()).pp > initial.pp);
+  await store.deleteWorkout(saved.id);
+  assert.equal((await store.getMuscleCareer()).pp, 0);
+});
+
+test('routines preserve planned slots, prefill by routine, and save names and notes separately from sessions', async (t) => {
+  const { store, setNow, sql } = await sandbox(t);
+  const upper = { id: 'upper-demo', name: 'Upper', lifts: [{ exerciseId: squat, setCount: 2 }, { exerciseId: deadlift, setCount: 1 }] };
+  setNow(at(18));
+  await store.addSet(squat, set(75, 5));
+  await store.finishDraft();
+  await store.saveRoutine(upper);
+  setNow(at(19));
+  const active = await store.startRoutine(upper);
+  assert.deepEqual(active.previous[squat], [set(75, 5)]);
+  const reopened = await createWorkoutRepository(sql, () => at(19));
+  assert.equal((await reopened.loadWorkoutContext()).activeRoutine.routine.name, 'Upper');
+  await reopened.addSet(squat, { ...set(72, 5), routineSlot: 1 }, true);
+  await reopened.addSet(squat, { ...set(77, 5), routineSlot: 0 }, true);
+  await assert.rejects(reopened.addSet(squat, { ...set(77, 5), routineSlot: 0 }, true), /already completed/);
+  const expanded = { ...upper, lifts: [...upper.lifts, { exerciseId: 'barbell-bench-press', setCount: 1 }] };
+  await reopened.updateActiveRoutine(expanded);
+
+  const result = await reopened.finishRankedWorkout({ note: 'Paused between reps.' });
+  assert.equal(result.workout.note, 'Paused between reps.');
+  assert.deepEqual((await reopened.getWorkout(result.workout.id)).exercises[0].sets.map(({ weightKg }) => weightKg), [77, 72]);
+  assert.equal((await reopened.getHistoryDay('2026-11-19'))[0].routineName, 'Upper');
+  assert.equal((await reopened.loadWorkoutContext()).routines[0].lifts.length, 2);
+  setNow(at(20));
+  await store.addSet(squat, set(85, 5));
+  await store.finishDraft();
+  setNow(at(21));
+  const repeated = await store.startRoutine(upper);
+  assert.deepEqual(repeated.previous[squat], [set(77, 5), set(72, 5)]);
+});
+
+test('a live swap keeps completed slots and optionally updates the full routine template', async (t) => {
+  const { store, sql, setNow } = await sandbox(t);
+  const bench = 'barbell-bench-press';
+  const incline = 'incline-dumbbell-press';
+  const row = 't-bar-rows-wide-grip';
+  const upper = { id: 'swap-upper', name: 'Upper', lifts: [{ exerciseId: bench, setCount: 2 }, { exerciseId: row, setCount: 1 }] };
+  setNow(at(18));
+  await store.addSet(bench, set(60, 8));
+  await store.addSet(incline, set(20, 10));
+  await store.addSet(row, set(45, 10));
+  await store.finishDraft();
+  await store.saveRoutine(upper);
+
+  setNow(at(19));
+  const active = await store.startRoutine(upper);
+  await store.addSet(bench, { ...active.previous[bench][0], routineSlot: 0 }, true);
+  await assert.rejects(store.swapActiveRoutineExercise(bench, row), /already in the workout/);
+  const swapped = await store.swapActiveRoutineExercise(bench, incline);
+  assert.deepEqual(swapped.routine.lifts, [{ exerciseId: incline, setCount: 2 }, upper.lifts[1]]);
+  assert.deepEqual(swapped.previous[incline], [set(20, 10)]);
+
+  const reopened = await createWorkoutRepository(sql, () => at(19));
+  const resumed = await reopened.loadWorkoutContext();
+  assert.deepEqual(resumed.activeRoutine, swapped);
+  await assert.rejects(reopened.addSet(incline, { ...set(20, 10), routineSlot: 0 }, true), /already completed/);
+  await reopened.addSet(incline, { ...swapped.previous[incline][0], routineSlot: 1 }, true);
+  await assert.rejects(reopened.swapActiveRoutineExercise(incline, 'peck-deck-machine'), /no sets left/);
+  await reopened.addSet(row, { ...swapped.previous[row][0], routineSlot: 0 }, true);
+  const result = await reopened.finishRankedWorkout();
+  assert.deepEqual(result.workout.exercises.map(({ exerciseId, sets }) => [exerciseId, sets[0].weightKg]),
+    [[bench, 60], [incline, 20], [row, 45]]);
+  assert.deepEqual((await reopened.loadWorkoutContext()).routines[0], upper);
+
+  setNow(at(20));
+  await store.startRoutine(upper);
+  await store.addSet(bench, { ...set(60, 8), routineSlot: 0 }, true);
+  await store.swapActiveRoutineExercise(bench, incline);
+  await store.finishRankedWorkout({ updateRoutine: true });
+  assert.deepEqual((await store.loadWorkoutContext()).routines[0].lifts, swapped.routine.lifts);
+});
+
+test('the v8 catalog migration preserves custom names, saved routines, workout history, and the draft', async (t) => {
+  const { db, sql, store, setNow } = await sandbox(t);
+  const routine = { id: 'existing-upper', name: 'Upper', lifts: [{ exerciseId: squat, setCount: 2 }] };
+
+  db.exec("DELETE FROM exercises WHERE id IN ('dumbbell-bench-press', 'machine-chest-press'); PRAGMA user_version = 8;");
+  const custom = await store.addExercise({ name: 'machine chest press', muscleGroup: 'Chest', subTarget: 'Mid' });
+  setNow(at(19));
+  await store.addSet(custom.id, set(40, 8));
+  const workout = await store.finishDraft();
+  await store.saveRoutine(routine);
+  setNow(at(20));
+  await store.startRoutine(routine);
+  await store.addSet(squat, { ...set(65), routineSlot: 0 });
+
+  const upgraded = await createWorkoutRepository(sql, () => at(20));
+  const { catalog, draft, activeRoutine, routines } = await upgraded.loadWorkoutContext();
+  assert.deepEqual(catalog.find(({ id }) => id === custom.id), custom);
+  assert.equal(catalog.find(({ id }) => id === 'machine-chest-press'), undefined);
+  assert.ok(catalog.some(({ id, isDefault }) => id === 'dumbbell-bench-press' && isDefault));
+  assert.deepEqual(draft, [{ exerciseId: squat, sets: [{ ...set(65), routineSlot: 0 }] }]);
+  assert.deepEqual(activeRoutine.routine, routine);
+  assert.deepEqual(routines, [routine]);
+  assert.equal((await upgraded.getWorkout(workout.id)).exercises[0].exerciseId, custom.id);
 });

@@ -5,6 +5,8 @@ export type WorkoutSet = {
   weightKg: number;
   isWarmup?: boolean;
   loggedAtMs?: number;
+  bodyweightKg?: number;
+  routineSlot?: number;
 };
 
 export type WorkoutExercise = {
@@ -17,6 +19,8 @@ export type Workout = {
   completedAt: string;
   durationSeconds: number;
   split?: Split;
+  routineName?: string;
+  note?: string;
   programId: number;
   trainingDayId: number;
   exercises: WorkoutExercise[];
@@ -85,9 +89,15 @@ export function elapsedWorkoutMs(draft: WorkoutDraft, now = Date.now()) {
   return draft.elapsedBeforeMs + (draft.runningSinceMs === null ? 0 : Math.max(0, now - draft.runningSinceMs));
 }
 
-export function checkWorkoutSet({ reps, weightKg, loggedAtMs }: WorkoutSet) {
+export function checkWorkoutSet({ reps, weightKg, loggedAtMs, bodyweightKg, routineSlot }: WorkoutSet) {
   if (!Number.isSafeInteger(reps) || reps < 1 || !Number.isFinite(weightKg) || weightKg < 0) {
     throw new RangeError('Enter at least one rep and a finite, non-negative weight.');
+  }
+  if (routineSlot !== undefined && (!Number.isInteger(routineSlot) || routineSlot < 0 || routineSlot >= 30)) {
+    throw new RangeError('The set slot is invalid.');
+  }
+  if (bodyweightKg !== undefined && (!Number.isFinite(bodyweightKg) || bodyweightKg <= 0)) {
+    throw new RangeError('Enter a positive bodyweight.');
   }
   if (loggedAtMs !== undefined && (!Number.isSafeInteger(loggedAtMs) || loggedAtMs < 0)) {
     throw new RangeError('The set timestamp is invalid.');
@@ -106,13 +116,16 @@ export function checkWorkoutExercises(exercises: WorkoutExercise[], allowedIds: 
   }
 }
 
-export function parseSetInput(weight: string, reps: string, isWarmup: boolean): WorkoutSet {
+export function parseSetInput(weight: string, reps: string, isWarmup: boolean, bodyweight = ''): WorkoutSet {
   weight = weight.trim();
   reps = reps.trim();
   if (!/^\d+(?:[.,]\d+)?$/.test(weight) || !/^\d+$/.test(reps)) {
     throw new RangeError('Enter at least one rep and a finite, non-negative weight.');
   }
-  const set = { reps: Number(reps), weightKg: Number(weight.replace(',', '.')), ...(isWarmup ? { isWarmup: true } : {}) };
+  bodyweight = bodyweight.trim();
+  if (bodyweight && !/^\d+(?:[.,]\d+)?$/.test(bodyweight)) throw new RangeError('Enter a positive bodyweight.');
+  const set: WorkoutSet = { reps: Number(reps), weightKg: Number(weight.replace(',', '.')), ...(isWarmup ? { isWarmup: true } : {}) };
+  if (bodyweight) set.bodyweightKg = Number(bodyweight.replace(',', '.'));
   checkWorkoutSet(set);
   return set;
 }
@@ -120,7 +133,7 @@ export function parseSetInput(weight: string, reps: string, isWarmup: boolean): 
 export function sameWorkoutSets(left: WorkoutSet[], right: WorkoutSet[]) {
   return left.length === right.length && left.every((set, index) => {
     const other = right[index];
-    return set.reps === other.reps && set.weightKg === other.weightKg && !!set.isWarmup === !!other.isWarmup;
+    return set.reps === other.reps && set.weightKg === other.weightKg && set.bodyweightKg === other.bodyweightKg && !!set.isWarmup === !!other.isWarmup;
   });
 }
 

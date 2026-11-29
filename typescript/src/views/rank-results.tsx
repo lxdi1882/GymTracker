@@ -5,9 +5,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { exerciseName, type Exercise } from '../exercises';
 import { MotionSheet } from '../motion-sheet';
-import { Disclosure, MotionPressable, ReducedMotion, motion, nativeMotion } from '../motion';
-import { formatPoints, gainLabel, recordsLabel, type CareerRank, type FinishedRankedWorkout, type SessionGrade, type TrainingLevel } from '../ranking';
+import { MotionPressable, ReducedMotion, Reveal, motion, nativeMotion } from '../motion';
+import { formatPoints, gainLabel, recordsLabel, type SessionGrade, type TrainingLevel } from '../ranking';
 import { colors, depth } from '../theme';
+import type { finishRankedWorkout } from '../workout-storage';
 import { formatSessionMinutes, workingVolume } from '../workout';
 
 const gradeNotes: Record<SessionGrade, string> = {
@@ -20,17 +21,16 @@ const gradeNotes: Record<SessionGrade, string> = {
   'SS+': 'You beat an established strength record by at least 5%.',
 };
 
-function LevelProgress({ training, newTrainingDay, compact = false }: {
+function LevelProgress({ training, newTrainingDay }: {
   training: TrainingLevel;
   newTrainingDay?: boolean;
-  compact?: boolean;
 }) {
   const { level, days, daysToNext } = training;
   return (
     <View style={styles.level}>
       <View style={styles.metaLine}>
         <Text style={styles.strong}>Training Level {level}</Text>
-        {!compact && newTrainingDay && <Text style={styles.positive}>+1 training day</Text>}
+        {newTrainingDay && <Text style={styles.positive}>+1 training day</Text>}
       </View>
       <View style={styles.track} accessibilityRole="progressbar"
         accessibilityLabel={`Training Level ${level}, ${daysToNext} training ${daysToNext === 1 ? 'day' : 'days'} to next level`}
@@ -39,44 +39,7 @@ function LevelProgress({ training, newTrainingDay, compact = false }: {
           <View key={index} style={[styles.trackTick, index < days && styles.trackFilled]} />
         ))}
       </View>
-      {!compact && <Text style={styles.meta}>{daysToNext} training {daysToNext === 1 ? 'day' : 'days'} to Level {level + 1}</Text>}
-    </View>
-  );
-}
-
-export function CareerCard({ career, onRetry }: { career: CareerRank | null | undefined; onRetry: () => void }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <View style={styles.career}>
-      {career === null ? (
-        <MotionPressable accessibilityRole="button" onPress={onRetry} style={styles.careerRow}>
-          <Text style={styles.strong}>Retry Career PP</Text>
-          <MaterialCommunityIcons name="reload" size={22} color={colors.primary} accessible={false} />
-        </MotionPressable>
-      ) : career ? (
-        <>
-          <MotionPressable accessibilityRole="button" accessibilityState={{ expanded: open }}
-            accessibilityLabel={`Career PP, ${formatPoints(career.pp)}. How it works`}
-            onPress={() => setOpen((value) => !value)} style={styles.careerRow}>
-            <View style={styles.metaLine}>
-              <View style={styles.careerIcon}>
-                <MaterialCommunityIcons name="trophy-outline" size={20} color={colors.onPrimaryContainer} accessible={false} />
-              </View>
-              <View>
-                <Text style={styles.meta}>Career PP</Text>
-                <Text style={styles.careerValue}>{formatPoints(career.pp)}</Text>
-              </View>
-            </View>
-            <View style={styles.careerLevel}><LevelProgress training={career.training} compact /></View>
-            <MaterialCommunityIcons name={open ? 'chevron-up' : 'chevron-down'} size={20} color={colors.primary} accessible={false} />
-          </MotionPressable>
-          <Disclosure open={open}>
-            <Text style={styles.careerHelp}>For each lift, we keep your best strength score each day. Your three best days count toward Career PP. First place counts in full, second counts for 75%, and third counts for 50%.</Text>
-          </Disclosure>
-        </>
-      ) : (
-        <View style={styles.careerRow}><Text style={styles.meta}>Loading Career PP…</Text></View>
-      )}
+      <Text style={styles.meta}>{daysToNext} training {daysToNext === 1 ? 'day' : 'days'} to Level {level + 1}</Text>
     </View>
   );
 }
@@ -204,7 +167,7 @@ function CareerGain({ gain }: { gain: number }) {
 }
 
 export function SessionResults({ result, catalog, onClose, onHistory }: {
-  result: FinishedRankedWorkout;
+  result: Awaited<ReturnType<typeof finishRankedWorkout>>;
   catalog: Exercise[];
   onClose: () => void;
   onHistory: () => void;
@@ -212,9 +175,11 @@ export function SessionResults({ result, catalog, onClose, onHistory }: {
   const duration = result.workout.durationSeconds;
   const time = duration < 60 ? '<1 min' : formatSessionMinutes(duration * 1000);
   const volume = workingVolume(result.workout.exercises);
-  const totalPp = result.careerPpBefore + result.ppGain;
+  const { before, pp: totalPp, gains, promotions } = result.muscleProgress;
+  const ppGain = gains.reduce((total, gain) => total + gain.pp, 0);
+  const promoted = new Map(promotions.map(({ exerciseId, rank }) => [exerciseId, rank]));
   const bigWin = result.grade === 'SS' || result.grade === 'SS+';
-  const wins = result.lifts.filter((lift) => lift.ppGain > 0 || recordsLabel(lift) || lift.lastSession === 'better');
+  const wins = result.lifts.filter((lift) => promoted.has(lift.exerciseId) || recordsLabel(lift) || lift.lastSession === 'better');
   return (
     <MotionSheet expanded onClose={onClose}>
       {(dismiss) => (
@@ -241,18 +206,28 @@ export function SessionResults({ result, catalog, onClose, onHistory }: {
                 </View>
               </View>
             </View>
-            <View style={[styles.ppRow, result.ppGain > 0 && styles.ppRowGain]}>
-              <View style={[styles.ppIcon, result.ppGain > 0 && styles.ppIconGain]}>
+            <View style={[styles.ppRow, ppGain > 0 && styles.ppRowGain]}>
+              <View style={[styles.ppIcon, ppGain > 0 && styles.ppIconGain]}>
                 <MaterialCommunityIcons name="trophy-outline" size={23} accessible={false}
-                  color={result.ppGain > 0 ? colors.onSecondaryContainer : colors.primary} />
+                  color={ppGain > 0 ? colors.onSecondaryContainer : colors.primary} />
               </View>
               <View style={styles.resultText}>
                 <Text style={styles.ppLabel}>Career PP</Text>
-                <ResultNumber from={result.careerPpBefore} to={totalPp} delay={ppDelay} duration={ppDuration}
+                <ResultNumber from={before} to={totalPp} delay={ppDelay} duration={ppDuration}
                   format={formatPoints} label="Total Career PP" style={styles.ppValue} />
               </View>
-              {result.ppGain > 0 && <CareerGain gain={result.ppGain} />}
+              {ppGain > 0 && <CareerGain gain={ppGain} />}
             </View>
+            {gains.length > 0 && (
+              <Reveal change={totalPp} distance={6} style={styles.winList}>
+                {gains.map(({ name, pp }) => (
+                  <View key={name} style={styles.winRow}>
+                    <Text style={styles.strong}>{name}</Text>
+                    <Text style={styles.positive}>{gainLabel(pp)}</Text>
+                  </View>
+                ))}
+              </Reveal>
+            )}
             <View style={[styles.statGrid, styles.sessionStats]}>
               <Stat label="Duration" value={time} />
               <Stat label={result.lifts.length === 1 ? 'Lift' : 'Lifts'} value={String(result.lifts.length)} />
@@ -263,13 +238,13 @@ export function SessionResults({ result, catalog, onClose, onHistory }: {
                 <Text accessibilityRole="header" style={styles.strong}>Lift highlights</Text>
                 {wins.map((lift) => {
                   const record = recordsLabel(lift);
-                  const ppReason = lift.firstScore ? 'First PP for this lift' : 'Today’s score counts toward Career PP';
-                  const label = record ?? (lift.ppGain > 0 ? ppReason : 'Beat last session');
+                  const rank = promoted.get(lift.exerciseId);
+                  const label = record ?? (lift.lastSession === 'better' ? 'Beat last session' : null);
                   return (
                     <View key={lift.exerciseId} style={styles.winRow}>
                       <View style={styles.liftName}>
                         <Text style={styles.strong}>{exerciseName(lift.exerciseId, catalog)}</Text>
-                        <Text style={styles.meta}>{label}</Text>
+                        {label && <Text style={styles.meta}>{label}</Text>}
                         {lift.strengthPR && lift.bestSet && (
                           <Text style={styles.meta}>{lift.bestSet.weightKg} kg × {lift.bestSet.reps} · score {formatPoints(lift.score ?? 0)}</Text>
                         )}
@@ -277,7 +252,7 @@ export function SessionResults({ result, catalog, onClose, onHistory }: {
                           <Text style={styles.meta}>{lift.weightPR.weightKg} kg × {lift.weightPR.reps} · heaviest set</Text>
                         )}
                       </View>
-                      {lift.ppGain > 0 && <Text style={styles.positive}>{gainLabel(lift.ppGain)}</Text>}
+                      {rank && <Text style={styles.positive}>Reached {rank}</Text>}
                     </View>
                   );
                 })}
@@ -305,18 +280,12 @@ function Stat({ label, value }: { label: string; value: string }) {
   return (
     <View style={styles.stat}>
       <Text style={styles.statValue}>{value}</Text>
-      <Text style={styles.meta}>{label}</Text>
+      {label && <Text style={styles.meta}>{label}</Text>}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  career: { borderRadius: 20, backgroundColor: colors.surfaceHigh, boxShadow: depth.recessed },
-  careerRow: { minHeight: 64, paddingHorizontal: 12, paddingVertical: 9, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  careerIcon: { width: 35, height: 35, alignItems: 'center', justifyContent: 'center', borderRadius: 13, backgroundColor: colors.primaryContainer },
-  careerValue: { fontSize: 21, fontWeight: '800', color: colors.onSurface, fontVariant: ['tabular-nums'] },
-  careerLevel: { flexGrow: 1, maxWidth: 190 },
-  careerHelp: { color: colors.onSurfaceVariant, fontSize: 14, lineHeight: 20, paddingHorizontal: 14, paddingBottom: 14 },
   sheet: { flex: 1, paddingTop: 14, paddingHorizontal: 16 },
   resultBody: { gap: 12, paddingBottom: 10 },
   sessionHero: { borderRadius: 32, backgroundColor: colors.chartSurface, padding: 17, gap: 16, boxShadow: depth.compact },

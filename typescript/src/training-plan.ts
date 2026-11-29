@@ -2,16 +2,16 @@ import type { Exercise } from './exercises.ts';
 import type { WorkoutExercise } from './workout.ts';
 
 export const muscles = [
-  ['chest', 'Chest'], ['back', 'Back'], ['front-delts', 'Front delts'], ['side-delts', 'Side delts'],
+  ['chest', 'Chest'], ['back', 'Back'], ['lower-back', 'Lower back'], ['front-delts', 'Front delts'], ['side-delts', 'Side delts'],
   ['rear-delts', 'Rear delts'], ['biceps', 'Biceps'], ['triceps', 'Triceps'], ['forearms', 'Forearms'],
-  ['quads', 'Quads'], ['hamstrings', 'Hamstrings'], ['glutes', 'Glutes'], ['calves', 'Calves'], ['core', 'Core'],
+  ['quads', 'Quads'], ['adductors', 'Adductors'], ['hamstrings', 'Hamstrings'], ['glutes', 'Glutes'], ['calves', 'Calves'], ['core', 'Core'],
 ] as const;
 export type Muscle = (typeof muscles)[number][0];
 export const muscleName = Object.fromEntries(muscles) as Record<Muscle, string>;
 
 const push = ['chest', 'front-delts', 'side-delts', 'triceps'] as const;
 const pull = ['back', 'rear-delts', 'biceps', 'forearms'] as const;
-const legs = ['quads', 'hamstrings', 'glutes', 'calves'] as const;
+const legs = ['quads', 'adductors', 'hamstrings', 'glutes', 'calves', 'lower-back'] as const;
 
 export const splits = [
   { id: 'upper', name: 'Upper', muscles: [...push, ...pull] },
@@ -27,7 +27,7 @@ export type Split = (typeof splits)[number]['id'];
 export type TrainingFocus = { split: Split | null; core: boolean };
 export const defaultFocus: TrainingFocus = { split: null, core: false };
 export type Goals = Partial<Record<Muscle, number>>;
-export type Coverage = { muscle: Muscle; count: number; target: number };
+export type Coverage = { muscle: Muscle; count: number; target: number; supportingDays?: number };
 export type PlanContext = { focus: TrainingFocus; goals: Goals; coverage: Coverage[]; recent: string[]; bySplit: Partial<Record<Split, string[]>> };
 
 export const isSplit = (value: unknown): value is Split => splits.some(({ id }) => value === id);
@@ -47,6 +47,7 @@ export function checkFrequency(muscle: Muscle, target: number) {
 export function exerciseMuscle(exercise: Pick<Exercise, 'muscleGroup' | 'subTarget'>): Muscle | null {
   const group = exercise.muscleGroup.trim().toLowerCase();
   const target = exercise.subTarget.trim().toLowerCase();
+  if (group === 'back' && target === 'lower back') return 'lower-back';
   if (group === 'chest' || group === 'back' || group === 'core') return group;
   if (group === 'arms') {
     if (target.includes('triceps')) return 'triceps';
@@ -59,6 +60,7 @@ export function exerciseMuscle(exercise: Pick<Exercise, 'muscleGroup' | 'subTarg
     return 'front-delts';
   }
   if (group === 'legs') {
+    if (target.includes('adductor')) return 'adductors';
     if (target.includes('hamstring')) return 'hamstrings';
     if (target.includes('calf') || target.includes('calves')) return 'calves';
     if (target.includes('glute') || target.includes('posterior')) return 'glutes';
@@ -67,16 +69,60 @@ export function exerciseMuscle(exercise: Pick<Exercise, 'muscleGroup' | 'subTarg
   return null;
 }
 
+function movementPattern(name: string) {
+  const patterns = [
+    /\b(?:pull[- ]?ups?|chin[- ]?ups?|pull[- ]?downs?)\b/i,
+    /\b(?:rows?|rowing)\b/i,
+    /\b(?:shoulder|overhead|military) press\b/i,
+    /\b(?:bench|chest|incline|decline)\b.*\bpress\b|\b(?:dumbbell|barbell) press\b/i,
+    /\b(?:squats?|leg press|lunges?)\b/i,
+    /\b(?:deadlifts?|good mornings?)\b/i,
+    /\b(?:flies|flyes|fly|pec[k]? deck)\b/i,
+    /\bcurls?\b/i,
+    /\bextensions?\b/i,
+  ];
+  return patterns.findIndex((pattern) => pattern.test(name));
+}
+
+export function suggestExerciseSwaps(source: Exercise, candidates: Exercise[]) {
+  const primary = exerciseMuscle(source);
+  const group = source.muscleGroup.trim().toLowerCase();
+  const target = source.subTarget.trim().toLowerCase();
+  const movement = movementPattern(source.name);
+  return candidates
+    .filter((exercise) => exercise.id !== source.id)
+    .flatMap((exercise) => {
+      const sameTarget = group === exercise.muscleGroup.trim().toLowerCase()
+        && target === exercise.subTarget.trim().toLowerCase();
+      if (!sameTarget && (!primary || primary !== exerciseMuscle(exercise))) return [];
+      const sameMovement = movement >= 0 && movement === movementPattern(exercise.name);
+      if (primary === 'back' && !sameTarget && !sameMovement) return [];
+      return [{ exercise, score: Number(sameMovement) * 2 + Number(sameTarget) }];
+    })
+    .sort((a, b) => b.score - a.score || a.exercise.name.localeCompare(b.exercise.name))
+    .slice(0, 5)
+    .map(({ exercise }) => exercise);
+}
+
 export function calculateCoverage(rows: { day: string; muscleGroup: string; subTarget: string }[], goals: Goals): Coverage[] {
   const days = new Map<Muscle, Set<string>>();
+  const lowerBackSupport = new Set<string>();
   for (const row of rows) {
-    const muscle = exerciseMuscle(row);
-    if (!muscle) continue;
-    const seen = days.get(muscle) ?? new Set<string>();
-    seen.add(row.day);
-    days.set(muscle, seen);
+    const primary = exerciseMuscle(row);
+    if (!primary) continue;
+    const hinge = primary === 'glutes' && row.subTarget.trim().toLowerCase() === 'posterior chain';
+    if (hinge) lowerBackSupport.add(row.day);
+    const worked: Muscle[] = hinge ? [primary, 'hamstrings', 'lower-back'] : [primary];
+    for (const muscle of worked) {
+      const seen = days.get(muscle) ?? new Set<string>();
+      seen.add(row.day);
+      days.set(muscle, seen);
+    }
   }
-  return muscles.map(([muscle]) => ({ muscle, count: days.get(muscle)?.size ?? 0, target: goals[muscle] ?? 2 }));
+  return muscles.map(([muscle]) => ({
+    muscle, count: days.get(muscle)?.size ?? 0, target: goals[muscle] ?? 2,
+    ...(muscle === 'lower-back' && lowerBackSupport.size ? { supportingDays: lowerBackSupport.size } : {}),
+  }));
 }
 
 export function suggestedSplit(coverage: Coverage[]) {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
-import { calendarDays, shiftMonth, trainingDay } from '../history';
-import { loadHistoryDay, loadHistoryMonth, loadHistoryWorkout } from '../workout-storage';
+import { calendarDays, muscleRangeStart, previousMusclePeriod, shiftMonth, trainingDay, type MuscleRange } from '../history';
+import { loadHistoryDay, loadHistoryMonth, loadHistoryWorkout, loadHistoryWorkoutPp, loadWorkingSetCounts } from '../workout-storage';
 
 type RequestResult<T> = { key: string; revision: number } & (
   | { status: 'ready'; data: T }
@@ -41,6 +41,11 @@ function useHistoryResource<T>(key: string | null, load: (key: string) => Promis
   };
 }
 
+function loadMuscleCounts(key: string) {
+  const [start, end] = key.split('/');
+  return loadWorkingSetCounts(start, end);
+}
+
 export function useHistoryViewModel(initialDay?: string, initialWorkoutId?: string, revision = 0) {
   const today = trainingDay(new Date());
   const currentMonth = today.slice(0, 7);
@@ -58,6 +63,8 @@ export function useHistoryViewModel(initialDay?: string, initialWorkoutId?: stri
   const dayResult = hasWorkouts === false ? { ...loadedDay, data: [] } : loadedDay;
   const workoutResult = useHistoryResource(openedWorkout, loadHistoryWorkout, 8, revision);
 
+  const workoutPp = useHistoryResource(workoutResult.data ? openedWorkout : null, loadHistoryWorkoutPp, 8, revision);
+
   function selectMonth(next: string) {
     setMonth(next);
     setChosenDay(null);
@@ -66,7 +73,7 @@ export function useHistoryViewModel(initialDay?: string, initialWorkoutId?: stri
 
   return {
     month, today, currentMonth, selectedDay, days: calendarDays(month), markedDays, monthResult,
-    dayResult, openedWorkout, workoutResult,
+    dayResult, openedWorkout, workoutResult, workoutPp,
     shiftMonth: (offset: number) => selectMonth(shiftMonth(month, offset)),
     goToToday: () => {
       selectMonth(currentMonth);
@@ -82,4 +89,15 @@ export function useHistoryViewModel(initialDay?: string, initialWorkoutId?: stri
     },
     toggleWorkout: (id: string) => setOpenedWorkout((current) => current === id ? null : id),
   };
+}
+
+export function useMuscleSplitViewModel(revision: number) {
+  const today = trainingDay(new Date());
+  const [range, onRange] = useState<MuscleRange>('today');
+  const start = muscleRangeStart(today, range);
+  const result = useHistoryResource(`${start}/${today}`, loadMuscleCounts, 4, revision);
+  const previous = previousMusclePeriod(start, today);
+  const comparisonKey = range !== 'today' && result.data?.length ? `${previous.start}/${previous.end}` : null;
+  const comparison = useHistoryResource(comparisonKey, loadMuscleCounts, 4, revision);
+  return { range, onRange, start, today, result, previous, comparison };
 }

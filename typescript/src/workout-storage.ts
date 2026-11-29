@@ -1,6 +1,7 @@
 import { openDatabaseAsync } from 'expo-sqlite';
 
 import { createWorkoutRepository, type WorkoutRepository } from './storage/workout-repository';
+import type { Routine, WorkoutFinishOptions } from './routines';
 import type { Muscle, Split, TrainingFocus } from './training-plan';
 import type { LiftMetric, LiftRange } from './progression';
 import type { BindValue } from './storage/sqlite';
@@ -73,6 +74,10 @@ export async function loadHistoryMonth(month: string) {
   return (await getWorkoutRepository()).getHistoryMonth(month);
 }
 
+export async function loadWorkingSetCounts(start: string, end: string) {
+  return (await getWorkoutRepository()).getWorkingSetCounts(start, end);
+}
+
 export async function loadHistoryDay(day: string) {
   return (await getWorkoutRepository()).getHistoryDay(day);
 }
@@ -105,8 +110,8 @@ export async function previewLiftResult(exerciseId: string) {
   return (await getWorkoutRepository()).previewLiftResult(exerciseId);
 }
 
-export async function finishRankedWorkout() {
-  return (await getWorkoutRepository()).finishRankedWorkout();
+export async function finishRankedWorkout(options?: WorkoutFinishOptions) {
+  return (await getWorkoutRepository()).finishRankedWorkout(options);
 }
 
 export async function updateHistoryWorkout(id: string, exercises: WorkoutExercise[], expected: WorkoutExercise[]) {
@@ -135,4 +140,36 @@ export async function saveMuscleGoal(muscle: Muscle, target: number) {
 
 export async function saveHistorySplit(id: string, split: Split | null) {
   return (await getWorkoutRepository()).setSavedSplit(id, split);
+}
+
+export async function loadStrengthProgress() {
+  return (await getWorkoutRepository()).getStrengthProgress();
+}
+
+export async function loadMuscleCareer() {
+  return (await getWorkoutRepository()).getMuscleCareer();
+}
+
+export async function saveRoutine(routine: Routine) {
+  return (await getWorkoutRepository()).saveRoutine(routine);
+}
+
+export async function startRoutine(routine: Routine) {
+  return (await getWorkoutRepository()).startRoutine(routine);
+}
+
+export async function updateActiveRoutine(routine: Routine) {
+  return (await getWorkoutRepository()).updateActiveRoutine(routine);
+}
+
+export async function swapActiveRoutineExercise(from: string, to: string) {
+  return (await getWorkoutRepository()).swapActiveRoutineExercise(from, to);
+}
+
+export async function discardRoutine() {
+  return (await getWorkoutRepository()).discardDraft();
+}
+
+export async function loadHistoryWorkoutPp(id: string) {
+  return (await getWorkoutRepository()).getHistoryWorkoutPp(id);
 }
