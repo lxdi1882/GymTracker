@@ -16,8 +16,12 @@ export const motion = {
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
-export function MotionPressable({ style, disabled, accessibilityState, onPressIn, onPressOut, ...props }:
-  Omit<PressableProps, 'style'> & { style?: StyleProp<ViewStyle> }) {
+export function MotionPressable({ style, disabled, accessibilityState, onPressIn, onPressOut, pressCorners, pressFill, ...props }:
+  Omit<PressableProps, 'style'> & {
+    style?: StyleProp<ViewStyle>;
+    pressCorners?: [rest: number, pressed: number];
+    pressFill?: [rest: string, pressed: string];
+  }) {
   const reduced = useContext(ReducedMotion);
   const pressure = useRef(new Animated.Value(0)).current;
 
@@ -54,6 +58,12 @@ export function MotionPressable({ style, disabled, accessibilityState, onPressIn
       onPressOut={(event) => { animate(false); onPressOut?.(event); }}
       style={[
         style,
+        pressCorners && { borderRadius: pressure.interpolate({
+          inputRange: [0, 1], outputRange: pressCorners, extrapolate: 'clamp',
+        }) },
+        pressFill && { backgroundColor: pressure.interpolate({
+          inputRange: [0.35, 1], outputRange: pressFill, extrapolate: 'clamp',
+        }) },
         !disabled && { opacity: pressure.interpolate({ inputRange: [0, 1], outputRange: [1, 0.78], extrapolate: 'clamp' }) },
         !disabled && !reduced && { transform: [{ scale: pressure.interpolate({ inputRange: [0, 1], outputRange: [1, 0.96] }) }] },
       ]}
