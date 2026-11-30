@@ -3,7 +3,8 @@ import { Animated, I18nManager, ScrollView, StyleSheet, Text, View } from 'react
 
 import { exerciseName, type Exercise } from '../exercises';
 import { motion, nativeMotion, ReducedMotion } from '../motion';
-import { colors } from '../theme';
+import { createThemedStyles } from '../theme';
+import { useWeightUnit } from '../weight-unit-context';
 import { describeWorkingSet } from '../workout-results';
 import { workingSetVolume, type WorkoutExercise, type WorkoutSet } from '../workout';
 
@@ -16,6 +17,8 @@ function SetRow({ exercise, number, set, exerciseId, latest }: {
   exerciseId: string;
   latest: boolean;
 }) {
+  const styles = useStyles();
+  const unit = useWeightUnit();
   const reduced = useContext(ReducedMotion);
   const position = useRef(new Animated.Value(reduced ? 1 : 0)).current;
   const opacity = useRef(new Animated.Value(reduced ? 1 : 0)).current;
@@ -39,7 +42,7 @@ function SetRow({ exercise, number, set, exerciseId, latest }: {
   }, [opacity, position, reduced]);
 
   const caption = `Set ${number}${set.isWarmup ? ' · Warm-up' : ''}`;
-  const performance = describeWorkingSet(exerciseId, set);
+  const performance = describeWorkingSet(exerciseId, set, unit);
   const slideFrom = I18nManager.isRTL ? -48 : 48;
   return (
     <Animated.View accessible accessibilityLabel={`${exercise}, ${caption}, ${performance}`} style={[
@@ -66,6 +69,7 @@ export function WorkoutSetReplay({ exercises, catalog, delay, onComplete, onVolu
   onComplete: (complete: boolean) => void;
   onVolumeChange: (volume: ReplayVolume) => void;
 }) {
+  const styles = useStyles();
   const reduced = useContext(ReducedMotion);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const follow = useRef(true);
@@ -140,7 +144,7 @@ export function WorkoutSetReplay({ exercises, catalog, delay, onComplete, onVolu
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   card: { padding: 10, gap: 8, borderRadius: 24, backgroundColor: colors.surfaceHigh },
   heading: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', justifyContent: 'space-between', gap: 6, paddingHorizontal: 4 },
   title: { color: colors.onSurface, fontSize: 17, fontWeight: '800' },
@@ -154,4 +158,4 @@ const styles = StyleSheet.create({
   caption: { color: colors.onSurfaceVariant, fontSize: 12, fontWeight: '600' },
   performance: { color: colors.onSurface, fontSize: 14, fontWeight: '900', fontVariant: ['tabular-nums'] },
   latestText: { color: colors.onPrimaryContainer },
-});
+}));

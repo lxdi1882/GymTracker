@@ -5,27 +5,29 @@ import { MotionPressable } from './motion';
 import { exerciseName, type Exercise } from './exercises';
 import { dateForDay, trainingDay, type HomeTrainingHistory } from './history';
 import type { WeeklyProgress } from './progression';
-import { colors, depth } from './theme';
+import { useWeightUnit } from './weight-unit-context';
+import { formatWeight } from './weight-units';
+import { createThemedStyles, useTheme } from './theme';
 import type { TrainingLevel } from './ranking';
 import { defaultProfile, type Profile, type ProfileAction } from './training-profile';
 import { WeeklyCheckIn } from './views/profile-screen';
 import { HomeProfile } from './views/home-profile';
 import { MuscleHeatmapCard } from './views/muscle-heatmap-card';
 import { TrainingCoverage } from './views/training-plan-ui';
-import type { Muscle, PlanContext } from './training-plan';
+import type { PlanContext } from './training-plan';
 import { useHomeMuscleHeatmap } from './view-models/use-history-view-model';
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const weekdays = new Intl.DateTimeFormat(undefined, { weekday: 'narrow' });
 const spokenDay = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
 
-export function HomeScreen({ draft, profile, trainingLevel, onProfile, onProfileChange, trainingPlan, onGoal, recap, progressFailed, catalog, historyRevision, onWorkout, onHistory, onMuscleSplit, onRetry }: {
+export function HomeScreen({ draft, profile, trainingLevel, onProfile, onProfileChange, trainingPlan, trainingPlanFailed, recap, progressFailed, catalog, historyRevision, onWorkout, onHistory, onMuscleGoals, onMuscleSplit, onRetry }: {
   profile?: Profile;
   trainingLevel?: TrainingLevel;
   onProfile: () => void;
   onProfileChange: (action: ProfileAction) => Promise<void>;
   trainingPlan?: PlanContext;
-  onGoal: (muscle: Muscle, target: number) => Promise<void>;
+  trainingPlanFailed: boolean;
   draft: { name: string; setCount: number } | null;
   recap: { progress: WeeklyProgress; training: HomeTrainingHistory } | null;
   progressFailed: boolean;
@@ -33,9 +35,13 @@ export function HomeScreen({ draft, profile, trainingLevel, onProfile, onProfile
   historyRevision: number;
   onWorkout: () => void;
   onHistory: (day: string) => void;
+  onMuscleGoals: () => void;
   onMuscleSplit: () => void;
   onRetry: () => void;
 }) {
+  const { colors } = useTheme();
+  const unit = useWeightUnit();
+  const styles = useStyles();
   const { width, fontScale } = useWindowDimensions();
   const heatmap = useHomeMuscleHeatmap(historyRevision);
   const stack = width < 345 || fontScale > 1.2;
@@ -74,7 +80,7 @@ export function HomeScreen({ draft, profile, trainingLevel, onProfile, onProfile
       </MotionPressable>
       {profile && <WeeklyCheckIn profile={profile} onChange={onProfileChange} />}
 
-      <TrainingCoverage plan={trainingPlan} onGoal={onGoal} />
+      <TrainingCoverage plan={trainingPlan} failed={trainingPlanFailed} onOpen={onMuscleGoals} />
       <MotionPressable accessibilityRole="button" onPress={onMuscleSplit} style={styles.muscleLink}>
         <View style={styles.muscleIcon}>
           <MaterialCommunityIcons name="chart-donut" size={22} color={colors.primary} accessible={false} />
@@ -107,7 +113,7 @@ export function HomeScreen({ draft, profile, trainingLevel, onProfile, onProfile
           {record ? (
             <>
               <Text style={[styles.liftLabel, styles.recordText]}>{exerciseName(record.exerciseId, catalog)}</Text>
-              <Text style={[styles.small, styles.recordText]}>{record.weightKg} kg × {record.reps} · {record.kind === 'strength' ? 'Strength PR' : 'Weight PR'}</Text>
+              <Text style={[styles.small, styles.recordText]}>{formatWeight(record.weightKg, unit)} × {record.reps} · {record.kind === 'strength' ? 'Strength PR' : 'Weight PR'}</Text>
             </>
           ) : last ? (
             <>
@@ -178,7 +184,7 @@ export function HomeScreen({ draft, profile, trainingLevel, onProfile, onProfile
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   grid: { gap: 15, paddingTop: 5, paddingBottom: 4 },
   tile: { borderRadius: 22, padding: 16, gap: 8, boxShadow: depth.compact },
   tileTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 7 },
@@ -214,4 +220,4 @@ const styles = StyleSheet.create({
     borderRadius: 16, backgroundColor: colors.surfaceHigh, alignSelf: 'flex-start' },
   heatmapRangeSelected: { backgroundColor: colors.primaryContainer },
   heatmapRangeLabel: { color: colors.onPrimaryContainer, fontSize: 13, fontWeight: '800' },
-});
+}));

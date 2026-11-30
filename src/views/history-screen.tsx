@@ -6,9 +6,11 @@ import { Disclosure, MotionPressable, Reveal } from '../motion';
 import { exerciseName, type Exercise } from '../exercises';
 import { dateForDay, muscleSetBreakdown, workoutChartTarget, type HistoryRankSummary, type HistorySession, type HistoryWorkout } from '../history';
 import type { LiftChartTarget } from '../progression';
-import { formatPoints, recordsLabel } from '../ranking';
+import { recordsLabel } from '../ranking';
 import { describeHighlight, describeSessionGrade, describeWorkingSet, legacyBenchmarkVersion, personalEstimate } from '../workout-results';
-import { colors, depth } from '../theme';
+import { useWeightUnit } from '../weight-unit-context';
+import { formatWeight } from '../weight-units';
+import { createThemedStyles, useTheme } from '../theme';
 import { useHistoryViewModel } from '../view-models/use-history-view-model';
 import { splitName } from '../training-plan';
 import { formatElapsed, loggedSetGaps, workingVolume } from '../workout';
@@ -32,6 +34,8 @@ function workoutDuration(seconds: number) {
 }
 
 function HistoryStatus({ error, loading, onRetry }: { error: boolean; loading: string; onRetry: () => void }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   return error ? (
     <MotionPressable accessibilityRole="button" onPress={onRetry} style={styles.status}>
       <Text style={styles.accent}>Couldn’t load. Tap to retry.</Text>
@@ -45,6 +49,8 @@ function HistoryStatus({ error, loading, onRetry }: { error: boolean; loading: s
 }
 
 function RankPills({ rank }: { rank: HistoryRankSummary }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   if (!rank.recordCount) return null;
   return (
     <View style={styles.pills}>
@@ -67,12 +73,15 @@ function SessionCard({ session, catalog, open, onToggle, onOptions, rank, childr
   onOpened?: () => void;
   children: React.ReactNode;
 }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
+  const unit = useWeightUnit();
   const time = timeFormat.format(new Date(session.completedAt));
   const count = session.lifts.reduce((total, lift) => total + lift.totalSets, 0);
   const hiddenLifts = Math.max(0, session.lifts.length - 2);
   const preview = session.lifts.slice(0, 2).map(({ exerciseId, highlight }) => {
     const name = exerciseName(exerciseId, catalog);
-    return highlight ? `${name} ${highlight.weightKg} kg × ${highlight.reps}` : name;
+    return highlight ? `${name} ${formatWeight(highlight.weightKg, unit)} × ${highlight.reps}` : name;
   }).join(' · ');
 
   return (
@@ -112,12 +121,15 @@ function SessionCard({ session, catalog, open, onToggle, onOptions, rank, childr
   );
 }
 
-const historyVolume = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+const estimateFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 function WorkoutDetails({ detail, catalog, onProgress }: {
   detail: HistoryWorkout;
   catalog: Exercise[];
   onProgress: (exerciseId: string, target?: LiftChartTarget) => void;
 }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
+  const unit = useWeightUnit();
   const { workout, rank, assessment } = detail;
   const gaps = loggedSetGaps(workout.exercises);
   const legacyResults = new Map(rank?.lifts.map((lift) => [lift.exerciseId, lift]));
@@ -131,22 +143,22 @@ function WorkoutDetails({ detail, catalog, onProgress }: {
         </View>
       )}
       <View style={styles.resultMeta}>
-        <Text style={styles.metaStrong}>Volume lifted · {historyVolume.format(workingVolume(workout.exercises))} kg</Text>
+        <Text style={styles.metaStrong}>Volume lifted · {formatWeight(workingVolume(workout.exercises), unit)}</Text>
         {training && <Text style={styles.metaStrong}>Training Level {training.training.level}</Text>}
         {training?.newTrainingDay && <Text style={styles.ppInk}>+1 training day</Text>}
       </View>
       {assessment ? <>
         <Text style={styles.muted}>{describeSessionGrade(assessment)}</Text>
         {!!assessment.plannedSets && <Text style={styles.muted}>{assessment.completedSets}/{assessment.plannedSets} planned sets completed</Text>}
-        {assessment.context && <Text style={styles.muted}>Badge comparison at {assessment.context.bodyweightKg} kg</Text>}
+        {assessment.context && <Text style={styles.muted}>Badge comparison at {formatWeight(assessment.context.bodyweightKg, unit)}</Text>}
         {assessment.badgeChanges.map((badge) => (
           <Text key={badge.exerciseId} style={styles.metaStrong}>
             {assessment.benchmarkVersion === legacyBenchmarkVersion ? 'Legacy badge' : 'Badge'} · {badge.group} {badge.name} · {exerciseName(badge.exerciseId, catalog)}
-            {badge.set ? ` · ${describeWorkingSet(badge.exerciseId, badge.set)}` : ''}
+            {badge.set ? ` · ${describeWorkingSet(badge.exerciseId, badge.set, unit)}` : ''}
           </Text>
         ))}
         {assessment.highlights.map((highlight) => <Text key={`${highlight.exerciseId}:${highlight.kind}`} style={styles.metaStrong}>
-          {describeHighlight(highlight, (id) => exerciseName(id, catalog))}
+          {describeHighlight(highlight, (id) => exerciseName(id, catalog), unit)}
         </Text>)}
       </> : rank ? <Text style={styles.muted}>Legacy grade · {rank.grade}</Text> : <Text style={styles.muted}>No saved session grade.</Text>}
       {workout.exercises.map(({ exerciseId, sets }) => {
@@ -177,12 +189,12 @@ function WorkoutDetails({ detail, catalog, onProgress }: {
               return (
                 <View key={index} style={styles.setRow}>
                   <Text style={styles.muted}>{set.isWarmup ? 'Warm-up' : `Set ${index + 1}`}</Text>
-                  <Text style={styles.accent}>{describeWorkingSet(exerciseId, set)}</Text>
+                  <Text style={styles.accent}>{describeWorkingSet(exerciseId, set, unit)}</Text>
                   {gap !== undefined && <Text style={styles.gap}>{formatElapsed(gap)} since previous log</Text>}
                   {planned?.weightKg !== undefined && planned.minReps !== undefined && (
-                    <Text style={styles.muted}>Target · {planned.weightKg} kg × {planned.minReps}{planned.maxReps ? `–${planned.maxReps}` : ''}</Text>
+                    <Text style={styles.muted}>Target · {formatWeight(planned.weightKg, unit)} × {planned.minReps}{planned.maxReps ? `–${planned.maxReps}` : ''}</Text>
                   )}
-                  {score !== null && <Text style={styles.score}>Est. max {formatPoints(score)} kg</Text>}
+                  {score !== null && <Text style={styles.score}>Est. max {formatWeight(score, unit, estimateFormat)}</Text>}
                 </View>
               );
             })}
@@ -202,6 +214,8 @@ export function HistoryScreen({ catalog, initialDay, initialWorkoutId, revision,
   revision: number;
   onChanged: () => void;
 }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const jumpedToWorkout = useRef(false);
   const dayOffset = useRef(0);
   const workoutOffset = useRef(0);
@@ -360,7 +374,7 @@ export function HistoryScreen({ catalog, initialDay, initialWorkoutId, revision,
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   calendar: { backgroundColor: colors.surfaceContainer, boxShadow: depth.raised, borderRadius: 24, paddingHorizontal: 7, paddingTop: 9, paddingBottom: 6, gap: 3 },
   monthHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 5, paddingHorizontal: 3 },
   monthArrow: { width: 48, height: 48, justifyContent: 'center', alignItems: 'center', borderRadius: 18, backgroundColor: colors.surfaceHigh, boxShadow: depth.recessed },
@@ -424,4 +438,4 @@ const styles = StyleSheet.create({
   score: { color: colors.onSurfaceVariant, fontSize: 12, marginStart: 'auto', fontVariant: ['tabular-nums'] },
   empty: { backgroundColor: colors.surfaceHigh, borderRadius: 15, padding: 14, boxShadow: depth.recessed },
   status: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 8 },
-});
+}));

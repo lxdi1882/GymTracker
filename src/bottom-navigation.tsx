@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, I18nManager, StyleSheet, View } from 'react-native';
 
 import { MotionPressable, motion, nativeMotion } from './motion';
-import { colors, depth } from './theme';
+import { createThemedStyles, useTheme } from './theme';
 import type { NavigationTab } from './view-models/use-gym-tracker-view-model';
 
 const destinations = [
@@ -20,6 +20,8 @@ export function BottomNavigation({ current, disabled, reduceMotion, onSelect }: 
   reduceMotion: boolean;
   onSelect: (destination: NavigationTab) => void;
 }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const index = destinations.findIndex(({ id }) => id === current);
   const position = useRef(new Animated.Value(index)).current;
   const [width, setWidth] = useState(0);
@@ -88,7 +90,7 @@ export function BottomNavigation({ current, disabled, reduceMotion, onSelect }: 
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   bar: {
     backgroundColor: colors.navigationSurface,
     borderTopColor: colors.outlineVariant,
@@ -104,4 +106,4 @@ const styles = StyleSheet.create({
   indicator: { width: 57, height: 34, borderRadius: 17, backgroundColor: colors.primaryContainer, boxShadow: depth.recessed },
   tab: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 48 },
   icon: { height: 32, justifyContent: 'center' },
-});
+}));

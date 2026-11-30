@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { FocusInput, MotionPressable } from '../motion';
 import { MotionSheet } from '../motion-sheet';
 import type { WorkoutFinishOptions } from '../routines';
-import { colors } from '../theme';
+import { createThemedStyles, useTheme } from '../theme';
 
 export function WorkoutFinishSheet({ busy, canUpdate, onSave, onClose }: {
   busy: boolean;
@@ -13,6 +13,8 @@ export function WorkoutFinishSheet({ busy, canUpdate, onSave, onClose }: {
   onSave: (options: WorkoutFinishOptions) => Promise<boolean | undefined> | undefined;
   onClose: () => void;
 }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const [note, setNote] = useState('');
   const [updateRoutine, setUpdateRoutine] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -49,9 +51,41 @@ export function WorkoutFinishSheet({ busy, canUpdate, onSave, onClose }: {
   );
 }
 
-const styles = StyleSheet.create({
+export function WorkoutDiscardSheet({ busy, onDiscard, onClose }: {
+  busy: boolean;
+  onDiscard: () => Promise<boolean>;
+  onClose: () => void;
+}) {
+  const styles = useStyles();
+  const [failed, setFailed] = useState(false);
+  return (
+    <MotionSheet compact busy={busy} onClose={onClose}>
+      {(dismiss) => (
+        <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.content}>
+          <Text accessibilityRole="header" style={styles.title}>End without saving?</Text>
+          <Text style={styles.description}>The sets you logged in this workout will be discarded.</Text>
+          {failed && <Text accessibilityRole="alert" style={styles.error}>Couldn’t discard the workout. Try again.</Text>}
+          <View style={styles.actions}>
+            <MotionPressable accessibilityRole="button" disabled={busy} onPress={() => dismiss()} style={styles.cancel}>
+              <Text style={styles.label}>Keep training</Text>
+            </MotionPressable>
+            <MotionPressable accessibilityRole="button" disabled={busy} onPress={async () => {
+              setFailed(false);
+              if (!(await onDiscard())) setFailed(true);
+            }} style={styles.discard}>
+              <Text style={styles.error}>{busy ? 'Discarding…' : 'Discard workout'}</Text>
+            </MotionPressable>
+          </View>
+        </SafeAreaView>
+      )}
+    </MotionSheet>
+  );
+}
+
+const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   content: { paddingHorizontal: 16, paddingVertical: 12, gap: 9 },
   title: { color: colors.onSurface, fontWeight: '900', fontSize: 22 },
+  description: { color: colors.onSurfaceVariant, fontSize: 15, lineHeight: 21 },
   label: { color: colors.primary, fontWeight: '700', fontSize: 14 },
   input: { minHeight: 65, backgroundColor: colors.surfaceHigh, color: colors.onSurface, padding: 9, fontSize: 15, textAlignVertical: 'top' },
   update: { minHeight: 46, justifyContent: 'center', paddingHorizontal: 13, borderRadius: 22, backgroundColor: colors.surfaceHigh },
@@ -59,6 +93,7 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   cancel: { flexGrow: 1, minHeight: 48, paddingHorizontal: 13, justifyContent: 'center', alignItems: 'center', borderRadius: 24, backgroundColor: colors.primaryContainer },
   save: { flexGrow: 1, minHeight: 48, paddingHorizontal: 13, justifyContent: 'center', alignItems: 'center', borderRadius: 24, backgroundColor: colors.primary },
+  discard: { flexGrow: 1, minHeight: 48, paddingHorizontal: 13, justifyContent: 'center', alignItems: 'center', borderRadius: 24, backgroundColor: colors.surfaceHigh },
   saveText: { color: colors.onPrimary, fontWeight: '800', fontSize: 15 },
   error: { color: colors.error, fontWeight: '700' },
-});
+}));

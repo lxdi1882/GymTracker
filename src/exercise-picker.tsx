@@ -7,7 +7,7 @@ import { FocusInput, MotionPressable, Reveal } from './motion';
 import { MotionSheet } from './motion-sheet';
 import { matchesExerciseSearch, type Exercise } from './exercises';
 import { exerciseGoalMuscles, muscleName, suggestExerciseSwaps } from './training-plan';
-import { colors, depth } from './theme';
+import { createThemedStyles, useTheme } from './theme';
 
 function exerciseTargetLabel(exercise: Exercise) {
   const goals = exerciseGoalMuscles(exercise);
@@ -24,6 +24,8 @@ export function ExercisePicker({ selected, catalog, swapping, onSelect, onClose 
   onSelect: (id: string) => void;
   onClose: () => void;
 }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const [query, setQuery] = useState('');
   const [showAll, setShowAll] = useState(false);
   const search = query.trim().toLowerCase();
@@ -93,7 +95,7 @@ export function ExercisePicker({ selected, catalog, swapping, onSelect, onClose 
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   content: { flex: 1, gap: 12, paddingHorizontal: 20, paddingTop: 12 },
   heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   title: { color: colors.onSurface, fontSize: 24, fontWeight: '700', flexShrink: 1 },
@@ -108,4 +110,4 @@ const styles = StyleSheet.create({
   browse: { color: colors.primary, fontSize: 16, fontWeight: '700' },
   optionText: { color: colors.onSurface, fontSize: 16, flexShrink: 1 },
   empty: { color: colors.onSurfaceVariant, fontSize: 16, padding: 14 },
-});
+}));

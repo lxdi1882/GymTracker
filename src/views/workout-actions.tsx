@@ -7,14 +7,16 @@ import { exerciseLoad, exerciseName, matchesExerciseSearch, type Exercise } from
 import type { HistorySession } from '../history';
 import { FocusInput, MotionPressable, Reveal } from '../motion';
 import { MotionSheet } from '../motion-sheet';
-import { colors, depth } from '../theme';
+import { useWeightUnit } from '../weight-unit-context';
+import { weightInput } from '../weight-units';
+import { createThemedStyles, useTheme } from '../theme';
 import { parseSetInput, type Workout, type WorkoutExercise, type WorkoutSet } from '../workout';
 import { deleteHistoryWorkout, loadWorkoutForEdit, saveHistorySplit, updateHistoryWorkout } from '../workout-storage';
 
 import { SplitChoices } from './training-plan-ui';
 
 const dateTime = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
-type DraftSet = { key: number; weight: string; reps: string; warmup: boolean; bodyweight: string; loggedAtMs?: number; routineSlot?: number };
+type DraftSet = { key: number; weight: string; reps: string; warmup: boolean; bodyweight: string; loggedAtMs?: number; routineSlot?: number; original?: WorkoutSet };
 type DraftLift = { exerciseId: string; sets: DraftSet[] };
 type Stage = 'menu' | 'delete' | 'edit' | 'exercise' | 'split';
 type Change = 'saved' | 'deleted';
@@ -25,6 +27,9 @@ export function WorkoutActions({ session, catalog, onClose, onChanged }: {
   onClose: () => void;
   onChanged: (change: Change) => void;
 }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
+  const unit = useWeightUnit();
   const [stage, setStage] = useState<Stage>('menu');
   const [original, setOriginal] = useState<Workout>();
   const [draft, setDraft] = useState<DraftLift[]>([]);
@@ -44,7 +49,7 @@ export function WorkoutActions({ session, catalog, onClose, onChanged }: {
   }, []);
 
   function makeSet(set?: WorkoutSet): DraftSet {
-    return { key: nextSet.current++, weight: set ? String(set.weightKg) : '', reps: set ? String(set.reps) : '', warmup: !!set?.isWarmup, bodyweight: set?.bodyweightKg === undefined ? '' : String(set.bodyweightKg), loggedAtMs: set?.loggedAtMs, routineSlot: set?.routineSlot };
+    return { key: nextSet.current++, weight: weightInput(set?.weightKg, unit), reps: set ? String(set.reps) : '', warmup: !!set?.isWarmup, bodyweight: weightInput(set?.bodyweightKg, unit), loggedAtMs: set?.loggedAtMs, routineSlot: set?.routineSlot, original: set };
   }
 
   async function startEdit() {
@@ -129,7 +134,7 @@ export function WorkoutActions({ session, catalog, onClose, onChanged }: {
       for (const [index, set] of lift.sets.entries()) {
         try {
           const weight = exerciseLoad(lift.exerciseId) === 'reps-only' && !set.weight ? '0' : set.weight;
-          const values = parseSetInput(weight, set.reps, set.warmup, set.bodyweight);
+          const values = parseSetInput(weight, set.reps, set.warmup, set.bodyweight, unit, set.original);
           sets.push({ ...values, ...(set.loggedAtMs === undefined ? {} : { loggedAtMs: set.loggedAtMs }),
             ...(set.routineSlot === undefined ? {} : { routineSlot: set.routineSlot }) });
         } catch {
@@ -221,8 +226,8 @@ export function WorkoutActions({ session, catalog, onClose, onChanged }: {
                               </View>
                               <View style={styles.fields}>
                                 <View style={styles.field}>
-                                  <Text style={styles.muted}>{exerciseLoad(lift.exerciseId) === 'bodyweight-plus-added' ? 'Added kg' : exerciseLoad(lift.exerciseId) === 'per-hand' ? 'Per hand (kg)' : 'Weight (kg)'}</Text>
-                                  <FocusInput focusColor={colors.primary} accessibilityLabel={`${name} set ${index + 1} weight in kilograms`}
+                                  <Text style={styles.muted}>{exerciseLoad(lift.exerciseId) === 'bodyweight-plus-added' ? `Added ${unit}` : exerciseLoad(lift.exerciseId) === 'per-hand' ? `Per hand (${unit})` : `Weight (${unit})`}</Text>
+                                  <FocusInput focusColor={colors.primary} accessibilityLabel={`${name} set ${index + 1} weight in ${unit}`}
                                     value={set.weight} keyboardType="decimal-pad" maxLength={12} editable={!busy}
                                     onChangeText={(weight) => editSet(lift.exerciseId, set.key, { weight })} style={styles.input} />
                                 </View>
@@ -235,8 +240,8 @@ export function WorkoutActions({ session, catalog, onClose, onChanged }: {
                               </View>
                               {exerciseLoad(lift.exerciseId) === 'bodyweight-plus-added' && (
                                 <View style={styles.field}>
-                                  <Text style={styles.muted}>Bodyweight (kg)</Text>
-                                  <FocusInput focusColor={colors.primary} accessibilityLabel={`${name} set ${index + 1} bodyweight`}
+                                  <Text style={styles.muted}>Bodyweight ({unit})</Text>
+                                  <FocusInput focusColor={colors.primary} accessibilityLabel={`${name} set ${index + 1} bodyweight in ${unit}`}
                                     value={set.bodyweight} keyboardType="decimal-pad" maxLength={8} editable={!busy}
                                     onChangeText={(bodyweight) => editSet(lift.exerciseId, set.key, { bodyweight })} style={styles.input} />
                                 </View>
@@ -290,6 +295,8 @@ function Button({ children, tone, icon, label, onPress, disabled, compact = fals
   onPress: () => void;
   disabled?: boolean;
 }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const foreground = tone === 'primary' ? colors.onPrimary : tone === 'danger' ? colors.error : colors.primary;
   return (
     <MotionPressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled}
@@ -300,7 +307,7 @@ function Button({ children, tone, icon, label, onPress, disabled, compact = fals
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   sheet: { padding: 16, gap: 12 },
   full: { flex: 1 },
   heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
@@ -329,4 +336,4 @@ const styles = StyleSheet.create({
   primary: { backgroundColor: colors.primary },
   danger: { backgroundColor: colors.surfaceHigh },
   disabled: { opacity: 0.4 },
-});
+}));

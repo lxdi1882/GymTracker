@@ -33,7 +33,15 @@ export type Coverage = { muscle: Muscle; count: number; target: number; supporti
 type ExerciseTarget = Pick<Exercise, 'muscleGroup' | 'subTarget'> & Partial<Pick<Exercise, 'id'>>;
 export type CoverageRow = ExerciseTarget & { day: string };
 export type MuscleGoalGain = { muscle: Muscle; before: number; after: number; target: number };
-export type PlanContext = { focus: TrainingFocus; goals: Goals; coverage: Coverage[]; recent: string[]; bySplit: Partial<Record<Split, string[]>> };
+type GoalSubTarget = { name: string; count: number };
+export type PlanContext = {
+  focus: TrainingFocus;
+  goals: Goals;
+  coverage: Coverage[];
+  subTargetCoverage: Record<'chest' | 'core', GoalSubTarget[]>;
+  recent: string[];
+  bySplit: Partial<Record<Split, string[]>>;
+};
 
 export const isSplit = (value: unknown): value is Split => splits.some(({ id }) => value === id);
 export const isMuscle = (value: unknown): value is Muscle => muscles.some(([id]) => id === value);
@@ -145,6 +153,31 @@ export function calculateCoverage(rows: CoverageRow[], goals: Goals): Coverage[]
     muscle, count: days.get(muscle)?.size ?? 0, target: goals[muscle] ?? 2,
     ...(muscle === 'lower-back' && lowerBackSupport.size ? { supportingDays: lowerBackSupport.size } : {}),
   }));
+}
+
+export function calculateGoalSubTargets(rows: CoverageRow[]): PlanContext['subTargetCoverage'] {
+  const days = {
+    chest: new Map<string, Set<string>>(['Upper chest', 'Mid chest', 'Lower chest'].map((name) => [name, new Set()])),
+    core: new Map<string, Set<string>>([['Abs', new Set()]]),
+  };
+  const chestNames: Record<string, string> = { upper: 'Upper chest', mid: 'Mid chest', lower: 'Lower chest' };
+  for (const row of rows) {
+    const muscle = exerciseMuscle(row);
+    if (muscle !== 'chest' && muscle !== 'core') continue;
+    const target = row.subTarget.trim();
+    if (!target) continue;
+    const key = target.toLowerCase().replace(/\s+chest$/, '');
+    const name = muscle === 'chest' && Object.hasOwn(chestNames, key) ? chestNames[key] : target;
+    const targets = days[muscle];
+    const label = [...targets.keys()].find((known) => known.toLowerCase() === name.toLowerCase()) ?? name;
+    const dates = targets.get(label) ?? new Set<string>();
+    dates.add(row.day);
+    targets.set(label, dates);
+  }
+  return {
+    chest: [...days.chest].map(([name, dates]) => ({ name, count: dates.size })),
+    core: [...days.core].map(([name, dates]) => ({ name, count: dates.size })),
+  };
 }
 
 export function muscleGoalGains(previous: CoverageRow[], workout: CoverageRow[], goals: Goals): MuscleGoalGain[] {

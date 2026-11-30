@@ -1,14 +1,14 @@
-import { useContext, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { ReducedMotion, nativeMotion } from '../motion';
-import { colors } from '../theme';
+import { createThemedStyles, useTheme } from '../theme';
 import { muscleName, type MuscleGoalGain } from '../training-plan';
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 // Material 3 Expressive default and fast spatial springs, converted to damping coefficients.
-const sweepSpring = { stiffness: 380, damping: 31.2, mass: 1 };
+export const sweepSpring = { stiffness: 380, damping: 31.2, mass: 1 };
 const landingSpring = { stiffness: 800, damping: 33.9, mass: 1 };
 
 function makeRing() {
@@ -30,6 +30,46 @@ const ring = makeRing();
 const ringDash = [ring.length, ring.length];
 const offset = (days: number, target: number) => ring.length * (1 - Math.min(days / target, 1));
 
+export function MuscleGoalRing({ before, count, target, fontScale, achieved, sweep, size: baseSize = 64, children }: {
+  before: number;
+  count: number;
+  target: number;
+  fontScale: number;
+  achieved: boolean;
+  sweep?: Animated.Value;
+  size?: number;
+  children?: ReactNode;
+}) {
+  const { colors } = useTheme();
+  const styles = useStyles();
+  const size = baseSize + 24 * Math.max(0, fontScale - 1);
+  const digitScale = baseSize / 64 * fontScale;
+  const digitSize = { fontSize: 15 * digitScale, lineHeight: 20 * digitScale };
+
+  return (
+    <View style={[styles.ring, { width: size, height: size }]} aria-hidden>
+      <Svg width={size} height={size} viewBox="0 0 64 64" style={StyleSheet.absoluteFill}>
+        <Path d={ring.path} stroke={colors.outlineVariant} strokeWidth={4.5} fill="none" />
+        {count > 0 && (
+          <AnimatedPath d={ring.path} fill="none" strokeWidth={4.5} strokeLinecap="round" strokeLinejoin="round"
+            stroke={achieved ? colors.onSecondaryContainer : colors.primary}
+            strokeOpacity={sweep && before === 0
+              ? sweep.interpolate({ inputRange: [0, 0.08], outputRange: [0, 1], extrapolate: 'clamp' })
+              : 1}
+            strokeDasharray={ringDash}
+            strokeDashoffset={sweep
+              ? sweep.interpolate({ inputRange: [0, 1], outputRange: [offset(before, target), offset(count, target)], extrapolate: 'clamp' })
+              : offset(count, target)} />
+        )}
+      </Svg>
+      <View style={styles.count}>
+        {children ?? <Text allowFontScaling={false} style={[styles.digit, digitSize]}>{count}</Text>}
+        <Text allowFontScaling={false} style={[styles.digit, digitSize, styles.target]}>{baseSize > 64 ? ' / ' : '/'}{target}</Text>
+      </View>
+    </View>
+  );
+}
+
 function GoalRing({ gain, index, active, fontScale, onAdvance }: {
   gain: MuscleGoalGain;
   index: number;
@@ -37,6 +77,7 @@ function GoalRing({ gain, index, active, fontScale, onAdvance }: {
   fontScale: number;
   onAdvance: (index: number) => void;
 }) {
+  const styles = useStyles();
   const reduced = useContext(ReducedMotion);
   const [landed, setLanded] = useState(false);
   const sweep = useRef(new Animated.Value(0)).current;
@@ -82,19 +123,10 @@ function GoalRing({ gain, index, active, fontScale, onAdvance }: {
   return (
     <View style={[styles.tile, { minWidth: Math.max(size + 12, 80 * fontScale) }]} accessible
       accessibilityLabel={`${muscleName[muscle]}, ${after} of ${target} days this week. ${delta} ${delta === 1 ? 'day' : 'days'} added${goalMet ? '. Goal met' : ''}.`}>
-      <Animated.View style={[styles.ring, { width: size, height: size, transform: [{ scale }] }]}>
-        <Svg width={size} height={size} viewBox="0 0 64 64" style={StyleSheet.absoluteFill} aria-hidden>
-          <Path d={ring.path} stroke={colors.outlineVariant} strokeWidth={4.5} fill="none" />
-          <AnimatedPath d={ring.path} fill="none" strokeWidth={4.5} strokeLinecap="round" strokeLinejoin="round"
-            stroke={achieved ? colors.onSecondaryContainer : colors.primary}
-            strokeOpacity={reduced || before > 0 ? 1 : sweep.interpolate({ inputRange: [0, 0.08], outputRange: [0, 1], extrapolate: 'clamp' })}
-            strokeDasharray={ringDash}
-            strokeDashoffset={reduced ? offset(after, target) : sweep.interpolate({
-              inputRange: [0, 1], outputRange: [offset(before, target), offset(after, target)], extrapolate: 'clamp',
-            })} />
-        </Svg>
-        <View style={styles.count} aria-hidden>
-          {reduced ? <Text allowFontScaling={false} style={[styles.digit, digitSize]}>{after}</Text> : (
+      <Animated.View style={{ transform: [{ scale }] }}>
+        <MuscleGoalRing before={before} count={after} target={target} fontScale={fontScale}
+          achieved={achieved} sweep={reduced ? undefined : sweep}>
+          {!reduced && (
             <View style={{ height: digitHeight, overflow: 'hidden' }}>
               <Animated.View style={{ transform: [{ translateY: sweep.interpolate({
                 inputRange: [0, 0.5, 1], outputRange: [0, 0, -digitHeight], extrapolate: 'clamp',
@@ -104,8 +136,7 @@ function GoalRing({ gain, index, active, fontScale, onAdvance }: {
               </Animated.View>
             </View>
           )}
-          <Text allowFontScaling={false} style={[styles.digit, digitSize, styles.target]}>/{target}</Text>
-        </View>
+        </MuscleGoalRing>
       </Animated.View>
       <Text style={styles.name}>{muscleName[muscle]}</Text>
       <Animated.View style={[styles.pill, goalMet && styles.pillMet, {
@@ -121,6 +152,7 @@ export function MuscleGoalReveal({ gains, onComplete }: {
   gains: MuscleGoalGain[];
   onComplete: (complete: boolean) => void;
 }) {
+  const styles = useStyles();
   const [index, setIndex] = useState(0);
   const { fontScale } = useWindowDimensions();
 
@@ -141,7 +173,7 @@ export function MuscleGoalReveal({ gains, onComplete }: {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   card: { padding: 12, gap: 12, borderRadius: 28, backgroundColor: colors.surfaceHigh },
   title: { paddingHorizontal: 4, color: colors.onSurface, fontSize: 17, fontWeight: '800' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
@@ -155,4 +187,4 @@ const styles = StyleSheet.create({
   pillMet: { backgroundColor: colors.secondaryContainer },
   gain: { color: colors.onPrimaryContainer, fontSize: 12, fontWeight: '800', textAlign: 'center' },
   gainMet: { color: colors.onSecondaryContainer },
-});
+}));

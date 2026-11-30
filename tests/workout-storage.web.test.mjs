@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { addWorkoutSet, logTimedSet, removeDraftSet, loadWorkoutContext, deleteHistoryWorkout, updateHistoryWorkout, finishDraft, finishRankedWorkout, loadTrainingPlan, loadTrainingProfile, saveMuscleGoal, startRoutine, loadHistoryDay, loadHistoryMonth, loadHistoryWorkout, loadWorkoutLog, loadWorkoutPage, removeWorkoutSet } from '../src/workout-storage.web.ts';
+import { changeProfile, discardRoutine, loadProfile, addWorkoutSet, logTimedSet, removeDraftSet, loadWorkoutContext, deleteHistoryWorkout, updateHistoryWorkout, finishDraft, finishRankedWorkout, loadTrainingPlan, loadTrainingProfile, saveMuscleGoal, startRoutine, loadHistoryDay, loadHistoryMonth, loadHistoryWorkout, loadWorkoutLog, loadWorkoutPage, removeWorkoutSet } from '../src/workout-storage.web.ts';
 
 test('browser preview preserves old local history and keeps logging after switching storage on Android', async () => {
   const key = 'gym-tracker.workout-log';
@@ -162,4 +162,38 @@ test('browser draft clocks use the persisted start and set times', async () => {
     if (previousStorage) Object.defineProperty(globalThis, 'localStorage', previousStorage);
     else delete globalThis.localStorage;
   }
+});
+
+test('browser discards a populated routine draft and preserves profile, routines, and history', async (t) => {
+  const values = new Map();
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) },
+  });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+    else delete globalThis.localStorage;
+  });
+
+  const exerciseId = 'barbell-squat';
+  await changeProfile({ type: 'haptics', enabled: false });
+  await logTimedSet(exerciseId, { weightKg: 50, reps: 5 });
+  const saved = await finishDraft();
+
+  const routine = { id: 'squat', name: 'Squat', lifts: [{ exerciseId, setCount: 1 }] };
+  await startRoutine(routine);
+  await logTimedSet(exerciseId, { weightKg: 60, reps: 5, routineSlot: 0 });
+  const before = await loadWorkoutContext();
+  assert.ok(before.activeRoutine);
+  assert.equal(before.draftState.exercises.length, 1);
+
+  await discardRoutine();
+
+  const after = await loadWorkoutContext();
+  assert.equal(after.activeRoutine, null);
+  assert.deepEqual(after.draftState, { exercises: [], elapsedBeforeMs: 0, runningSinceMs: null });
+  assert.deepEqual(after.routines, before.routines);
+  assert.equal((await loadProfile()).haptics, false);
+  assert.deepEqual((await loadWorkoutLog()).workouts.map(({ id }) => id), [saved.id]);
 });

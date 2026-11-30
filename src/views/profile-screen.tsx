@@ -8,25 +8,26 @@ import Svg, { Circle, Line } from 'react-native-svg';
 import { type Exercise, exerciseLoad, exerciseName } from '../exercises';
 import { dateForDay } from '../history';
 import { Disclosure, FocusInput, MotionPressable } from '../motion';
-import { colors, depth } from '../theme';
+import { useWeightUnit } from '../weight-unit-context';
+import { formatWeight, parseWeightInput, weightInput, type WeightUnit } from '../weight-units';
+import { createThemedStyles, useTheme } from '../theme';
 import { ageBands, checkInWeek, profileContext, type Comparison, type Profile, type ProfileAction } from '../training-profile';
 import { badgeLifts, describeBadgeTarget, describeWorkingSet, groupBadges, hasGymBenchmark, muscleGroups } from '../workout-results';
 import type { loadTrainingProfile } from '../workout-storage';
 import { HomeProfile } from './home-profile';
 
-const kgNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 const shortDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 
-function parseWeight(value: string) {
-  const text = value.trim();
-  const kg = Number(text.replace(',', '.'));
-  if (!/^\d+(?:[.,]\d+)?$/.test(text) || !Number.isFinite(kg) || kg <= 0) throw new Error('Enter a positive bodyweight in kg.');
+function parseBodyweight(value: string, unit: WeightUnit, originalKg?: number) {
+  const kg = parseWeightInput(value, unit, originalKg);
+  if (!Number.isFinite(kg) || kg <= 0) throw new Error(`Enter a positive bodyweight in ${unit}.`);
   return kg;
 }
 
 function Option({ label, onPress, disabled, selected }: {
   label: string; onPress: () => void; disabled?: boolean; selected?: boolean;
 }) {
+  const styles = useStyles();
   return (
     <MotionPressable accessibilityRole="button" accessibilityState={selected === undefined ? undefined : { selected }}
       disabled={disabled} onPress={onPress} pressCorners={[18, 13]} style={[styles.option, selected && styles.selected, disabled && styles.disabled]}>
@@ -36,12 +37,18 @@ function Option({ label, onPress, disabled, selected }: {
 }
 
 export function WeeklyCheckIn({ profile, onChange }: { profile: Profile; onChange: (action: ProfileAction) => Promise<void> }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
+  const unit = useWeightUnit();
   const [editing, setEditing] = useState(false);
-  const [value, setValue] = useState('');
+  const [input, setInput] = useState({ value: '', unit });
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const saving = useRef(false);
   if (!profile.bodyweightKg || profile.checkedWeek === checkInWeek(new Date())) return null;
+
+  const enteredKg = parseWeightInput(input.value, input.unit, profile.bodyweightKg);
+  const value = input.unit === unit || !Number.isFinite(enteredKg) ? input.value : weightInput(enteredKg, unit);
 
   async function submit(type: 'same' | 'skip' | 'weigh') {
     if (saving.current) return;
@@ -49,7 +56,7 @@ export function WeeklyCheckIn({ profile, onChange }: { profile: Profile; onChang
     setPending(true);
     setError('');
     try {
-      await onChange(type === 'weigh' ? { type, kg: parseWeight(value) } : { type });
+      await onChange(type === 'weigh' ? { type, kg: parseBodyweight(input.value, input.unit, profile.bodyweightKg) } : { type });
       setEditing(false);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Couldn’t save your check-in.');
@@ -61,11 +68,11 @@ export function WeeklyCheckIn({ profile, onChange }: { profile: Profile; onChang
 
   return (
     <View style={styles.card}>
-      <Text accessibilityRole="header" style={styles.title}>Still {kgNumber.format(profile.bodyweightKg)} kg?</Text>
+      <Text accessibilityRole="header" style={styles.title}>Still {formatWeight(profile.bodyweightKg, unit)}?</Text>
       {editing && (
         <View style={styles.field}>
-          <Text style={styles.body}>Bodyweight (kg)</Text>
-          <FocusInput accessibilityLabel="Check-in bodyweight (kg)" value={value} onChangeText={setValue} keyboardType="decimal-pad"
+          <Text style={styles.body}>Bodyweight ({unit})</Text>
+          <FocusInput accessibilityLabel={`Check-in bodyweight (${unit})`} value={value} onChangeText={(value) => setInput({ value, unit })} keyboardType="decimal-pad"
             focusColor={colors.primary} editable={!pending} style={styles.input} />
         </View>
       )}
@@ -76,7 +83,7 @@ export function WeeklyCheckIn({ profile, onChange }: { profile: Profile; onChang
           <Option label="Cancel" disabled={pending} onPress={() => { setEditing(false); setError(''); }} />
         </> : <>
           <Option label="Same" disabled={pending} onPress={() => void submit('same')} />
-          <Option label="Update" disabled={pending} onPress={() => { setValue(String(profile.bodyweightKg)); setEditing(true); }} />
+          <Option label="Update" disabled={pending} onPress={() => { setInput({ value: weightInput(profile.bodyweightKg, unit), unit }); setEditing(true); }} />
           <Option label="Skip this week" disabled={pending} onPress={() => void submit('skip')} />
         </>}
       </View>
@@ -85,6 +92,9 @@ export function WeeklyCheckIn({ profile, onChange }: { profile: Profile; onChang
 }
 
 function BodyweightHistory({ weighIns }: Pick<Profile, 'weighIns'>) {
+  const { colors } = useTheme();
+  const styles = useStyles();
+  const unit = useWeightUnit();
   const points = [...weighIns].sort((left, right) => left.day.localeCompare(right.day)).slice(-26);
   if (!points.length) return <Text style={styles.body}>Your confirmed weigh-ins will appear here.</Text>;
   const timestamps = points.map(({ day }) => Date.parse(day));
@@ -99,7 +109,7 @@ function BodyweightHistory({ weighIns }: Pick<Profile, 'weighIns'>) {
   }));
   return (
     <View style={styles.field}>
-      <View accessible accessibilityLabel={`Bodyweight history. ${points.map(({ day, kg }) => `${shortDate.format(dateForDay(day))}, ${kgNumber.format(kg)} kilograms`).join('. ')}`}>
+      <View accessible accessibilityLabel={`Bodyweight history. ${points.map(({ day, kg }) => `${shortDate.format(dateForDay(day))}, ${formatWeight(kg, unit)}`).join('. ')}`}>
         <Svg viewBox="0 0 320 96" width="100%" height={96} aria-hidden>
           {[12, 48, 84].map((y) => <Line key={y} x1={12} x2={308} y1={y} y2={y} stroke={colors.outlineVariant} />)}
           {marks.map(({ day, x, y }) => <Circle key={day} cx={x} cy={y} r={4} fill={colors.primary} />)}
@@ -107,7 +117,7 @@ function BodyweightHistory({ weighIns }: Pick<Profile, 'weighIns'>) {
       </View>
       <View style={styles.spread} aria-hidden>
         <Text style={styles.body}>{shortDate.format(dateForDay(points[0].day))}</Text>
-        <Text style={styles.body}>Latest · {kgNumber.format(points.at(-1)!.kg)} kg</Text>
+        <Text style={styles.body}>Latest · {formatWeight(points.at(-1)!.kg, unit)}</Text>
       </View>
     </View>
   );
@@ -116,8 +126,11 @@ function BodyweightHistory({ weighIns }: Pick<Profile, 'weighIns'>) {
 function EditProfile({ profile, onChange, onDone }: {
   profile: Profile; onChange: (action: ProfileAction) => Promise<void>; onDone: () => void;
 }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
+  const unit = useWeightUnit();
   const [name, setName] = useState(profile.name);
-  const [kg, setKg] = useState(String(profile.bodyweightKg ?? ''));
+  const [weight, setWeight] = useState(weightInput(profile.bodyweightKg, unit));
   const [photo, setPhoto] = useState(profile.photo);
   const [sex, setSex] = useState<Comparison['sex'] | undefined>(profile.comparison?.sex);
   const [ageBand, setAgeBand] = useState<Comparison['ageBand'] | undefined>(profile.comparison?.ageBand);
@@ -164,7 +177,7 @@ function EditProfile({ profile, onChange, onDone }: {
     setError('');
     try {
       if ((sex && !ageBand) || (!sex && ageBand)) throw new Error('Select both a comparison group and an age range.');
-      await onChange({ type: 'edit', name, photo, bodyweightKg: kg.trim() ? parseWeight(kg) : undefined,
+      await onChange({ type: 'edit', name, photo, bodyweightKg: weight.trim() ? parseBodyweight(weight, unit, profile.bodyweightKg) : undefined,
         comparison: sex && ageBand ? { sex, ageBand } : undefined });
       onDone();
     } catch (failure) {
@@ -185,8 +198,8 @@ function EditProfile({ profile, onChange, onDone }: {
       </View>
       <Text style={styles.body}>Name</Text>
       <FocusInput accessibilityLabel="Name" value={name} onChangeText={setName} maxLength={60} editable={!pending} focusColor={colors.primary} style={styles.input} />
-      <Text style={styles.body}>Bodyweight (kg)</Text>
-      <FocusInput accessibilityLabel="Profile bodyweight (kg)" value={kg} onChangeText={setKg} editable={!pending}
+      <Text style={styles.body}>Bodyweight ({unit})</Text>
+      <FocusInput accessibilityLabel={`Profile bodyweight (${unit})`} value={weight} onChangeText={setWeight} editable={!pending}
         keyboardType="decimal-pad" focusColor={colors.primary} style={styles.input} />
       <Text style={styles.body}>Optional comparison group for strength badges</Text>
       <View style={styles.actions}>
@@ -215,9 +228,11 @@ export function ProfileScreen({ profile, progress, catalog, onChange, onProgress
   onProgress: (id: string) => void;
   onRetry: () => void;
 }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
+  const unit = useWeightUnit();
   const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState<string>();
-  const [hapticError, setHapticError] = useState(false);
   if (!profile || progress === null) return <View style={styles.card}>
     <Text style={styles.body}>{progress === null ? 'Couldn’t load your training profile.' : 'Opening your profile…'}</Text>
     <Option label="Retry profile" onPress={onRetry} />
@@ -236,7 +251,7 @@ export function ProfileScreen({ profile, progress, catalog, onChange, onProgress
           const badges = groupBadges(group, progress?.badges ?? []);
           const leader = badges[0];
           const legacy = groupBadges(group, progress?.legacyBadges ?? [])[0];
-          const next = leader && describeBadgeTarget(leader);
+          const next = leader && describeBadgeTarget(leader, unit);
           const history = (progress?.lifts ?? []).filter(({ exerciseId }) => eligible.includes(exerciseId)
             || catalog.some(({ id, muscleGroup }) => id === exerciseId && muscleGroup.toLowerCase() === group.toLowerCase()));
           const supported = eligible.filter((id) => hasGymBenchmark(id, context)).map((id) => exerciseName(id, catalog)).join(' or ');
@@ -251,7 +266,7 @@ export function ProfileScreen({ profile, progress, catalog, onChange, onProgress
                 <View style={styles.copy}>
                   <Text style={styles.groupTitle}>{group} · {leader?.name ?? (legacy ? `Legacy ${legacy.name}` : 'Unranked')}</Text>
                   <Text style={styles.body}>{leader
-                    ? `${exerciseName(leader.exerciseId, catalog)}${leader.set ? ` · ${describeWorkingSet(leader.exerciseId, leader.set)}` : ''}`
+                    ? `${exerciseName(leader.exerciseId, catalog)}${leader.set ? ` · ${describeWorkingSet(leader.exerciseId, leader.set, unit)}` : ''}`
                     : cue}</Text>
                   {next && <Text style={styles.actionText}>{next}</Text>}
                 </View>
@@ -263,7 +278,7 @@ export function ProfileScreen({ profile, progress, catalog, onChange, onProgress
                   {history.length ? history.map(({ exerciseId, sessions, weightKg, reps, bestReps }) => {
                     const load = exerciseLoad(exerciseId);
                     const division = badges.find((badge) => badge.exerciseId === exerciseId)?.name;
-                    const best = weightKg > 0 ? `${kgNumber.format(weightKg)} kg${load === 'per-hand' ? ' each' : load === 'bodyweight-plus-added' ? ' added' : ''} × ${reps}` : `${reps} reps`;
+                    const best = weightKg > 0 ? `${formatWeight(weightKg, unit)}${load === 'per-hand' ? ' each' : load === 'bodyweight-plus-added' ? ' added' : ''} × ${reps}` : `${reps} reps`;
                     return <MotionPressable key={exerciseId} accessibilityRole="button" onPress={() => onProgress(exerciseId)} style={styles.historyLift}>
                       <Text style={styles.groupTitle}>{exerciseName(exerciseId, catalog)}{division ? ` · ${division}` : ''}</Text>
                       <Text style={styles.body}>{sessions} {sessions === 1 ? 'session' : 'sessions'} · Best load {best} · Most reps in a set {bestReps}</Text>
@@ -281,22 +296,11 @@ export function ProfileScreen({ profile, progress, catalog, onChange, onProgress
         <Text accessibilityRole="header" style={styles.title}>Bodyweight history</Text>
         <BodyweightHistory weighIns={profile.weighIns} />
       </View>
-      <View style={styles.card}>
-        <MotionPressable accessibilityRole="switch" accessibilityState={{ checked: profile.haptics !== false }}
-          style={styles.groupButton} onPress={() => {
-            setHapticError(false);
-            void onChange({ type: 'haptics', enabled: profile.haptics === false }).catch(() => setHapticError(true));
-          }}>
-          <Text style={styles.groupTitle}>Workout haptics</Text>
-          <Text style={styles.actionText}>{profile.haptics === false ? 'Off' : 'On'}</Text>
-        </MotionPressable>
-        {hapticError && <Text accessibilityRole="alert" style={styles.error}>Couldn’t save your haptic preference.</Text>}
-      </View>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   sections: { gap: 12 },
   card: { borderRadius: 24, backgroundColor: colors.surfaceHigh, boxShadow: depth.recessed, padding: 14, gap: 9 },
   title: { color: colors.onSurface, fontSize: 19, fontWeight: '800' },
@@ -316,4 +320,4 @@ const styles = StyleSheet.create({
   copy: { flex: 1, gap: 3 },
   groupTitle: { color: colors.onSurface, fontSize: 16, fontWeight: '800' },
   historyLift: { minHeight: 48, paddingVertical: 7, gap: 3 },
-});
+}));

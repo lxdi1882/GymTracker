@@ -20,6 +20,8 @@ type Destination =
   | { tab: 'home' }
   | { tab: 'profile' }
   | { tab: 'workout' }
+  | { tab: 'settings' }
+  | { tab: 'muscle-goals' }
   | { tab: 'muscle-split' }
   | { tab: 'history'; day?: string; workoutId?: string }
   | { tab: 'progress'; exerciseId: string; target?: LiftChartTarget };
@@ -47,6 +49,8 @@ export function useGymTrackerViewModel() {
   const [progressExercise, setProgressExercise] = useState<string>();
   const [catalog, setCatalog] = useState<Exercise[]>(exercises);
   const [trainingPlan, setTrainingPlan] = useState<PlanContext>();
+  const [trainingPlanFailed, setTrainingPlanFailed] = useState(false);
+  const [trainingPlanAttempt, setTrainingPlanAttempt] = useState(0);
   const [routines, setRoutines] = useState<Routine[]>([]);
   const [activeRoutine, setActiveRoutine] = useState<RoutineSession | null>(null);
   const [routinePicker, setRoutinePicker] = useState(false);
@@ -94,9 +98,14 @@ export function useGymTrackerViewModel() {
   useEffect(() => {
     if (!loaded) return;
     let active = true;
-    void loadTrainingPlan().then((value) => { if (active) setTrainingPlan(value); }).catch(() => {});
+    setTrainingPlanFailed(false);
+    void loadTrainingPlan().then((value) => {
+      if (active) setTrainingPlan(value);
+    }).catch(() => {
+      if (active) setTrainingPlanFailed(true);
+    });
     return () => { active = false; };
-  }, [loaded, lastWorkoutId, historyRevision]);
+  }, [loaded, lastWorkoutId, historyRevision, trainingPlanAttempt]);
 
   useEffect(() => {
     if (!loaded) return;
@@ -176,6 +185,10 @@ export function useGymTrackerViewModel() {
     }, 'Couldn’t open the workout. Try again.');
   }
 
+  function openSettings() {
+    followLink({ tab: 'settings' });
+  }
+
   function openWorkout() {
     if (pending.current) return;
     if (activeRoutine) followLink({ tab: 'workout' });
@@ -228,13 +241,13 @@ export function useGymTrackerViewModel() {
     }, 'Couldn’t log that set. Try again.');
   }
 
-  function discardEmptyRoutine() {
-    if (totalSets) return;
-    void run(async () => {
+  function discardWorkout() {
+    return run(async () => {
       await discardRoutine();
       setActiveRoutine(null);
+      setDraftState(emptyWorkoutDraft());
       selectTab('home');
-    }, 'Couldn’t clear the routine. Try again.');
+    }, 'Couldn’t discard the workout. Try again.');
   }
 
   async function changeGoal(muscle: Muscle, target: number) {
@@ -304,13 +317,15 @@ export function useGymTrackerViewModel() {
     }, totalSets, recap,
     draftSummary: activeRoutine ? { name: activeRoutine.routine.name, setCount: totalSets }
       : draft.length ? { name: exerciseName(draft[draft.length - 1].exerciseId, catalog), setCount: totalSets } : null,
-    routines, activeRoutine, routinePicker, beginRoutine, saveRoutineTemplate, addRoutineLift, swapRoutineLift, addRoutineSlot, logRoutineSlot, discardEmptyRoutine,
+    routines, activeRoutine, routinePicker, beginRoutine, saveRoutineTemplate, addRoutineLift, swapRoutineLift, addRoutineSlot, logRoutineSlot, discardWorkout,
     closeRoutinePicker: () => setRoutinePicker(false),
     startEmptyWorkout,
-    loaded, busy, error, progressFailed, trainingPlan, changeGoal,
+    loaded, busy, error, progressFailed, trainingPlan, trainingPlanFailed, changeGoal,
+    retryTrainingPlan: () => setTrainingPlanAttempt((attempt) => attempt + 1),
     profile, trainingProfile, saveProfile, sessionResult, closeSessionResult,
     openMuscleSplit: () => followLink({ tab: 'muscle-split' }),
-    selectTab, openWorkout, openHistory, openProgress, removeSet, finishWorkout,
+    openMuscleGoals: () => followLink({ tab: 'muscle-goals' }),
+    selectTab, openSettings, openWorkout, openHistory, openProgress, removeSet, finishWorkout,
     retryWorkoutLog,
     retryProgress: () => setRecapAttempt((attempt) => attempt + 1),
   };

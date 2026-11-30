@@ -1,7 +1,7 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { NavigationBar } from 'expo-navigation-bar';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   AccessibilityInfo,
   Animated,
@@ -13,6 +13,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useColorScheme,
   useWindowDimensions,
   View,
 } from 'react-native';
@@ -25,27 +26,49 @@ import { HomeScreen } from '../home-screen';
 import { HistoryScreen } from './history-screen';
 import { MuscleSplitScreen } from './muscle-split-screen';
 import { ProfileScreen } from './profile-screen';
+import { SettingsScreen } from './settings-screen';
+import { WeeklyMuscleGoalsScreen } from './training-plan-ui';
 import { ProgressScreen } from './progress-screen';
 import { RoutinePicker } from './routine-picker';
 import { RoutineKeypad, RoutineWorkout, useRoutineSetInput } from './routine-workout';
-import { WorkoutFinishSheet } from './workout-finish-sheet';
+import { WorkoutDiscardSheet, WorkoutFinishSheet } from './workout-finish-sheet';
 import { SessionLogSheet, WorkoutTimers } from './session-clock';
 import { SessionResults } from './rank-results';
 import { plannedExerciseIds } from '../routines';
-import { colors, depth } from '../theme';
+import { createThemedStyles, ThemeContext, themes, useTheme } from '../theme';
+import { WeightUnitContext } from '../weight-unit-context';
+import { useAppPreferences } from '../view-models/use-app-preferences';
 import { useGymTrackerViewModel } from '../view-models/use-gym-tracker-view-model';
 
 const tabs = ['home', 'history', 'progress', 'profile'];
-const titles = { home: 'Gym Tracker', workout: 'Workout', 'muscle-split': 'Muscle split', history: 'History', progress: 'Progress', profile: 'Profile' };
+const titles = { home: 'Gym Tracker', workout: 'Workout', 'muscle-split': 'Muscle split', 'muscle-goals': 'Weekly muscle goals',
+  history: 'History', progress: 'Progress', profile: 'Profile', settings: 'Settings' };
 const hiddenScene = Platform.OS === 'web' ? { opacity: 0, visibility: 'hidden' as const } : { opacity: 0 };
 
 export function GymTrackerScreen() {
+  const app = useAppPreferences();
+  const systemTheme = useColorScheme();
+  const { theme, weightUnit } = app.preferences;
+  const activeTheme = theme === 'system' ? systemTheme ?? 'light' : theme;
+  return (
+    <ThemeContext.Provider value={themes[activeTheme]}>
+      <WeightUnitContext.Provider value={weightUnit}>
+        <GymTrackerContent app={app} />
+      </WeightUnitContext.Provider>
+    </ThemeContext.Provider>
+  );
+}
+
+function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const {
     tab, draft, draftState, lastTimed, catalog, routes, activeRoute, backTab, goBack, historyRevision, onHistoryChanged, chooseProgressExercise, totalSets, recap, draftSummary,
-    loaded, busy, error, progressFailed, trainingPlan, changeGoal, profile, trainingProfile, saveProfile, sessionResult, closeSessionResult,
-    selectTab, openWorkout, openHistory, openProgress, openMuscleSplit, removeSet, finishWorkout,
+    loaded, busy, error, progressFailed, trainingPlan, trainingPlanFailed, retryTrainingPlan, changeGoal,
+    profile, trainingProfile, saveProfile, sessionResult, closeSessionResult,
+    selectTab, openSettings, openWorkout, openHistory, openProgress, openMuscleSplit, openMuscleGoals, removeSet, finishWorkout,
     retryWorkoutLog, retryProgress,
-    routines, activeRoutine, routinePicker, beginRoutine, saveRoutineTemplate, addRoutineLift, swapRoutineLift, addRoutineSlot, logRoutineSlot, discardEmptyRoutine,
+    routines, activeRoutine, routinePicker, beginRoutine, saveRoutineTemplate, addRoutineLift, swapRoutineLift, addRoutineSlot, logRoutineSlot, discardWorkout,
     closeRoutinePicker, startEmptyWorkout,
   } = useGymTrackerViewModel();
   const { width, fontScale } = useWindowDimensions();
@@ -53,15 +76,39 @@ export function GymTrackerScreen() {
   const editor = useRoutineSetInput(activeRoutine?.startedAt, draft, activeRoutine?.bodyweightKg);
   const keypadOpen = tab === 'workout' && !!activeRoutine && !!editor.focus;
   const workoutScroll = useRef({ offset: 0, height: 0 });
-  const [showFinish, setShowFinish] = useState(false);
+  const [workoutExit, setWorkoutExit] = useState<'save' | 'discard'>();
   const [showLog, setShowLog] = useState(false);
   const [choosing, setChoosing] = useState<{ swapFrom?: string }>();
   const [keyboardOpen, setKeyboardOpen] = useState(false);
-  const [reduceMotion, setReduceMotion] = useState(true);
+  const [systemReduceMotion, setSystemReduceMotion] = useState(true);
+  const reduceMotion = systemReduceMotion || app.preferences.reduceMotion;
   const scrollViews = useRef(new Map<number, ComponentRef<typeof ScrollView>>());
   const screenOffset = useRef(new Animated.Value(0)).current;
   const screenOpacity = useRef(new Animated.Value(1)).current;
+  const goalsExit = useRef(new Animated.Value(0)).current;
+  const goalsClosing = useRef<Animated.CompositeAnimation | null>(null);
   const previousRoute = useRef({ key: activeRoute.key, tab, depth: routes.length });
+
+  const closeRoute = useCallback(() => {
+    if (tab !== 'muscle-goals' || reduceMotion) {
+      goBack();
+      return;
+    }
+    if (goalsClosing.current) return;
+    const exit = Animated.timing(goalsExit, {
+      toValue: 1, duration: 240, easing: motion.exit, useNativeDriver: nativeMotion, isInteraction: false,
+    });
+    goalsClosing.current = exit;
+    exit.start(({ finished }) => {
+      goalsClosing.current = null;
+      if (finished) goBack();
+    });
+  }, [goBack, goalsExit, reduceMotion, tab]);
+
+  useLayoutEffect(() => () => {
+    goalsClosing.current?.stop();
+    goalsExit.setValue(0);
+  }, [activeRoute.key, goalsExit]);
 
   useEffect(() => {
     const show = Keyboard.addListener('keyboardDidShow', () => setKeyboardOpen(true));
@@ -71,9 +118,9 @@ export function GymTrackerScreen() {
 
   useEffect(() => {
     let active = true;
-    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setSystemReduceMotion);
     void AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
-      if (active) setReduceMotion(enabled);
+      if (active) setSystemReduceMotion(enabled);
     }).catch(() => {});
     return () => {
       active = false;
@@ -86,11 +133,11 @@ export function GymTrackerScreen() {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       if (keypadOpen) editor.close();
       else if (keyboardOpen) Keyboard.dismiss();
-      else goBack();
+      else closeRoute();
       return true;
     });
     return () => subscription.remove();
-  }, [backTab, editor.close, goBack, keyboardOpen, keypadOpen]);
+  }, [backTab, closeRoute, editor.close, keyboardOpen, keypadOpen]);
 
   useLayoutEffect(() => {
     const previous = previousRoute.current;
@@ -103,7 +150,7 @@ export function GymTrackerScreen() {
     Keyboard.dismiss();
     editor.close();
     setChoosing(undefined);
-    setShowFinish(false);
+    setWorkoutExit(undefined);
     setShowLog(false);
     if (reduceMotion) {
       screenOffset.setValue(0);
@@ -139,7 +186,7 @@ export function GymTrackerScreen() {
   return (
     <ReducedMotion.Provider value={reduceMotion}>
       <SafeAreaProvider>
-        <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
+        <SafeAreaView edges={tab === 'settings' ? ['top', 'left', 'right', 'bottom'] : ['top', 'left', 'right']} style={styles.screen}>
           <StatusBar style={colors.statusBar} />
           {Platform.OS === 'android' && <NavigationBar style={colors.statusBar} />}
           <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.layout}>
@@ -147,15 +194,21 @@ export function GymTrackerScreen() {
               <View style={[styles.topBar, showWorkout && compactHeader && styles.compactTopBar]}>
                 {backTab && (
                   <MotionPressable accessibilityRole="button" accessibilityLabel={`Back to ${backTab === 'home' ? 'Home' : titles[backTab]}`}
-                    onPress={goBack} style={styles.back}>
+                    onPress={closeRoute} style={styles.back}>
                     <MaterialCommunityIcons name={I18nManager.isRTL ? 'arrow-right' : 'arrow-left'} size={23}
                       color={colors.primary} accessible={false} />
                   </MotionPressable>
                 )}
                 <Text accessibilityRole="header" style={[styles.appTitle, showWorkout && compactHeader && styles.compactTitle]}>{titles[tab]}</Text>
+                {tab === 'home' && (
+                  <MotionPressable accessibilityRole="button" accessibilityLabel="Settings" onPress={openSettings}
+                    style={[styles.back, styles.settingsButton]}>
+                    <MaterialCommunityIcons name="cog-outline" size={23} color={colors.primary} accessible={false} aria-hidden />
+                  </MotionPressable>
+                )}
                 {showWorkout && totalSets > 0 && (
                   <MotionPressable accessibilityRole="button" accessibilityLabel="Finish workout" disabled={busy}
-                    onPress={() => { editor.close(); setShowFinish(true); }} style={styles.finishWorkout}>
+                    onPress={() => { editor.close(); setWorkoutExit('save'); }} style={styles.finishWorkout}>
                     <MaterialCommunityIcons name="check" size={18} color={colors.primary} accessible={false} />
                     <Text style={styles.accent}>{compactHeader ? 'Finish' : 'Finish workout'}</Text>
                   </MotionPressable>
@@ -171,7 +224,14 @@ export function GymTrackerScreen() {
                 {routes.map((route) => {
                   const visible = route.key === activeRoute.key;
                   return (
-                    <View key={route.key} style={[StyleSheet.absoluteFill, !visible && hiddenScene]}
+                    <Animated.View key={route.key} style={[StyleSheet.absoluteFill, !visible && hiddenScene,
+                      route.tab === 'muscle-goals' && visible && {
+                        opacity: goalsExit.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 0.85, 0] }),
+                        transform: [
+                          { translateY: goalsExit.interpolate({ inputRange: [0, 1], outputRange: [0, 54] }) },
+                          { scale: goalsExit.interpolate({ inputRange: [0, 1], outputRange: [1, 0.91] }) },
+                        ],
+                      }]}
                       pointerEvents={visible ? 'auto' : 'none'}
                       aria-hidden={!visible} accessibilityElementsHidden={!visible}
                       importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}>
@@ -187,7 +247,11 @@ export function GymTrackerScreen() {
                         } : undefined}
                         scrollEventThrottle={16}
                         contentContainerStyle={[styles.content, route.tab === 'workout' && styles.workoutContent]}>
-                        {!loaded ? (
+                        {route.tab === 'settings' ? (
+                          <SettingsScreen app={app} profile={profile} onProfileChange={saveProfile} onRetryProfile={retryProgress}
+                            trainingPlan={trainingPlan} trainingPlanFailed={trainingPlanFailed}
+                            onRetryTrainingPlan={retryTrainingPlan} onGoal={changeGoal} />
+                        ) : !loaded || (app.loading && !app.ready) ? (
                           error ? (
                             <MotionPressable accessibilityRole="button" onPress={retryWorkoutLog} disabled={busy}
                               style={[styles.action, busy && styles.disabled]}>
@@ -202,13 +266,14 @@ export function GymTrackerScreen() {
                             onProfile={() => selectTab('profile')}
                             onProfileChange={saveProfile}
                             trainingPlan={trainingPlan}
-                            onGoal={changeGoal}
+                            trainingPlanFailed={trainingPlanFailed}
                             recap={recap}
                             progressFailed={progressFailed}
                             catalog={catalog}
                             historyRevision={historyRevision}
                             onWorkout={openWorkout}
                             onHistory={openHistory}
+                            onMuscleGoals={openMuscleGoals}
                             onMuscleSplit={openMuscleSplit}
                             onRetry={retryProgress}
                           />
@@ -217,11 +282,18 @@ export function GymTrackerScreen() {
                             onProgress={openProgress} onRetry={retryProgress} />
                         ) : route.tab === 'muscle-split' ? (
                           <MuscleSplitScreen catalog={catalog} revision={historyRevision} />
+                        ) : route.tab === 'muscle-goals' ? (
+                          <WeeklyMuscleGoalsScreen plan={trainingPlan} failed={trainingPlanFailed} onRetry={retryTrainingPlan} />
                         ) : route.tab === 'workout' ? (
                           activeRoutine && (
                             <RoutineWorkout active={activeRoutine} draft={draft} catalog={catalog} busy={busy} editor={editor}
                               onLog={logRoutineSlot} onRemove={removeSet} onAddSet={addRoutineSlot}
-                              onAddExercise={() => { editor.close(); setChoosing({}); }} onDiscard={discardEmptyRoutine}
+                              onAddExercise={() => { editor.close(); setChoosing({}); }}
+                              onDiscard={() => {
+                                editor.close();
+                                if (totalSets) setWorkoutExit('discard');
+                                else void discardWorkout();
+                              }}
                               onSwap={(exerciseId) => { editor.close(); setChoosing({ swapFrom: exerciseId }); }}
                               onJump={(y) => scrollViews.current.get(route.key)?.scrollTo({ y, animated: !reduceMotion })}
                               onReveal={(y) => {
@@ -249,18 +321,21 @@ export function GymTrackerScreen() {
                           />
                         )}
                       </ScrollView>
-                    </View>
+                    </Animated.View>
                   );
                 })}
               </Animated.View>
             </View>
             {keypadOpen && <RoutineKeypad editor={editor} busy={busy} />}
-            {!keyboardOpen && !keypadOpen && (
+            {!keyboardOpen && !keypadOpen && tab !== 'settings' && (
               <BottomNavigation
-                current={tab === 'workout' || tab === 'muscle-split' ? 'home' : tab}
-                disabled={busy || !loaded}
+                current={tab === 'workout' || tab === 'muscle-split' || tab === 'muscle-goals' ? 'home' : tab}
+                disabled={busy || !loaded || app.loading}
                 reduceMotion={reduceMotion}
-                onSelect={selectTab}
+                onSelect={(next) => {
+                  if (next === 'home' && tab === 'muscle-goals') closeRoute();
+                  else selectTab(next);
+                }}
               />
             )}
           </KeyboardAvoidingView>
@@ -272,9 +347,12 @@ export function GymTrackerScreen() {
             <RoutinePicker routines={routines} catalog={catalog} busy={busy} onStart={beginRoutine}
               onSave={saveRoutineTemplate} onEmpty={startEmptyWorkout} onClose={closeRoutinePicker} />
           )}
-          {showWorkout && showFinish && (
+          {showWorkout && workoutExit === 'save' && (
             <WorkoutFinishSheet busy={busy} canUpdate={routineChanged} onSave={finishWorkout}
-              onClose={() => setShowFinish(false)} />
+              onClose={() => setWorkoutExit(undefined)} />
+          )}
+          {showWorkout && workoutExit === 'discard' && (
+            <WorkoutDiscardSheet busy={busy} onDiscard={discardWorkout} onClose={() => setWorkoutExit(undefined)} />
           )}
           {choosing && (
             <ExercisePicker
@@ -299,7 +377,7 @@ export function GymTrackerScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.surface },
   layout: { flex: 1 },
   shell: { flex: 1, width: '100%', maxWidth: 600, alignSelf: 'center' },
@@ -314,6 +392,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   back: { width: 48, minHeight: 48, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceHigh, boxShadow: depth.recessed },
+  settingsButton: { marginStart: 'auto' },
   compactTopBar: { paddingHorizontal: 12, gap: 4 },
   compactTitle: { fontSize: 23 },
   appTitle: { minWidth: 0, flexShrink: 1, color: colors.onSurface, fontSize: 30, fontWeight: '700' },
@@ -337,4 +416,4 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.5 },
   error: { color: colors.error, fontSize: 16, marginHorizontal: 20, marginBottom: 8 },
 
-});
+}));

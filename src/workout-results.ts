@@ -6,6 +6,7 @@ import type { PlannedSet } from './routines.ts';
 import { strengthNorms } from './strength-norms.ts';
 import type { MuscleGoalGain } from './training-plan.ts';
 import { ageBands, type StrengthContext } from './training-profile.ts';
+import { displayWeight, formatWeight, type WeightUnit } from './weight-units.ts';
 import { bodyweightVolumeLoad, type Workout, type WorkoutSet } from './workout.ts';
 
 export const benchmarkVersion = 'gymstreak-2026-v1';
@@ -294,34 +295,35 @@ export function describeSessionGrade(result: SessionAssessment) {
 
 const highlightNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 
-export function describeWorkingSet(exerciseId: string, set: Pick<WorkoutSet, 'weightKg' | 'reps' | 'bodyweightKg'>) {
+export function describeWorkingSet(exerciseId: string, set: Pick<WorkoutSet, 'weightKg' | 'reps' | 'bodyweightKg'>, unit: WeightUnit = 'kg') {
   const { weightKg, reps } = set;
   const bodyweightLoad = bodyweightVolumeLoad(exerciseId, set);
   if (bodyweightLoad !== undefined) {
-    const unit = bodyweightLoad === set.bodyweightKg ? 'kg bodyweight' : 'kg total';
-    return `${highlightNumber.format(bodyweightLoad)} ${unit} × ${reps}`;
+    const load = bodyweightLoad === set.bodyweightKg ? 'bodyweight' : 'total';
+    return `${formatWeight(bodyweightLoad, unit)} ${load} × ${reps}`;
   }
   if (!weightKg) return `${reps} reps`;
   const mode = exerciseLoad(exerciseId);
-  const unit = mode === 'per-hand' ? 'kg per hand' : mode === 'bodyweight-plus-added' ? 'kg added' : 'kg';
-  return `${highlightNumber.format(weightKg)} ${unit} × ${reps}`;
+  const load = mode === 'per-hand' ? ' per hand' : mode === 'bodyweight-plus-added' ? ' added' : '';
+  return `${formatWeight(weightKg, unit)}${load} × ${reps}`;
 }
 
-export function describeBadgeTarget(badge: Badge) {
-  return badge.next ? `${badge.next.name} target · ${describeWorkingSet(badge.exerciseId, badge.next)}` : undefined;
+export function describeBadgeTarget(badge: Badge, unit: WeightUnit = 'kg') {
+  return badge.next ? `${badge.next.name} target · ${describeWorkingSet(badge.exerciseId, badge.next, unit)}` : undefined;
 }
 
-export function describePersonalTarget(lift: LiftHistory) {
+export function describePersonalTarget(lift: LiftHistory, unit: WeightUnit = 'kg') {
   const reps = lift.weightKg > 0 ? lift.reps : lift.bestReps;
-  return describeWorkingSet(lift.exerciseId, { weightKg: lift.weightKg, reps: reps + 1 });
+  return describeWorkingSet(lift.exerciseId, { weightKg: lift.weightKg, reps: reps + 1 }, unit);
 }
 
-export function describeHighlight(highlight: Highlight, exerciseName: (id: string) => string) {
+export function describeHighlight(highlight: Highlight, exerciseName: (id: string) => string, unit: WeightUnit = 'kg') {
   const name = exerciseName(highlight.exerciseId);
-  const values = `${highlightNumber.format(highlight.before)} → ${highlightNumber.format(highlight.after)}`;
+  const values = [highlight.before, highlight.after].map((value) =>
+    highlightNumber.format(highlight.kind === 'reps' ? value : displayWeight(value, unit))).join(' → ');
   const loadStyle = exerciseLoad(highlight.exerciseId);
-  const load = loadStyle === 'per-hand' ? ' kg each' : loadStyle === 'bodyweight-plus-added' ? ' kg added' : ' kg';
-  if (highlight.kind === 'weight') return `Heaviest ${name} · ${values}${load}`;
-  if (highlight.kind === 'estimate') return `Estimated ${name} max · ${values}${loadStyle === 'bodyweight-plus-added' ? ' kg total' : load}`;
-  return highlight.loadKg ? `${name} · ${values} reps at ${highlightNumber.format(highlight.loadKg)}${load}` : `${name} · ${values} reps`;
+  const load = loadStyle === 'per-hand' ? ' each' : loadStyle === 'bodyweight-plus-added' ? ' added' : '';
+  if (highlight.kind === 'weight') return `Heaviest ${name} · ${values} ${unit}${load}`;
+  if (highlight.kind === 'estimate') return `Estimated ${name} max · ${values} ${unit}${loadStyle === 'bodyweight-plus-added' ? ' total' : load}`;
+  return highlight.loadKg ? `${name} · ${values} reps at ${formatWeight(highlight.loadKg, unit)}${load}` : `${name} · ${values} reps`;
 }

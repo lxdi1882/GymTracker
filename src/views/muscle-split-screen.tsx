@@ -6,30 +6,27 @@ import Svg, { Circle, Polyline } from 'react-native-svg';
 import type { Exercise } from '../exercises';
 import { dateForDay, largestMuscleShareChange, muscleRanges, muscleRegionBreakdown, muscleSetBreakdown, type MuscleRange } from '../history';
 import { Disclosure, MotionPressable, Reveal } from '../motion';
-import { colors, depth } from '../theme';
+import { createThemedStyles, useTheme } from '../theme';
 import { useMuscleSplitViewModel } from '../view-models/use-history-view-model';
 
 type MuscleSplit = ReturnType<typeof muscleSetBreakdown>;
-const muscleColors = [
-  colors.primary, colors.secondaryContainer, colors.tertiaryContainer, colors.chartGrid,
-  colors.error, colors.onSecondaryContainer, colors.outline,
-];
 
 const muscleDateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const muscleYearFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-
-const regionColors = {
-  Upper: colors.primary,
-  Lower: colors.onSecondaryContainer,
-  Core: colors.onTertiaryContainer,
-  Other: colors.onSurfaceVariant,
-};
 
 function setLabel(sets: number) {
   return `${sets.toLocaleString()} ${sets === 1 ? 'set' : 'sets'}`;
 }
 
 function MuscleDonut({ split }: { split: MuscleSplit }) {
+  const { colors } = useTheme();
+  const regionColors = {
+    Upper: colors.primary,
+    Lower: colors.onSecondaryContainer,
+    Core: colors.onTertiaryContainer,
+    Other: colors.onSurfaceVariant,
+  };
+  const styles = useStyles();
   const [width, setWidth] = useState(0);
   const { fontScale } = useWindowDimensions();
   const scale = Math.min(fontScale, 2);
@@ -121,6 +118,8 @@ function MuscleDonut({ split }: { split: MuscleSplit }) {
 }
 
 function MuscleBreakdown({ groups }: { groups: MuscleSplit['breakdown'] }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const [expanded, setExpanded] = useState<string | null>(null);
 
   return (
@@ -172,6 +171,12 @@ export function MuscleSplitCard({ split, period, error = false, onRetry }: {
   error?: boolean;
   onRetry?: () => void;
 }) {
+  const { colors } = useTheme();
+  const muscleColors = [
+    colors.primary, colors.secondaryContainer, colors.tertiaryContainer, colors.chartGrid,
+    colors.error, colors.onSecondaryContainer, colors.outline,
+  ];
+  const styles = useStyles();
   const [expanded, setExpanded] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const rangeLabel = muscleRanges.find(({ id }) => id === period?.range)?.label;
@@ -267,6 +272,8 @@ function TrainingSummary({ split, comparison, range }: {
   comparison: { data?: string; error: boolean; retry: () => void };
   range: MuscleRange;
 }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const [first, second] = split.breakdown;
   const even = split.breakdown.length > 1 && split.breakdown.every(({ sets }) => sets === first.sets);
   const top = split.breakdown.length > 2 && second ? [first, second] : [first];
@@ -325,7 +332,7 @@ export function MuscleSplitScreen({ catalog, revision }: { catalog: Exercise[]; 
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   report: { gap: 8, borderRadius: 22, padding: 14, backgroundColor: colors.secondaryContainer, boxShadow: depth.compact },
   reportHeading: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   reportTitle: { color: colors.onSecondaryContainer, fontSize: 18, fontWeight: '800', flexShrink: 1 },
@@ -371,4 +378,4 @@ const styles = StyleSheet.create({
   muscleName: { flexGrow: 1, flexShrink: 1, color: colors.onPrimaryContainer, fontSize: 14, fontWeight: '700' },
   musclePercent: { minWidth: 42, textAlign: 'right', color: colors.onPrimaryContainer, fontSize: 14, fontWeight: '800', fontVariant: ['tabular-nums'] },
   muscleMore: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' },
-});
+}));

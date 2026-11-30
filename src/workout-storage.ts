@@ -1,6 +1,7 @@
 import { openDatabaseAsync } from 'expo-sqlite';
 
 import { createWorkoutRepository, type WorkoutRepository } from './storage/workout-repository';
+import type { AppPreferences } from './app-preferences';
 import type { Routine, WorkoutFinishOptions } from './routines';
 import type { Muscle, Split, TrainingFocus } from './training-plan';
 import type { LiftMetric, LiftRange } from './progression';
@@ -176,6 +177,14 @@ export async function discardRoutine() {
 
 export async function loadHistoryWorkoutPp(id: string) {
   return (await getWorkoutRepository()).getHistoryWorkoutPp(id);
+}
+
+export async function loadAppPreferences() {
+  return (await getWorkoutRepository()).getAppPreferences();
+}
+
+export async function saveAppPreferences(preferences: AppPreferences) {
+  return (await getWorkoutRepository()).saveAppPreferences(preferences);
 }
 
 export async function loadProfile() {

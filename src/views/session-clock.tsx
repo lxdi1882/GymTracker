@@ -6,7 +6,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { exerciseName, type Exercise } from '../exercises';
 import { MotionPressable, ReducedMotion, motion, nativeMotion } from '../motion';
 import { MotionSheet } from '../motion-sheet';
-import { colors, depth } from '../theme';
+import { useWeightUnit } from '../weight-unit-context';
+import { formatWeight } from '../weight-units';
+import { createThemedStyles, useTheme } from '../theme';
 import { elapsedWorkoutMs, formatElapsed, formatSessionMinutes, loggedSetGaps, type WorkoutDraft } from '../workout';
 
 function useTimerNow(anchor: number | null) {
@@ -36,6 +38,8 @@ export function WorkoutTimers({ draft, totalSets, restSince, onOpen }: {
   restSince: number | null;
   onOpen: () => void;
 }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const reduced = useContext(ReducedMotion);
   const { fontScale } = useWindowDimensions();
   const resting = restSince !== null;
@@ -123,6 +127,9 @@ export function SessionLogSheet({ draft, catalog, restSince, onRemove, onClose, 
   busy: boolean;
   error: string;
 }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
+  const unit = useWeightUnit();
   const gaps = loggedSetGaps(draft.exercises);
   const now = useTimerNow(restSince ?? draft.runningSinceMs);
   return (
@@ -158,7 +165,7 @@ export function SessionLogSheet({ draft, catalog, restSince, onRemove, onClose, 
                     return (
                       <View key={`${set.loggedAtMs ?? 'legacy'}:${index}`} style={styles.setRow}>
                         <View style={styles.setInfo}>
-                          <Text style={styles.setValue}>{set.weightKg} kg × {set.reps}</Text>
+                          <Text style={styles.setValue}>{formatWeight(set.weightKg, unit)} × {set.reps}</Text>
                           <Text style={styles.meta}>
                             {set.isWarmup ? 'Warm-up' : `Set ${index + 1}`}{gap === undefined ? '' : ` · ${formatElapsed(gap)} since previous log`}
                           </Text>
@@ -180,7 +187,7 @@ export function SessionLogSheet({ draft, catalog, restSince, onRemove, onClose, 
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   timerCard: { minHeight: 84, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 24, backgroundColor: colors.chartSurface, boxShadow: depth.compact },
   timerPulse: { ...StyleSheet.absoluteFill, borderRadius: 24, backgroundColor: colors.secondaryContainer },
   primaryTimer: { flexGrow: 1, flexBasis: '34%', minWidth: 116, overflow: 'hidden' },
@@ -212,4 +219,4 @@ const styles = StyleSheet.create({
   setValue: { color: colors.primary, fontSize: 15, fontWeight: '800', fontVariant: ['tabular-nums'] },
   meta: { color: colors.onSurfaceVariant, fontSize: 13 },
   error: { color: colors.error, fontSize: 14, fontWeight: '700' },
-});
+}));

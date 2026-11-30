@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { exerciseLoad, exercises, matchesExerciseSearch } from '../src/exercises.ts';
-import { calculateCoverage, exerciseGoalMuscles, nextWorkoutLift, normalizeMuscleGoals, suggestExerciseSwaps, workoutShortcuts } from '../src/training-plan.ts';
+import { calculateCoverage, calculateGoalSubTargets, exerciseGoalMuscles, nextWorkoutLift, normalizeMuscleGoals, suggestExerciseSwaps, workoutShortcuts } from '../src/training-plan.ts';
 
 test('one-tap shortcuts keep a busy station reachable and retain the previous split order', () => {
   const a = 'barbell-bench-press';
@@ -32,6 +32,22 @@ test('coverage uses one hit per muscle per day and individual goal overrides', (
   assert.deepEqual(coverage.find(({ muscle }) => muscle === 'chest'), { muscle: 'chest', count: 2, target: 2 });
   assert.deepEqual(coverage.find(({ muscle }) => muscle === 'side-delts'), { muscle: 'side-delts', count: 1, target: 3 });
   assert.equal(coverage.find(({ muscle }) => muscle === 'triceps').count, 0);
+});
+
+test('chest sub-targets deduplicate training days independently of the whole-chest goal', () => {
+  const rows = [
+    { day: '2026-11-23', muscleGroup: 'Chest', subTarget: 'Upper' },
+    { day: '2026-11-23', muscleGroup: 'Chest', subTarget: 'upper chest' },
+    { day: '2026-11-23', muscleGroup: 'Chest', subTarget: 'Mid' },
+    { day: '2026-11-24', muscleGroup: 'Chest', subTarget: 'Mid' },
+    { day: '2026-11-24', muscleGroup: 'Core', subTarget: 'Obliques' },
+  ];
+  const details = calculateGoalSubTargets(rows);
+  assert.deepEqual(details.chest, [
+    { name: 'Upper chest', count: 1 }, { name: 'Mid chest', count: 2 }, { name: 'Lower chest', count: 0 },
+  ]);
+  assert.deepEqual(details.core, [{ name: 'Abs', count: 0 }, { name: 'Obliques', count: 1 }]);
+  assert.equal(calculateCoverage(rows, {}).find(({ muscle }) => muscle === 'chest').count, 2);
 });
 
 test('back goals follow catalog targets and count supporting work separately', () => {

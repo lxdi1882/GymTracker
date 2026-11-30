@@ -1,3 +1,4 @@
+import { displayWeight, formatWeight, type WeightUnit } from './weight-units.ts';
 import type { WorkoutSet } from './workout.ts';
 
 export const liftTrendLimit = 12;
@@ -92,7 +93,7 @@ export function baselineTarget(baseline: Pick<ExerciseBaseline, 'sets'>, weight:
     ?? null;
 }
 
-export function setComparison(set: WorkoutSet, baseline: Pick<ExerciseBaseline, 'sets'> | null) {
+export function setComparison(set: WorkoutSet, baseline: Pick<ExerciseBaseline, 'sets'> | null, unit: WeightUnit = 'kg') {
   if (set.isWarmup) return { headline: 'Warm-up logged', detail: null };
   if (!baseline) return { headline: 'Baseline logged', detail: null };
 
@@ -111,9 +112,9 @@ export function setComparison(set: WorkoutSet, baseline: Pick<ExerciseBaseline, 
   const previous = estimateStrength(target);
   if (current === null || previous === null) return { headline: 'Working set logged', detail: 'These sets use different weights or rep ranges.' };
 
-  const difference = Math.round((current - previous) * 10) / 10;
-  const detail = `${target.weightKg} kg × ${target.reps} last time · ${set.weightKg} kg × ${set.reps} today`;
-  if (difference > 0) return { headline: `+${difference} kg estimated strength`, detail };
+  const difference = Math.round(displayWeight(current - previous, unit) * 10) / 10;
+  const detail = `${formatWeight(target.weightKg, unit)} × ${target.reps} last time · ${formatWeight(set.weightKg, unit)} × ${set.reps} today`;
+  if (difference > 0) return { headline: `+${difference} ${unit} estimated strength`, detail };
   if (difference === 0) return { headline: 'Matched estimated strength', detail };
-  return { headline: `${-difference} kg below last estimate`, detail };
+  return { headline: `${-difference} ${unit} below last estimate`, detail };
 }

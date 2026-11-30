@@ -1,3 +1,4 @@
+import { parseWeightInput, type WeightUnit } from './weight-units.ts';
 import { exerciseLoad } from './exercises.ts';
 import type { Split } from './training-plan.ts';
 
@@ -127,7 +128,8 @@ export function checkWorkoutExercises(exercises: WorkoutExercise[], allowedIds: 
   }
 }
 
-export function parseSetInput(weight: string, reps: string, isWarmup: boolean, bodyweight = ''): WorkoutSet {
+export function parseSetInput(weight: string, reps: string, isWarmup: boolean, bodyweight = '',
+  unit: WeightUnit = 'kg', original?: Partial<Pick<WorkoutSet, 'weightKg' | 'bodyweightKg'>>): WorkoutSet {
   weight = weight.trim();
   reps = reps.trim();
   if (!/^\d+(?:[.,]\d+)?$/.test(weight) || !/^\d+$/.test(reps)) {
@@ -135,8 +137,8 @@ export function parseSetInput(weight: string, reps: string, isWarmup: boolean, b
   }
   bodyweight = bodyweight.trim();
   if (bodyweight && !/^\d+(?:[.,]\d+)?$/.test(bodyweight)) throw new RangeError('Enter a positive bodyweight.');
-  const set: WorkoutSet = { reps: Number(reps), weightKg: Number(weight.replace(',', '.')), ...(isWarmup ? { isWarmup: true } : {}) };
-  if (bodyweight) set.bodyweightKg = Number(bodyweight.replace(',', '.'));
+  const set: WorkoutSet = { reps: Number(reps), weightKg: parseWeightInput(weight, unit, original?.weightKg), ...(isWarmup ? { isWarmup: true } : {}) };
+  if (bodyweight) set.bodyweightKg = parseWeightInput(bodyweight, unit, original?.bodyweightKg);
   checkWorkoutSet(set);
   return set;
 }

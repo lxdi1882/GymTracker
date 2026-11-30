@@ -7,7 +7,9 @@ import { exerciseLoad, exerciseName, matchesExerciseSearch, type Exercise } from
 import { FocusInput, MotionPressable, Reveal } from '../motion';
 import { MotionSheet } from '../motion-sheet';
 import { checkRoutine, type Routine } from '../routines';
-import { colors, depth } from '../theme';
+import { useWeightUnit } from '../weight-unit-context';
+import { parseWeightInput, weightInput } from '../weight-units';
+import { createThemedStyles, useTheme } from '../theme';
 
 export function RoutinePicker({ routines, catalog, busy, onStart, onSave, onEmpty, onClose }: {
   routines: Routine[];
@@ -18,6 +20,9 @@ export function RoutinePicker({ routines, catalog, busy, onStart, onSave, onEmpt
   onEmpty: () => void;
   onClose: () => void;
 }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
+  const unit = useWeightUnit();
   const [editing, setEditing] = useState<Routine>();
   const [targetFields, setTargetFields] = useState<Record<string, string>>({});
   const [targetLifts, setTargetLifts] = useState<Record<string, boolean>>({});
@@ -45,16 +50,16 @@ export function RoutinePicker({ routines, catalog, busy, onStart, onSave, onEmpt
       const lifts = editing.lifts.map((lift) => {
         const targets = Array.from({ length: lift.setCount }, (_, slot) => {
           const original = lift.targets?.[slot];
-          const load = targetField(lift.exerciseId, slot, 'load', String(original?.weightKg ?? '')).trim();
+          const load = targetField(lift.exerciseId, slot, 'load', weightInput(original?.weightKg, unit)).trim();
           const originalReps = original?.maxReps ? `${original.minReps}–${original.maxReps}` : String(original?.minReps ?? '');
           const reps = targetField(lift.exerciseId, slot, 'reps', originalReps).trim();
           const range = reps.match(/^(\d+)(?:\s*[-–]\s*(\d+))?$/);
           if ((load && !/^\d+(?:[.,]\d+)?$/.test(load)) || (reps && !range)) {
-            throw new Error(`${exerciseName(lift.exerciseId, catalog)}, set ${slot + 1}. Enter kg and reps or a range such as 8–12.`);
+            throw new Error(`${exerciseName(lift.exerciseId, catalog)}, set ${slot + 1}. Enter weight in ${unit} and reps or a range such as 8–12.`);
           }
           if (!load && !reps) return null;
           return {
-            ...(load ? { weightKg: Number(load.replace(',', '.')) } : {}),
+            ...(load ? { weightKg: parseWeightInput(load, unit, original?.weightKg) } : {}),
             ...(range ? { minReps: Number(range[1]) } : {}),
             ...(range?.[2] ? { maxReps: Number(range[2]) } : {}),
           };
@@ -135,9 +140,9 @@ export function RoutinePicker({ routines, catalog, busy, onStart, onSave, onEmpt
                           <Text style={styles.label}>Leave fields blank to use comparable history.</Text>
                           {Array.from({ length: setCount }, (_, slot) => {
                             const target = targets?.[slot];
-                            const values = [String(target?.weightKg ?? ''), target?.maxReps ? `${target.minReps}–${target.maxReps}` : String(target?.minReps ?? '')];
+                            const values = [weightInput(target?.weightKg, unit), target?.maxReps ? `${target.minReps}–${target.maxReps}` : String(target?.minReps ?? '')];
                             const load = exerciseLoad(exerciseId);
-                            const loadLabel = load === 'per-hand' ? 'Kg each' : load === 'bodyweight-plus-added' ? 'Added kg' : 'Kg';
+                            const loadLabel = load === 'per-hand' ? `${unit} each` : load === 'bodyweight-plus-added' ? `Added ${unit}` : `Weight (${unit})`;
                             return <View key={slot} style={styles.row}>
                               <Text style={styles.label}>Set {slot + 1}</Text>
                               {['load', 'reps'].map((field, index) => field === 'load' && load === 'reps-only' ? null : (
@@ -208,7 +213,7 @@ export function RoutinePicker({ routines, catalog, busy, onStart, onSave, onEmpt
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   sheet: { flex: 1, paddingHorizontal: 16, paddingVertical: 10, gap: 10 },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   inline: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
@@ -229,4 +234,4 @@ const styles = StyleSheet.create({
   primaryText: { color: colors.onPrimary, fontWeight: '800', fontSize: 16 },
   inactive: { opacity: 0.5 },
   error: { color: colors.error, fontWeight: '700' },
-});
+}));

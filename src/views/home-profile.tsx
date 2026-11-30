@@ -5,7 +5,7 @@ import Svg, { Circle } from 'react-native-svg';
 
 import { MotionPressable, ReducedMotion, Reveal, motion } from '../motion';
 import { type TrainingLevel } from '../ranking';
-import { colors, depth } from '../theme';
+import { createThemedStyles, useTheme } from '../theme';
 import type { Profile } from '../training-profile';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
@@ -13,6 +13,8 @@ const radius = 39;
 const circumference = 2 * Math.PI * radius;
 
 function TrainingLevelRing({ training }: { training?: TrainingLevel }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const reduced = useContext(ReducedMotion);
   const progress = useRef(new Animated.Value(0)).current;
   const days = training?.days ?? 0;
@@ -58,6 +60,7 @@ export function HomeProfile({ profile, training, onOpen, actionLabel }: {
   onOpen: () => void;
   actionLabel?: string;
 }) {
+  const styles = useStyles();
   return (
     <Reveal change="profile" distance={9} style={styles.card}>
       <View style={styles.header}>
@@ -80,7 +83,7 @@ export function HomeProfile({ profile, training, onOpen, actionLabel }: {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   card: { borderRadius: 30, backgroundColor: colors.chartSurface, padding: 16, boxShadow: depth.raised },
   header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   profile: { flexGrow: 1, flexBasis: '54%', minWidth: 120, gap: 8 },
@@ -99,4 +102,4 @@ const styles = StyleSheet.create({
   levelLabel: { color: colors.chartLine, fontSize: 11, fontWeight: '700' },
   levelValue: { color: colors.chartInk, fontSize: 28, fontWeight: '900', fontVariant: ['tabular-nums'] },
   levelHint: { color: colors.chartInk, fontSize: 12, fontWeight: '600', textAlign: 'center' },
-});
+}));

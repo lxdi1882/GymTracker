@@ -1,3 +1,4 @@
+import { normalizePreferences, type AppPreferences } from '../app-preferences.ts';
 import { checkOpenRoutineSlot, checkRoutine, comparableRoutineHistory, resolveRoutinePlan, routineProfile, completedRoutineExercises, createUnplannedWorkout, swapRoutineExercise, upsertRoutine, type Routine, type RoutineSession, type WorkoutFinishOptions } from '../routines.ts';
 import type { Exercise, ExerciseInput } from '../exercises.ts';
 import { shiftMonth, trainingDay as localDay, type HistoryDay, type HistoryLift, type HistorySession, type HistoryWorkout, type HomeTrainingHistory } from '../history.ts';
@@ -20,7 +21,7 @@ import {
   type WorkoutSet,
 } from '../workout.ts';
 import { initialize, insertExerciseLogs, insertSetEntries } from './schema.ts';
-import { calculateCoverage, checkFrequency, focusFromSettings, isSplit, muscleGoalGains, normalizeMuscleGoals, type CoverageRow, type Muscle, type PlanContext, type Split, type TrainingFocus } from '../training-plan.ts';
+import { calculateCoverage, calculateGoalSubTargets, checkFrequency, focusFromSettings, isSplit, muscleGoalGains, normalizeMuscleGoals, type CoverageRow, type Muscle, type PlanContext, type Split, type TrainingFocus } from '../training-plan.ts';
 import { readExerciseDayStrength, readRankHistory, readTrainingDays } from './rank-queries.ts';
 import { muscleStrengthProgress, workoutMuscleProgress, workoutStrengthRows } from '../strength-rank.ts';
 import { careerRank, compareWorkoutOrder, rankLift, trainingLevel, type RankedDetail } from '../ranking.ts';
@@ -477,7 +478,7 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       `, now.toISOString());
       const bySplit: PlanContext['bySplit'] = {};
       for (const { split, exerciseId } of routines) (bySplit[split] ??= []).push(exerciseId);
-      return { focus, goals, coverage: calculateCoverage(trained, goals), recent: [...new Set(recent.map(({ exerciseId }) => exerciseId))], bySplit };
+      return { focus, goals, coverage: calculateCoverage(trained, goals), subTargetCoverage: calculateGoalSubTargets(trained), recent: [...new Set(recent.map(({ exerciseId }) => exerciseId))], bySplit };
     }),
 
     setTrainingFocus: (focus: TrainingFocus) => queued(async () => {
@@ -675,6 +676,12 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       }
       return saveDraft(draft, clock(), programId, trainingDayId);
     })),
+
+    getAppPreferences: () => queued(async () =>
+      normalizePreferences(JSON.parse(await readTrainingSetting('app_preferences') ?? 'null'))),
+
+    saveAppPreferences: (preferences: AppPreferences) => queued(() =>
+      writeTrainingSetting('app_preferences', preferences)),
 
     getProfile: () => queued(readProfile),
 

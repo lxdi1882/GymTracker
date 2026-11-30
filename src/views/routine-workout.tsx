@@ -7,33 +7,56 @@ import { exerciseLoad, exerciseName, type Exercise } from '../exercises';
 import { MotionPressable, Reveal } from '../motion';
 import { setComparison } from '../progression';
 import { completedRoutineSlots, type RoutineSession, type SetTarget } from '../routines';
-import { colors, depth } from '../theme';
+import { useWeightUnit } from '../weight-unit-context';
+import { formatWeight, parseWeightInput, weightInput, type WeightUnit } from '../weight-units';
+import { createThemedStyles, useTheme } from '../theme';
 import { lastTimedSet, parseSetInput, type WorkoutExercise, type WorkoutSet } from '../workout';
 
 type LogSet = (exerciseId: string, slot: number, set: WorkoutSet) => Promise<boolean>;
 type Field = 'weight' | 'reps' | 'bodyweight';
 type Slot = { exerciseId: string; slot: number; previous?: WorkoutSet; prescription?: SetTarget };
-type SetInput = Record<Field, string> & { weighted: boolean; warmup: boolean };
+type SetInput = Record<Field, string> & {
+  weighted: boolean;
+  warmup: boolean;
+  unit: WeightUnit;
+  weightKg?: number;
+  bodyweightKg?: number;
+};
 
 function inputKey({ exerciseId, slot }: Slot) {
   return `${exerciseId}:${slot}`;
 }
 
-function startingInput({ exerciseId, previous, prescription }: Slot, bodyweight?: number): SetInput {
+function startingInput({ exerciseId, previous, prescription }: Slot, unit: WeightUnit, bodyweightKg?: number): SetInput {
   const load = exerciseLoad(exerciseId);
   const bodyweightLift = load === 'bodyweight-plus-added';
-  const weight = prescription?.weightKg ?? previous?.weightKg ?? (bodyweightLift ? 0 : '');
-  const reps = prescription?.minReps ?? (prescription?.weightKg === undefined || previous?.weightKg === weight ? previous?.reps : undefined);
+  const weightKg = prescription?.weightKg ?? previous?.weightKg ?? (bodyweightLift ? 0 : undefined);
+  const reps = prescription?.minReps ?? (prescription?.weightKg === undefined || previous?.weightKg === weightKg ? previous?.reps : undefined);
   return {
-    weight: String(weight),
+    weight: weightInput(weightKg, unit),
     reps: String(reps ?? ''),
-    bodyweight: String(bodyweight ?? ''),
-    weighted: load !== 'reps-only' && (!bodyweightLift || !!weight),
+    bodyweight: weightInput(bodyweightKg, unit),
+    unit,
+    weightKg,
+    bodyweightKg,
+    weighted: load !== 'reps-only' && (!bodyweightLift || !!weightKg),
     warmup: false,
   };
 }
 
+function convertSetInput(input: SetInput, unit: WeightUnit): SetInput {
+  if (input.unit === unit) return input;
+  const weightKg = parseWeightInput(input.weight, input.unit, input.weightKg);
+  const bodyweightKg = parseWeightInput(input.bodyweight, input.unit, input.bodyweightKg);
+  return {
+    ...input, unit, weightKg, bodyweightKg,
+    weight: Number.isFinite(weightKg) ? weightInput(weightKg, unit) : input.weight,
+    bodyweight: Number.isFinite(bodyweightKg) ? weightInput(bodyweightKg, unit) : input.bodyweight,
+  };
+}
+
 export function useRoutineSetInput(sessionStart: number | undefined, draft: WorkoutExercise[], profileWeight?: number) {
+  const unit = useWeightUnit();
   const [values, setValues] = useState<Record<string, SetInput>>({});
   const [focus, setFocus] = useState<{ slot: Slot; field: Field; replace: boolean }>();
   const bodyweight = draft.flatMap(({ sets }) => sets).findLast((set) => set.bodyweightKg !== undefined)?.bodyweightKg ?? profileWeight;
@@ -43,13 +66,17 @@ export function useRoutineSetInput(sessionStart: number | undefined, draft: Work
     setFocus(undefined);
   }, [sessionStart]);
 
+  function readInput(slot: Slot, input?: SetInput) {
+    return input ? convertSetInput(input, unit) : startingInput(slot, unit, bodyweight);
+  }
+
   function read(slot: Slot) {
-    return values[inputKey(slot)] ?? startingInput(slot, bodyweight);
+    return readInput(slot, values[inputKey(slot)]);
   }
 
   function edit(slot: Slot, patch: Partial<SetInput>) {
     const key = inputKey(slot);
-    setValues((current) => ({ ...current, [key]: { ...(current[key] ?? startingInput(slot, bodyweight)), ...patch } }));
+    setValues((current) => ({ ...current, [key]: { ...readInput(slot, current[key]), ...patch } }));
   }
 
   function open(slot: Slot, field: Field) {
@@ -77,8 +104,8 @@ export function useRoutineSetInput(sessionStart: number | undefined, draft: Work
     let next = replace ? key : current + key;
     if (key === 'delete') next = current.slice(0, -1);
     if (key === '+' || key === '−') {
-      const change = (field === 'weight' ? 2.5 : 1) * (key === '+' ? 1 : -1);
-      next = String(Math.max(field === 'reps' ? 1 : 0, (Number(current) || 0) + change));
+      const change = (field === 'weight' ? (unit === 'lb' ? 5 : 2.5) : 1) * (key === '+' ? 1 : -1);
+      next = String(Number(Math.max(field === 'reps' ? 1 : 0, (Number(current) || 0) + change).toFixed(4)));
     }
     if (next === '.') next = '0.';
     if (next.length > 7) return;
@@ -110,6 +137,9 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, onLog, on
   onJump: (offset: number) => void;
   onReveal: (offset: number) => void;
 }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
+  const unit = useWeightUnit();
   const [invalid, setInvalid] = useState<{ key: string; message: string }>();
   const rowOffsets = useRef<Record<string, number>>({});
   const positions = useRef<Record<string, number>>({});
@@ -137,7 +167,8 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, onLog, on
     let set: WorkoutSet;
     try {
       set = parseSetInput(input.weighted ? input.weight : '0', input.reps, input.warmup,
-        exerciseLoad(slot.exerciseId) === 'bodyweight-plus-added' ? input.bodyweight : '');
+        exerciseLoad(slot.exerciseId) === 'bodyweight-plus-added' ? input.bodyweight : '', unit,
+        { weightKg: input.weighted ? input.weightKg : 0, bodyweightKg: input.bodyweightKg });
     } catch (failure) {
       const field = input.weighted && !/^\d+(?:[.,]\d+)?$/.test(input.weight) ? 'weight' : !/^\d+$/.test(input.reps) || Number(input.reps) < 1 ? 'reps' : exerciseLoad(slot.exerciseId) === 'bodyweight-plus-added' ? 'bodyweight' : 'reps';
       openField(slot, field);
@@ -201,7 +232,7 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, onLog, on
               const fields = weighted ? ['weight', 'reps'] as const : ['reps'] as const;
               const isLatest = latest?.exerciseId === rowExerciseId && latest.set.routineSlot === slot;
               const comparison = saved && isLatest && !inherited
-                ? setComparison(saved, previous ? { sets: [previous] } : null)
+                ? setComparison(saved, previous ? { sets: [previous] } : null, unit)
                 : null;
               return (
                 <View key={slot} onLayout={({ nativeEvent }) => { rowOffsets.current[key] = nativeEvent.layout.y; }} style={styles.setBlock}>
@@ -209,14 +240,14 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, onLog, on
                   {!!prescription && (
                     <Text style={styles.meta}>{prescription.weightKg === undefined || targetReps === undefined
                       ? 'Baseline set'
-                      : `Target · ${load === 'reps-only' ? '' : `${prescription.weightKg} kg${load === 'per-hand' ? ' each' : load === 'bodyweight-plus-added' ? ' added' : ''} × `}${targetReps} reps`}</Text>
+                      : `Target · ${load === 'reps-only' ? '' : `${formatWeight(prescription.weightKg, unit)}${load === 'per-hand' ? ' each' : load === 'bodyweight-plus-added' ? ' added' : ''} × `}${targetReps} reps`}</Text>
                   )}
                   <View style={[styles.setRow, saved && styles.logged]}>
                     <Text accessibilityLabel={`Set ${slot + 1}`} style={styles.slot}>{slot + 1}</Text>
                     {fields.map((field) => {
-                      const label = field === 'reps' ? 'Reps' : load === 'per-hand' ? 'Kg each' : load === 'bodyweight-plus-added' ? 'Added kg' : 'Weight (kg)';
-                      const amount = saved ? (field === 'reps' ? saved.reps : saved.weightKg) : input[field];
-                      const oldAmount = field === 'reps' ? previous?.reps : previous?.weightKg;
+                      const label = field === 'reps' ? 'Reps' : load === 'per-hand' ? `${unit} each` : load === 'bodyweight-plus-added' ? `Added ${unit}` : `Weight (${unit})`;
+                      const amount = saved ? (field === 'reps' ? saved.reps : weightInput(saved.weightKg, unit)) : input[field];
+                      const oldAmount = field === 'reps' ? previous?.reps : previous && weightInput(previous.weightKg, unit);
                       const isPrevious = !saved && oldAmount !== undefined && String(amount) === String(oldAmount);
                       const selected = focused && editor.focus?.field === field;
                       return (
@@ -256,7 +287,7 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, onLog, on
               set.isWarmup && set.routineSlot === undefined ? (
                 <MotionPressable key={index} accessibilityRole="button" accessibilityLabel={`Undo ${name} warm-up ${index + 1}`}
                   onPress={() => onRemove(exerciseId, index)} style={styles.action} disabled={busy}>
-                  <Text style={styles.meta}>Warm-up · {set.weightKg} kg × {set.reps} · Undo</Text>
+                  <Text style={styles.meta}>Warm-up · {formatWeight(set.weightKg, unit)} × {set.reps} · Undo</Text>
                 </MotionPressable>
               ) : null)}
             <MotionPressable accessibilityRole="button" accessibilityLabel={`Add set for ${name}`}
@@ -269,16 +300,16 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, onLog, on
       <MotionPressable accessibilityRole="button" onPress={onAddExercise} disabled={busy} style={styles.secondary}>
         <Text style={styles.accent}>+ Add exercise</Text>
       </MotionPressable>
-      {completed === 0 && (
-        <MotionPressable accessibilityRole="button" onPress={onDiscard} disabled={busy} style={styles.action}>
-          <Text style={styles.meta}>End without saving</Text>
-        </MotionPressable>
-      )}
+      <MotionPressable accessibilityRole="button" onPress={onDiscard} disabled={busy} style={styles.action}>
+        <Text style={styles.meta}>End without saving</Text>
+      </MotionPressable>
     </View>
   );
 }
 
 export function RoutineKeypad({ editor, busy }: { editor: Editor; busy: boolean }) {
+  const styles = useStyles();
+  const unit = useWeightUnit();
   const focus = editor.focus;
   if (!focus) return null;
   const { slot, field } = focus;
@@ -306,7 +337,7 @@ export function RoutineKeypad({ editor, busy }: { editor: Editor; busy: boolean 
           {bodyweightLift && input.weighted && (
             <MotionPressable accessibilityRole="button" accessibilityState={{ selected: field === 'bodyweight' }} disabled={busy}
               onPress={() => editor.open(slot, 'bodyweight')} style={styles.action}>
-              <Text style={styles.accent}>{input.bodyweight ? `${input.bodyweight} kg BW` : 'Set BW'}</Text>
+              <Text style={styles.accent}>{input.bodyweight ? `${input.bodyweight} ${unit} BW` : 'Set BW'}</Text>
             </MotionPressable>
           )}
         </View>
@@ -327,7 +358,7 @@ export function RoutineKeypad({ editor, busy }: { editor: Editor; busy: boolean 
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   list: { gap: 14 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   grow: { flex: 1, gap: 3 },
@@ -361,4 +392,4 @@ const styles = StyleSheet.create({
   digit: { flexBasis: '23%', flexGrow: 1, minHeight: 44, borderRadius: 13, backgroundColor: colors.surfaceHigh, justifyContent: 'center', alignItems: 'center' },
   done: { flexBasis: '48%', flexGrow: 1, minHeight: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary },
   doneText: { color: colors.onPrimary, fontSize: 16, fontWeight: '800' },
-});
+}));

@@ -1,9 +1,10 @@
+import { normalizePreferences, type AppPreferences } from './app-preferences.ts';
 import { checkOpenRoutineSlot, checkRoutine, comparableRoutineHistory, resolveRoutinePlan, routineProfile, completedRoutineExercises, createUnplannedWorkout, swapRoutineExercise, upsertRoutine, type Routine, type RoutineSession, type WorkoutFinishOptions } from './routines.ts';
 import { muscleStrengthProgress, workoutMuscleProgress, workoutStrengthRows } from './strength-rank.ts';
 import { highlightSet, trainingDay, type HistoryDay, type HistorySession, type HistoryWorkout, type HomeTrainingHistory } from './history.ts';
 import { estimateStrength, liftPlotSlots, liftRangeStart, liftTrendLimit, type LiftMetric, type LiftPerformance, type LiftPerformancePoint, type LiftRange, type LiftRecords, type LiftTrendPoint, weekBoundaries, weeklyProgress, type StrengthChange, type StrengthRecord } from './progression.ts';
 import { careerRank, compareWorkoutOrder, rankedSummary, rankHistoryFromWorkouts, rankLift, trainingLevel, type RankedDetail } from './ranking.ts';
-import { calculateCoverage, checkFrequency, defaultFocus, isSplit, muscleGoalGains, normalizeMuscleGoals, type CoverageRow, type Muscle, type PlanContext, type SavedGoals, type Split, type TrainingFocus } from './training-plan.ts';
+import { calculateCoverage, calculateGoalSubTargets, checkFrequency, defaultFocus, isSplit, muscleGoalGains, normalizeMuscleGoals, type CoverageRow, type Muscle, type PlanContext, type SavedGoals, type Split, type TrainingFocus } from './training-plan.ts';
 import { exercises } from './exercises.ts';
 import { assessWorkout, badgesFromHistory, legacyBenchmarkVersion, profileLiftHistory, type AssessmentWorkout, type SessionAssessment, type SessionResult } from './workout-results.ts';
 import { defaultProfile, profileContext, updateProfile, type Profile, type ProfileAction } from './training-profile.ts';
@@ -418,8 +419,9 @@ export async function loadTrainingPlan(): Promise<PlanContext> {
     if (index < 24) for (const exerciseId of workingIds) recent.add(exerciseId);
   }
   const goals = normalizeMuscleGoals(state.goals ?? {});
-  const coverage = calculateCoverage(weeklyCoverageRows(workouts, now), goals);
-  return { focus: state.focus ?? defaultFocus, goals, coverage, recent: [...recent], bySplit };
+  const trained = weeklyCoverageRows(workouts, now);
+  return { focus: state.focus ?? defaultFocus, goals, coverage: calculateCoverage(trained, goals),
+    subTargetCoverage: calculateGoalSubTargets(trained), recent: [...recent], bySplit };
 }
 
 export async function saveTrainingFocus(focus: TrainingFocus) {
@@ -445,6 +447,16 @@ export async function saveHistorySplit(id: string, split: Split | null) {
 
 function workoutStrengthHistory(workouts: Workout[]) {
   return workouts.flatMap((workout) => workoutStrengthRows(workoutDay(workout), workout.exercises));
+}
+
+const preferencesKey = 'gym-tracker:app-preferences';
+
+export async function loadAppPreferences() {
+  return normalizePreferences(JSON.parse(localStorage.getItem(preferencesKey) ?? 'null'));
+}
+
+export async function saveAppPreferences(preferences: AppPreferences) {
+  localStorage.setItem(preferencesKey, JSON.stringify(preferences));
 }
 
 export async function loadProfile() {
@@ -556,7 +568,11 @@ export async function swapActiveRoutineExercise(from: string, to: string) {
 
 export async function discardRoutine() {
   const state = readLog();
-  writeLog({ workouts: state.workouts, draft: [], goals: state.goals, routines: state.routines });
+  state.draft = [];
+  delete state.activeRoutine;
+  delete state.focus;
+  delete state.startedAt;
+  writeLog(state);
 }
 
 export async function loadHistoryWorkoutPp(id: string) {

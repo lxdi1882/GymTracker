@@ -8,7 +8,9 @@ import { ExercisePicker } from '../exercise-picker';
 import { exerciseName, type Exercise } from '../exercises';
 import { dateForDay } from '../history';
 import { liftRangeStart, type LiftChartTarget, type LiftMetric, type LiftPerformancePoint, type LiftRange } from '../progression';
-import { colors, depth } from '../theme';
+import { useWeightUnit } from '../weight-unit-context';
+import { displayWeight, formatWeight } from '../weight-units';
+import { createThemedStyles, useTheme } from '../theme';
 import { useLiftTrend } from '../view-models/use-lift-trend';
 import { describePersonalTarget, describeWorkingSet, type LiftHistory } from '../workout-results';
 
@@ -33,6 +35,9 @@ function StrengthChart({ points, selected, onSelect }: {
   selected: LiftPerformancePoint;
   onSelect: (id: string) => void;
 }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
+  const unit = useWeightUnit();
   const [width, setWidth] = useState(0);
   const [pressedId, setPressedId] = useState<string>();
   const values = points.map(({ value }) => value);
@@ -69,14 +74,14 @@ function StrengthChart({ points, selected, onSelect }: {
   return (
     <View style={styles.plot}>
       <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
-        <Svg width="100%" height={plotHeight} viewBox={`0 0 ${viewBoxWidth} ${viewBoxHeight}`} aria-label="Lift performance in kilograms, ordered by workout date">
+        <Svg width="100%" height={plotHeight} viewBox={`0 0 ${viewBoxWidth} ${viewBoxHeight}`} aria-label={`Lift performance in ${unit === 'lb' ? 'pounds' : 'kilograms'}, ordered by workout date`}>
           {[max, (max + min) / 2, min].map((value, index) => {
             const y = top + index * (bottom - top) / 2;
             return (
               <G key={index}>
                 <Line x1={left} x2={right} y1={y} y2={y} stroke={colors.chartGrid} strokeWidth={1} />
                 <SvgText x={left - 8} y={y + 4} textAnchor="end" fontSize={12} fill={colors.chartInk}>
-                  {scoreFormat.format(value)}
+                  {scoreFormat.format(displayWeight(value, unit))}
                 </SvgText>
               </G>
             );
@@ -127,6 +132,7 @@ function ChartCursor({ x, y, top, height, radius }: {
   height: number;
   radius: number;
 }) {
+  const styles = useStyles();
   const reduced = useContext(ReducedMotion);
   const position = useRef(new Animated.ValueXY({ x, y })).current;
 
@@ -162,6 +168,7 @@ function FilterGroup<T extends string>({ options, value, onChange, label }: {
   onChange: (value: T) => void;
   label: string;
 }) {
+  const styles = useStyles();
   return (
     <View style={styles.filters} accessibilityRole="tablist" accessibilityLabel={label}>
       {options.map((option) => (
@@ -189,6 +196,9 @@ export function ProgressScreen({ catalog, exerciseId, liftHistory, target, revis
   onExercise: (id: string) => void;
   onHistory: (day: string, workoutId: string) => void;
 }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
+  const unit = useWeightUnit();
   const [choosing, setChoosing] = useState(false);
   const [metric, setMetric] = useState<LiftMetric>(target?.metric ?? 'strength');
   const [range, setRange] = useState<LiftRange>(() => {
@@ -215,10 +225,10 @@ export function ProgressScreen({ catalog, exerciseId, liftHistory, target, revis
       {liftHistory && (
         <View style={styles.milestone}>
           <Text accessibilityRole="header" style={styles.recentTitle}>Next personal best</Text>
-          <Text style={styles.milestoneTarget}>{describePersonalTarget(liftHistory)}</Text>
+          <Text style={styles.milestoneTarget}>{describePersonalTarget(liftHistory, unit)}</Text>
           <Text style={styles.muted}>Best so far · {describeWorkingSet(liftHistory.exerciseId, {
             weightKg: liftHistory.weightKg, reps: liftHistory.weightKg ? liftHistory.reps : liftHistory.bestReps,
-          })}</Text>
+          }, unit)}</Text>
         </View>
       )}
       {exerciseId && (
@@ -247,11 +257,14 @@ function TrendPanel({ exerciseId, metric, range, focusId, revision, onMetric, on
   onRange: (range: LiftRange) => void;
   onHistory: (day: string, workoutId: string) => void;
 }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
+  const unit = useWeightUnit();
   const trend = useLiftTrend(exerciseId, metric, range, focusId, revision);
   const { points, records, selected, displayMetric, displayRange } = trend;
   const first = points?.[0];
   const last = points?.at(-1);
-  const delta = first && last ? Math.round((last.value - first.value) * 10) / 10 : 0;
+  const delta = first && last ? Math.round(displayWeight(last.value - first.value, unit) * 10) / 10 : 0;
   const focus = selected ? points?.indexOf(selected) ?? -1 : -1;
   const choosePoint = (index: number) => {
     const point = points?.[index];
@@ -266,14 +279,14 @@ function TrendPanel({ exerciseId, metric, range, focusId, revision, onMetric, on
             <Text style={styles.chartLabel}>{displayMetric === 'strength' ? 'Estimated strength' : 'Top weight'}</Text>
             {selected && (
               <Reveal change={`${displayMetric}:${selected.id}`} distance={5}>
-                <Text style={styles.value}>{scoreFormat.format(selected.value)} kg</Text>
+                <Text style={styles.value}>{formatWeight(selected.value, unit, scoreFormat)}</Text>
               </Reveal>
             )}
           </View>
           {points && points.length > 1 && (
             <View style={[styles.trendBadge, delta < 0 && styles.downBadge]}>
               <Text style={[styles.trendText, delta < 0 && styles.downText]}>
-                {delta > 0 ? '+' : ''}{scoreFormat.format(delta)} kg
+                {delta > 0 ? '+' : ''}{scoreFormat.format(delta || 0)} {unit}
               </Text>
             </View>
           )}
@@ -293,7 +306,7 @@ function TrendPanel({ exerciseId, metric, range, focusId, revision, onMetric, on
               <MotionPressable accessibilityRole="button"
                 accessibilityLabel={`Open workout from ${dateFormat.format(dateForDay(selected.day))} in History`}
                 onPress={() => onHistory(selected.day, selected.id)} style={styles.selectedSet}>
-                <Text style={styles.chartLabel}>{dateFormat.format(dateForDay(selected.day))} · {selected.weightKg} kg × {selected.reps}</Text>
+                <Text style={styles.chartLabel}>{dateFormat.format(dateForDay(selected.day))} · {formatWeight(selected.weightKg, unit)} × {selected.reps}</Text>
                 <MaterialCommunityIcons name="arrow-top-right" size={15} color={colors.chartInk} accessible={false} />
               </MotionPressable>
               <View style={styles.pointSteps}>
@@ -337,11 +350,11 @@ function TrendPanel({ exerciseId, metric, range, focusId, revision, onMetric, on
         <View style={styles.records}>
           <View style={[styles.record, styles.bestRecord]}>
             <Text style={[styles.recordLabel, styles.bestText]}>Best estimate</Text>
-            <Text style={[styles.recordValue, styles.bestText]}>{records.bestEstimate === null ? '—' : `${scoreFormat.format(records.bestEstimate)} kg`}</Text>
+            <Text style={[styles.recordValue, styles.bestText]}>{records.bestEstimate === null ? '—' : formatWeight(records.bestEstimate, unit, scoreFormat)}</Text>
           </View>
           <View style={styles.record}>
             <Text style={styles.recordLabel}>Heaviest set</Text>
-            <Text style={styles.recordValue}>{records.heaviestWeight === null ? '—' : `${scoreFormat.format(records.heaviestWeight)} kg`}</Text>
+            <Text style={styles.recordValue}>{records.heaviestWeight === null ? '—' : formatWeight(records.heaviestWeight, unit, scoreFormat)}</Text>
           </View>
         </View>
       ) : records === null && <Text style={styles.muted}>Records are temporarily unavailable.</Text>}
@@ -358,7 +371,7 @@ function TrendPanel({ exerciseId, metric, range, focusId, revision, onMetric, on
               style={[styles.recentRow, point.id === selected?.id && styles.recentSelected]}
             >
               <Text style={styles.muted}>{dateFormat.format(dateForDay(point.day))}</Text>
-              <Text style={styles.set}>{point.weightKg} kg × {point.reps}</Text>
+              <Text style={styles.set}>{formatWeight(point.weightKg, unit)} × {point.reps}</Text>
             </MotionPressable>
           ))}
         </View>
@@ -367,7 +380,7 @@ function TrendPanel({ exerciseId, metric, range, focusId, revision, onMetric, on
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   milestone: { paddingHorizontal: 16, paddingVertical: 12, gap: 4, borderRadius: 20, backgroundColor: colors.surfaceHigh },
   milestoneTarget: { color: colors.primary, fontSize: 16, fontWeight: '800' },
   picker: { minHeight: 56, paddingHorizontal: 15, paddingVertical: 9, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, borderRadius: 18, backgroundColor: colors.primaryContainer, boxShadow: depth.compact },
@@ -410,4 +423,4 @@ const styles = StyleSheet.create({
   recentRow: { minHeight: 48, paddingHorizontal: 10, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 6, borderRadius: 12 },
   recentSelected: { backgroundColor: colors.surfaceHigh },
   set: { color: colors.onSurface, fontSize: 15, fontWeight: '700' },
-});
+}));

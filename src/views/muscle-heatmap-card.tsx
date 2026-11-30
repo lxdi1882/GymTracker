@@ -5,7 +5,7 @@ import Svg, { Circle, G, Path } from 'react-native-svg';
 import type { Exercise } from '../exercises';
 import { MotionPressable } from '../motion';
 import { heatmapRegions, muscleHeatmap, type HeatmapCounts, type HeatmapRegion } from '../muscle-heatmap';
-import { colors, depth } from '../theme';
+import { createThemedStyles, useTheme } from '../theme';
 
 type Shape = [HeatmapRegion, string];
 
@@ -48,7 +48,16 @@ type BodySide = (typeof bodySides)[number];
 
 const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 });
 const setNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
-const shareOpacity = (share: number) => share ? 0.18 + 0.82 * Math.sqrt(share) : 0;
+
+function heatmapFill(share: number, colors: ReturnType<typeof useTheme>['colors']) {
+  if (share === 0) return { color: colors.surfaceHigh, opacity: 1 };
+  const intensity = Math.sqrt(share);
+  const hue = 42 - 25 * intensity;
+  return {
+    color: `hsl(${hue}, ${colors.heatmapSaturation}%, ${colors.heatmapLightness}%)`,
+    opacity: 0.3 + 0.7 * intensity,
+  };
+}
 
 function BodyDiagram({ side, shares, selected, onSelect, height, single }: {
   side: BodySide;
@@ -58,6 +67,8 @@ function BodyDiagram({ side, shares, selected, onSelect, height, single }: {
   height: number;
   single: boolean;
 }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   return (
     <View style={[styles.figure, single && styles.singleFigure]} aria-hidden importantForAccessibility="no-hide-descendants">
       <Svg width="100%" height={height} viewBox="0 0 100 208" accessible={false}>
@@ -66,10 +77,9 @@ function BodyDiagram({ side, shares, selected, onSelect, height, single }: {
           <G key={String(mirrored)} transform={mirrored ? 'translate(100 0) scale(-1 1)' : undefined}>
             <Path d={outline} fill={colors.outlineVariant} />
             {bodyViews[side].map(([region, path]) => {
-              const share = shares.get(region) ?? 0;
+              const fill = heatmapFill(shares.get(region) ?? 0, colors);
               return (
-                <Path key={region} d={path} fill={share ? colors.primary : colors.surfaceHigh}
-                  fillOpacity={share ? shareOpacity(share) : 1}
+                <Path key={region} d={path} fill={fill.color} fillOpacity={fill.opacity}
                   stroke={selected === region ? colors.onPrimaryContainer : colors.surface}
                   strokeWidth={selected === region ? 2 : 1}
                   onPress={() => onSelect(region)} />
@@ -91,6 +101,8 @@ export function MuscleHeatmapCard({ title, counts, catalog, compact = false, emp
   empty: string;
   controls?: ReactNode;
 }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
   const { width, height } = useWindowDimensions();
   const single = width < 480;
   const figureHeight = single ? Math.min(compact ? 312 : 336, Math.max(224, height * 0.5)) : compact ? 224 : 252;
@@ -148,14 +160,17 @@ export function MuscleHeatmapCard({ title, counts, catalog, compact = false, emp
             </View>
           )}
           <View style={styles.legend} aria-hidden>
-            {[0, 0.25, 0.5, 1].map((share) => (
-              <View key={share} style={styles.swatch}>
-                <View style={styles.swatchTrack}>
-                  <View style={[styles.swatchColor, { opacity: shareOpacity(share) }]} />
+            {[0, 0.1, 0.5, 1].map((share) => {
+              const fill = heatmapFill(share, colors);
+              return (
+                <View key={share} style={styles.swatch}>
+                  <View style={styles.swatchTrack}>
+                    <View style={[styles.swatchColor, { backgroundColor: fill.color, opacity: fill.opacity }]} />
+                  </View>
+                  <Text style={styles.caption}>{percent.format(share)}</Text>
                 </View>
-                <Text style={styles.caption}>{percent.format(share)}</Text>
-              </View>
-            ))}
+              );
+            })}
           </View>
           <View style={styles.regions}>
             {map.regions.map(({ region, share }) => (
@@ -173,7 +188,7 @@ export function MuscleHeatmapCard({ title, counts, catalog, compact = false, emp
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   card: { borderRadius: 24, padding: 16, gap: 8, backgroundColor: colors.surfaceContainer, boxShadow: depth.compact },
   title: { color: colors.onSurface, fontSize: 18, fontWeight: '800' },
   caption: { color: colors.onSurfaceVariant, fontSize: 13, fontWeight: '600' },
@@ -184,12 +199,13 @@ const styles = StyleSheet.create({
   sideControl: { minWidth: 88, alignItems: 'center', flexShrink: 1 },
   legend: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, paddingBottom: 4 },
   swatch: { alignItems: 'center', minWidth: 38, gap: 3 },
-  swatchTrack: { width: '100%', height: 6, borderRadius: 3, backgroundColor: colors.outlineVariant, overflow: 'hidden' },
-  swatchColor: { flex: 1, backgroundColor: colors.primary },
+  swatchTrack: { width: '100%', height: 6, borderRadius: 3, borderWidth: 1, borderColor: colors.outlineVariant,
+    backgroundColor: colors.outlineVariant, overflow: 'hidden' },
+  swatchColor: { flex: 1 },
   regions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   region: { minHeight: 48, maxWidth: '100%', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6,
     justifyContent: 'center', backgroundColor: colors.surfaceHigh },
   regionSelected: { backgroundColor: colors.primaryContainer },
   regionLabel: { fontSize: 13, fontWeight: '800', color: colors.onPrimaryContainer },
   detail: { borderRadius: 16, padding: 12, gap: 6, backgroundColor: colors.surfaceHigh },
-});
+}));

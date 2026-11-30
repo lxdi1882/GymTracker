@@ -45,6 +45,21 @@ async function sandbox(t) {
   return { db, sql, store, setNow: (time) => { now = time; } };
 }
 
+test('app preferences persist separately from the existing profile and workout draft', async (t) => {
+  const { sql, store } = await sandbox(t);
+  assert.deepEqual(await store.getAppPreferences(), { theme: 'system', weightUnit: 'kg', reduceMotion: false });
+
+  const preferences = { theme: 'dark', weightUnit: 'lb', reduceMotion: true };
+  await store.changeProfile({ type: 'haptics', enabled: false });
+  await store.addSet(squat, set(25));
+  await store.saveAppPreferences(preferences);
+
+  const reopened = await createWorkoutRepository(sql);
+  assert.deepEqual(await reopened.getAppPreferences(), preferences);
+  assert.equal((await reopened.getProfile()).haptics, false);
+  assert.deepEqual((await reopened.loadWorkoutLog()).draft, [{ exerciseId: squat, sets: [set(25)] }]);
+});
+
 test('migrates existing phone history and drafts once across SQLite restarts', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'gym-workout-test-'));
   t.after(() => rm(directory, { recursive: true, force: true }));

@@ -9,14 +9,14 @@ import { MotionPressable, ReducedMotion, motion, nativeMotion } from '../motion'
 import { workoutHeatmapCounts } from '../muscle-heatmap';
 import type { TrainingLevel } from '../ranking';
 import { describeBadgeTarget, describeHighlight, describeSessionGrade, describeWorkingSet, type SessionResult } from '../workout-results';
-import { colors, depth } from '../theme';
+import { useWeightUnit } from '../weight-unit-context';
+import { formatWeight } from '../weight-units';
+import { createThemedStyles, useTheme } from '../theme';
 import { formatSessionMinutes, workingVolume } from '../workout';
 import { MuscleGoalReveal } from './muscle-goal-reveal';
 import { MuscleHeatmapCard } from './muscle-heatmap-card';
 import { WorkoutSetReplay, type ReplayVolume } from './workout-set-replay';
 
-const volumeFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
-const formatVolume = (value: number) => volumeFormat.format(value);
 const replayDelay = 330;
 const revealDelay = 1970;
 
@@ -24,6 +24,7 @@ function LevelProgress({ training, newTrainingDay }: {
   training: TrainingLevel;
   newTrainingDay: boolean;
 }) {
+  const styles = useStyles();
   const reduced = useContext(ReducedMotion);
   const { level, days, daysToNext } = training;
   const rollover = newTrainingDay && days === 0 && level > 1;
@@ -77,6 +78,7 @@ function LevelProgress({ training, newTrainingDay }: {
 }
 
 function AfterVolume({ children }: { children: ReactNode }) {
+  const styles = useStyles();
   const reduced = useContext(ReducedMotion);
   const progress = useRef(new Animated.Value(reduced ? 1 : 0)).current;
   useLayoutEffect(() => {
@@ -106,6 +108,7 @@ function ResultMedal({ children, label, bigWin }: {
   label: string;
   bigWin: boolean;
 }) {
+  const styles = useStyles();
   const reduced = useContext(ReducedMotion);
   const value = useRef(new Animated.Value(reduced ? 1 : 0)).current;
   useLayoutEffect(() => {
@@ -144,6 +147,7 @@ function ResultVolume({ progress, total, style }: {
   total: number;
   style: StyleProp<TextStyle>;
 }) {
+  const unit = useWeightUnit();
   const reduced = useContext(ReducedMotion);
   const animate = !reduced && Number.isFinite(total);
   const { target, duration } = progress;
@@ -181,8 +185,8 @@ function ResultVolume({ progress, total, style }: {
 
   return (
     <Animated.Text accessible style={[style, { transform: [{ scale }] }]}
-      accessibilityLabel={`Volume lifted, ${formatVolume(total)} kg`}>
-      {formatVolume(animate ? value : total)} kg
+      accessibilityLabel={`Volume lifted, ${formatWeight(total, unit)}`}>
+      {formatWeight(animate ? value : total, unit)}
     </Animated.Text>
   );
 }
@@ -193,6 +197,9 @@ export function SessionResults({ result, catalog, onClose, onHistory }: {
   onClose: () => void;
   onHistory: () => void;
 }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
+  const unit = useWeightUnit();
   const reduced = useContext(ReducedMotion);
   const [settled, setSettled] = useState(reduced);
   const [summaryRevealed, setSummaryRevealed] = useState(false);
@@ -215,7 +222,7 @@ export function SessionResults({ result, catalog, onClose, onHistory }: {
   const heatmapCounts = useMemo(() => workoutHeatmapCounts(result.workout.exercises), [result.workout.exercises]);
   const bigWin = result.grade === 'S' || result.grade === 'SS';
   const featuredBadge = result.badgeChanges.find(({ previous }) => previous) ?? result.badgeChanges[0];
-  const badgeTarget = featuredBadge && describeBadgeTarget(featuredBadge);
+  const badgeTarget = featuredBadge && describeBadgeTarget(featuredBadge, unit);
   const highlights = [...result.highlights].sort((a, b) => Number(a.kind === 'weight') - Number(b.kind === 'weight'));
   const featuredRecord = highlights[0];
   const firstWorking = result.workout.exercises.find(({ sets }) => sets.some((set) => !set.isWarmup));
@@ -226,7 +233,7 @@ export function SessionResults({ result, catalog, onClose, onHistory }: {
     ? featuredBadge.previous
       ? `${featuredBadge.previous} → ${featuredBadge.name}`
       : `First placement · ${featuredBadge.name}`
-    : featuredRecord ? describeHighlight(featuredRecord, name)
+    : featuredRecord ? describeHighlight(featuredRecord, name, unit)
       : firstWorking ? `${name(firstWorking.exerciseId)} · ${firstLiftSets} working ${firstLiftSets === 1 ? 'set' : 'sets'} logged`
         : 'Warm-up saved';
 
@@ -276,11 +283,11 @@ export function SessionResults({ result, catalog, onClose, onHistory }: {
               <AfterVolume>
                 <Text accessibilityRole="header" style={styles.strong}>{headline}</Text>
                 {featuredBadge && <Text style={styles.meta}>{name(featuredBadge.exerciseId)}
-                  {featuredBadge.set ? ` · ${describeWorkingSet(featuredBadge.exerciseId, featuredBadge.set)}` : ''}
+                  {featuredBadge.set ? ` · ${describeWorkingSet(featuredBadge.exerciseId, featuredBadge.set, unit)}` : ''}
                 </Text>}
                 {badgeTarget && <Text style={styles.meta}>{badgeTarget}</Text>}
                 {highlights.filter((highlight) => featuredBadge || highlight !== featuredRecord).map((highlight) => (
-                  <Text key={`${highlight.exerciseId}:${highlight.kind}`} style={styles.meta}>{describeHighlight(highlight, name)}</Text>
+                  <Text key={`${highlight.exerciseId}:${highlight.kind}`} style={styles.meta}>{describeHighlight(highlight, name, unit)}</Text>
                 ))}
                 {result.badgeChanges.filter((badge) => badge !== featuredBadge).map((badge) => (
                   <Text key={badge.exerciseId} style={styles.meta}>{name(badge.exerciseId)} · {badge.previous ? `${badge.previous} → ` : 'First placement · '}{badge.name}</Text>
@@ -314,6 +321,7 @@ export function SessionResults({ result, catalog, onClose, onHistory }: {
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
+  const styles = useStyles();
   return (
     <View style={styles.stat}>
       <Text style={styles.statValue}>{value}</Text>
@@ -322,7 +330,7 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   sheet: { flex: 1, paddingTop: 14, paddingHorizontal: 16 },
   resultBody: { gap: 12, paddingBottom: 10 },
   sessionHero: { borderRadius: 32, backgroundColor: colors.chartSurface, padding: 17, gap: 12, boxShadow: depth.compact },
@@ -361,4 +369,4 @@ const styles = StyleSheet.create({
   primaryLabel: { color: colors.onPrimary, fontSize: 16, fontWeight: '800' },
   secondaryButton: { backgroundColor: colors.primaryContainer },
   secondaryLabel: { color: colors.onPrimaryContainer, fontSize: 16, fontWeight: '800' },
-});
+}));

@@ -4,7 +4,7 @@ import {
 } from 'react-native';
 
 import { MotionPressable, ReducedMotion, motion, nativeMotion } from './motion';
-import { colors } from './theme';
+import { createThemedStyles } from './theme';
 
 type Dismiss = (afterClose?: () => void) => void;
 
@@ -15,6 +15,7 @@ export function MotionSheet({ children, onClose, expanded = false, compact = fal
   compact?: boolean;
   busy?: boolean;
 }) {
+  const styles = useStyles();
   const reduced = useContext(ReducedMotion);
   const [closing, setClosing] = useState(false);
   const closingRef = useRef(false);
@@ -65,10 +66,10 @@ export function MotionSheet({ children, onClose, expanded = false, compact = fal
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'flex-end' },
   scrim: { ...StyleSheet.absoluteFill, backgroundColor: colors.scrim },
   sheet: { backgroundColor: colors.surfaceContainer, borderTopLeftRadius: 32, borderTopRightRadius: 32, height: '72%', width: '100%', maxWidth: 600, alignSelf: 'center' },
   expanded: { height: '91%' },
   compact: { height: undefined, maxHeight: '75%' },
-});
+}));
