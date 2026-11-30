@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { exerciseLoad, exercises, matchesExerciseSearch } from '../src/exercises.ts';
-import { calculateCoverage, calculateGoalSubTargets, exerciseGoalMuscles, nextWorkoutLift, normalizeMuscleGoals, suggestExerciseSwaps, workoutShortcuts } from '../src/training-plan.ts';
+import { calculateCoverage, calculateGoalSubTargets, exerciseGoalMuscles, goalAreaNames, nextWorkoutLift, normalizeMuscleGoals, recommendRoutine, routineGoalMuscles, suggestExerciseSwaps, weeklyMuscleProgress, workoutShortcuts } from '../src/training-plan.ts';
 
 test('one-tap shortcuts keep a busy station reachable and retain the previous split order', () => {
   const a = 'barbell-bench-press';
@@ -48,6 +48,31 @@ test('chest sub-targets deduplicate training days independently of the whole-che
   ]);
   assert.deepEqual(details.core, [{ name: 'Abs', count: 0 }, { name: 'Obliques', count: 1 }]);
   assert.equal(calculateCoverage(rows, {}).find(({ muscle }) => muscle === 'chest').count, 2);
+});
+
+test('routine recommendations use distinct muscles and only credit goals that can advance today', () => {
+  const catalog = new Map(exercises.map((exercise) => [exercise.id, exercise]));
+  const routine = (id, exerciseIds) => ({ id, name: id, lifts: exerciseIds.map((exerciseId) => ({ exerciseId, setCount: 3 })) });
+  const legs = routine('Leg Day', ['barbell-squat', 'leg-press-machine', 'hamstring-curls']);
+  const push = routine('Push Day', ['barbell-bench-press', 'lateral-raise']);
+  const pull = routine('Pull Day', ['lat-pulldown-machine']);
+  const day = '2026-11-25';
+  const rows = [
+    { ...catalog.get('barbell-squat'), day },
+    { ...catalog.get('hamstring-curls'), day: '2026-11-24' },
+    { ...catalog.get('barbell-bench-press'), day: '2026-11-23' },
+    { ...catalog.get('lateral-raise'), day: '2026-11-23' },
+  ];
+  const goals = { chest: 1, lats: 0, 'side-delts': 3 };
+  const plan = weeklyMuscleProgress(rows, goals, day);
+  assert.deepEqual(routineGoalMuscles(legs, catalog), ['quads', 'hamstrings']);
+  assert.deepEqual(goalAreaNames(routineGoalMuscles(legs, catalog)), ['Legs']);
+  assert.deepEqual(plan.trainedToday, ['quads']);
+  assert.equal(recommendRoutine([legs, push, pull], catalog, plan).routine, push);
+  assert.deepEqual(recommendRoutine([legs, pull], catalog, plan).muscles, ['hamstrings']);
+  assert.equal(recommendRoutine([pull], catalog, plan), undefined);
+  const tomorrow = weeklyMuscleProgress(rows, goals, '2026-11-26');
+  assert.deepEqual(recommendRoutine([push, legs], catalog, tomorrow).muscles, ['quads', 'hamstrings']);
 });
 
 test('back goals follow catalog targets and count supporting work separately', () => {

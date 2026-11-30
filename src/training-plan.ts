@@ -1,4 +1,5 @@
 import type { Exercise } from './exercises.ts';
+import type { Routine } from './routines.ts';
 import type { WorkoutExercise } from './workout.ts';
 
 export const muscles = [
@@ -8,6 +9,19 @@ export const muscles = [
 ] as const;
 export type Muscle = (typeof muscles)[number][0];
 export const muscleName = Object.fromEntries(muscles) as Record<Muscle, string>;
+
+export const goalAreas: { name: string; muscles: Muscle[]; subTargets?: 'chest' | 'core' }[] = [
+  { name: 'Chest', muscles: ['chest'], subTargets: 'chest' },
+  { name: 'Back', muscles: ['lats', 'upper-back', 'lower-back'] },
+  { name: 'Shoulders', muscles: ['front-delts', 'side-delts', 'rear-delts'] },
+  { name: 'Arms', muscles: ['biceps', 'triceps', 'forearms'] },
+  { name: 'Legs', muscles: ['quads', 'adductors', 'hamstrings', 'glutes', 'calves'] },
+  { name: 'Core', muscles: ['core'], subTargets: 'core' },
+];
+
+export function goalAreaNames(covered: readonly Muscle[]) {
+  return goalAreas.filter(({ muscles }) => muscles.some((muscle) => covered.includes(muscle))).map(({ name }) => name);
+}
 
 const push = ['chest', 'front-delts', 'side-delts', 'triceps'] as const;
 const torsoBack = ['lats', 'upper-back'] as const;
@@ -37,6 +51,8 @@ type GoalSubTarget = { name: string; count: number };
 export type PlanContext = {
   focus: TrainingFocus;
   goals: Goals;
+  day: string;
+  trainedToday: Muscle[];
   coverage: Coverage[];
   subTargetCoverage: Record<'chest' | 'core', GoalSubTarget[]>;
   recent: string[];
@@ -187,6 +203,38 @@ export function muscleGoalGains(previous: CoverageRow[], workout: CoverageRow[],
     const prior = before.get(muscle) ?? 0;
     return target > 0 && count > prior ? [{ muscle, before: prior, after: count, target }] : [];
   });
+}
+
+export function weeklyMuscleProgress(rows: CoverageRow[], goals: Goals, day: string) {
+  return {
+    day,
+    trainedToday: [...new Set(rows.filter((row) => row.day === day).flatMap(exerciseGoalMuscles))],
+    coverage: calculateCoverage(rows, goals),
+    subTargetCoverage: calculateGoalSubTargets(rows),
+  };
+}
+
+export function routineGoalMuscles(routine: Routine, catalog: ReadonlyMap<string, Exercise>) {
+  return [...new Set(routine.lifts.flatMap(({ exerciseId }) => {
+    const exercise = catalog.get(exerciseId);
+    return exercise ? exerciseGoalMuscles(exercise) : [];
+  }))];
+}
+
+export function recommendRoutine(routines: Routine[], catalog: ReadonlyMap<string, Exercise>, plan: Pick<PlanContext, 'coverage' | 'trainedToday'>) {
+  const trained = new Set(plan.trainedToday);
+  const due = plan.coverage.filter(({ muscle, count, target }) => count < target && !trained.has(muscle));
+  let best: { routine: Routine; muscles: Muscle[]; score: number } | undefined;
+  for (const routine of routines) {
+    const covered = new Set(routineGoalMuscles(routine, catalog));
+    const matched = due.filter(({ muscle }) => covered.has(muscle));
+    if (!matched.length) continue;
+    const score = matched.reduce((total, { count, target }) => total + (target - count) / target, 0);
+    if (!best || score > best.score || (score === best.score && matched.length > best.muscles.length)) {
+      best = { routine, muscles: matched.map(({ muscle }) => muscle), score };
+    }
+  }
+  return best;
 }
 
 export function suggestedSplit(coverage: Coverage[]) {

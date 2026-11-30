@@ -69,7 +69,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
   const styles = useStyles();
   const {
     tab, draft, draftState, lastTimed, catalog, routes, activeRoute, backTab, goBack, historyRevision, onHistoryChanged, chooseProgressExercise, totalSets, recap, draftSummary,
-    loaded, busy, error, progressFailed, trainingPlan, trainingPlanFailed, retryTrainingPlan, changeGoal,
+    loaded, busy, error, progressFailed, trainingPlan, trainingPlanFailed, routineGoals, retryTrainingPlan, changeGoal,
     profile, trainingProfile, saveProfile, sessionResult, closeSessionResult,
     currentWeek, weeklyWorkouts, weeklyWorkoutsFailed, retryWeeklyWorkouts, changeWeeklyWorkoutGoal,
     selectTab, openSettings, openWorkout, openHistory, openProgress, openGraphExercises, openMuscleSplit, openMuscleGoals, removeSet, finishWorkout,
@@ -371,7 +371,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
               busy={busy} error={error} onRemove={removeSet} onClose={() => setShowLog(false)} />
           )}
           {routinePicker && (
-            <RoutinePicker routines={routines} catalog={catalog} busy={busy} onStart={beginRoutine}
+            <RoutinePicker routines={routines} catalog={catalog} goals={routineGoals} busy={busy} onStart={beginRoutine}
               onSave={saveRoutineTemplate} onEmpty={startEmptyWorkout} onClose={closeRoutinePicker} />
           )}
           {showWorkout && workoutExit === 'save' && (

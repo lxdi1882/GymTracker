@@ -70,6 +70,7 @@ test('web keeps freestyle ungraded and counts distinct training days', async (t)
   try {
     const finish = await finishRankedWorkout();
     assert.equal(finish.training.days, 2);
+    assert.deepEqual((await loadTrainingPlan()).trainedToday, ['quads']);
     assert.equal(finish.grade, null);
     assert.equal(finish.newTrainingDay, true);
     assert.deepEqual(finish.muscleGoalGains, [{ muscle: 'quads', before: 1, after: 2, target: 2 }]);

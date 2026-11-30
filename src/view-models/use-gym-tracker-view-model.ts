@@ -8,7 +8,7 @@ import type { LiftChartTarget, WeeklyProgress } from '../progression';
 import type { Muscle, PlanContext } from '../training-plan';
 import { plannedExerciseIds, type Routine, type RoutineSession, type WorkoutFinishOptions } from '../routines';
 import { type ProfileAction } from '../training-profile';
-import { shiftWorkoutWeek, workoutWeek, type WeeklyWorkouts } from '../weekly-workouts';
+import { workoutWeek, type WeeklyWorkouts } from '../weekly-workouts';
 import { emptyWorkoutDraft, lastTimedSet, type WorkoutDraft, type WorkoutSet } from '../workout';
 import {
   discardRoutine, saveRoutine, startRoutine, startUnplannedWorkout, swapActiveRoutineExercise, updateActiveRoutine, finishRankedWorkout, logTimedSet, loadTrainingProfile, loadProfile, changeProfile, loadHomeTrainingHistory, loadWeeklyProgress, loadTrainingPlan, loadWorkoutContext, removeDraftSet, saveMuscleGoal, loadWeeklyWorkouts, saveWeeklyWorkoutGoal,
@@ -61,7 +61,8 @@ export function useGymTrackerViewModel() {
   const [sessionResult, setSessionResult] = useState<Awaited<ReturnType<typeof finishRankedWorkout>> | null>(null);
   const [progressFailed, setProgressFailed] = useState(false);
   const [recapAttempt, setRecapAttempt] = useState(0);
-  const [currentWeek, setCurrentWeek] = useState(() => workoutWeek(new Date()));
+  const [currentDay, setCurrentDay] = useState(() => trainingDay(new Date()));
+  const currentWeek = workoutWeek(dateForDay(currentDay));
   const [weeklyWorkouts, setWeeklyWorkouts] = useState<WeeklyWorkouts>();
   const [weeklyWorkoutsFailed, setWeeklyWorkoutsFailed] = useState(false);
   const [weeklyAttempt, setWeeklyAttempt] = useState(0);
@@ -73,18 +74,17 @@ export function useGymTrackerViewModel() {
 
   useEffect(() => {
     let timeout: ReturnType<typeof setTimeout>;
-    function refreshWeek() {
+    function refreshDay() {
       clearTimeout(timeout);
       const now = new Date();
-      const week = workoutWeek(now);
-      setCurrentWeek(week);
-      const monday = dateForDay(shiftWorkoutWeek(week, 1));
-      monday.setHours(0, 0, 0, 0);
-      timeout = setTimeout(refreshWeek, monday.getTime() - now.getTime());
+      setCurrentDay(trainingDay(now));
+      const tomorrow = new Date(now);
+      tomorrow.setHours(24, 0, 0, 0);
+      timeout = setTimeout(refreshDay, tomorrow.getTime() - now.getTime());
     }
-    refreshWeek();
+    refreshDay();
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') refreshWeek();
+      if (state === 'active') refreshDay();
     });
     return () => {
       clearTimeout(timeout);
@@ -137,7 +137,7 @@ export function useGymTrackerViewModel() {
       if (active) setTrainingPlanFailed(true);
     });
     return () => { active = false; };
-  }, [loaded, lastWorkoutId, historyRevision, trainingPlanAttempt]);
+  }, [loaded, lastWorkoutId, historyRevision, trainingPlanAttempt, currentDay]);
 
   useEffect(() => {
     if (!loaded) return;
@@ -366,6 +366,7 @@ export function useGymTrackerViewModel() {
     closeRoutinePicker: () => setRoutinePicker(false),
     startEmptyWorkout,
     loaded, busy, error, progressFailed, trainingPlan, trainingPlanFailed, changeGoal,
+    routineGoals: !trainingPlanFailed && trainingPlan?.day === currentDay ? trainingPlan : undefined,
     retryTrainingPlan: () => setTrainingPlanAttempt((attempt) => attempt + 1),
     profile, trainingProfile, saveProfile, sessionResult, closeSessionResult,
     currentWeek, weeklyWorkouts, weeklyWorkoutsFailed, retryWeeklyWorkouts, changeWeeklyWorkoutGoal,

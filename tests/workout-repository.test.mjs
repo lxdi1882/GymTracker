@@ -490,6 +490,7 @@ test('split labels remember lift order while coverage counts direct working sets
   ]);
   const plan = await upgraded.getTrainingPlan();
   assert.deepEqual(plan.focus, { split: null, core: false });
+  assert.deepEqual([...plan.trainedToday].sort(), ['chest', 'core', 'lats', 'upper-back']);
   assert.deepEqual(plan.bySplit.torso, [bench, lats, 'cable-crunch', upperBack]);
   const coverage = (value, muscle) => value.coverage.find((item) => item.muscle === muscle);
   assert.deepEqual(coverage(plan, 'chest'), { muscle: 'chest', count: 1, target: 3 });

@@ -1,5 +1,5 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -7,13 +7,15 @@ import { exerciseLoad, exerciseName, matchesExerciseSearch, type Exercise } from
 import { FocusInput, MotionPressable, Reveal } from '../motion';
 import { MotionSheet } from '../motion-sheet';
 import { checkRoutine, type Routine } from '../routines';
+import { goalAreaNames, recommendRoutine, routineGoalMuscles, type PlanContext } from '../training-plan';
 import { useWeightUnit } from '../weight-unit-context';
 import { parseWeightInput, weightInput } from '../weight-units';
 import { createThemedStyles, useTheme } from '../theme';
 
-export function RoutinePicker({ routines, catalog, busy, onStart, onSave, onEmpty, onClose }: {
+export function RoutinePicker({ routines, catalog, goals, busy, onStart, onSave, onEmpty, onClose }: {
   routines: Routine[];
   catalog: Exercise[];
+  goals?: PlanContext;
   busy: boolean;
   onStart: (routine: Routine) => Promise<boolean>;
   onSave: (routine: Routine) => Promise<boolean>;
@@ -28,6 +30,12 @@ export function RoutinePicker({ routines, catalog, busy, onStart, onSave, onEmpt
   const [targetLifts, setTargetLifts] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
+  const exercisesById = useMemo(() => new Map(catalog.map((exercise) => [exercise.id, exercise])), [catalog]);
+  const recommended = useMemo(() => goals && recommendRoutine(routines, exercisesById, goals), [goals, routines, exercisesById]);
+  const orderedRoutines = recommended
+    ? [recommended.routine, ...routines.filter(({ id }) => id !== recommended.routine.id)] : routines;
+  const coveredAreas = editing ? goalAreaNames(routineGoalMuscles(editing, exercisesById)
+    .filter((muscle) => goals?.goals[muscle] !== 0)) : [];
   const matches = editing ? catalog.filter(({ id, name }) =>
     !editing.lifts.some(({ exerciseId }) => exerciseId === id)
     && matchesExerciseSearch(name, query)) : [];
@@ -96,6 +104,12 @@ export function RoutinePicker({ routines, catalog, busy, onStart, onSave, onEmpt
                 <Text style={styles.label}>Routine name</Text>
                 <FocusInput accessibilityLabel="Routine name" focusColor={colors.primary} value={editing.name} maxLength={60}
                   onChangeText={(name) => setEditing({ ...editing, name })} style={styles.input} />
+                {editing.lifts.length > 0 && (
+                  <Text accessibilityLiveRegion="polite" style={[styles.label, styles.goalPreview]}>
+                    {coveredAreas.length ? `${goals ? 'Counts toward' : 'Muscle groups'} · ${coveredAreas.join(' · ')}`
+                      : goals ? 'No active goals covered' : 'No muscles mapped'}
+                  </Text>
+                )}
                 {editing.lifts.map(({ exerciseId, setCount, targets }, index) => {
                   const name = exerciseName(exerciseId, catalog);
                   return (
@@ -178,19 +192,26 @@ export function RoutinePicker({ routines, catalog, busy, onStart, onSave, onEmpt
               </>
             ) : (
               <>
-                {routines.map((routine) => (
-                  <View key={routine.id} style={[styles.tile, styles.row]}>
-                    <MotionPressable accessibilityRole="button" accessibilityLabel={`Start ${routine.name}`} disabled={busy}
-                      onPress={async () => { if (await onStart(routine) === false) setError('Couldn’t start the routine.'); }} style={styles.start}>
-                      <Text style={styles.lift}>{routine.name}</Text>
-                      <Text style={styles.label}>{routine.lifts.length} {routine.lifts.length === 1 ? 'exercise' : 'exercises'}</Text>
-                    </MotionPressable>
-                    <MotionPressable accessibilityRole="button" accessibilityLabel={`Edit ${routine.name}`} disabled={busy}
-                      onPress={() => editRoutine(routine)} style={styles.icon}>
-                      <MaterialCommunityIcons name="pencil-outline" size={21} color={colors.primary} accessible={false} />
-                    </MotionPressable>
-                  </View>
-                ))}
+                {orderedRoutines.map((routine) => {
+                  const areas = recommended?.routine.id === routine.id ? goalAreaNames(recommended.muscles) : undefined;
+                  return (
+                    <View key={routine.id} style={[styles.tile, areas && styles.recommended]}>
+                      {areas && <Text accessibilityRole="header" style={styles.recommendationLabel}>Recommended</Text>}
+                      <View style={styles.row}>
+                        <MotionPressable accessibilityRole="button" accessibilityLabel={`Start ${routine.name}`} disabled={busy}
+                          onPress={async () => { if (await onStart(routine) === false) setError('Couldn’t start the routine.'); }} style={styles.start}>
+                          <Text style={styles.lift}>{routine.name}</Text>
+                          <Text style={styles.label}>{areas ? `Helps with ${areas.join(' · ')}`
+                            : `${routine.lifts.length} ${routine.lifts.length === 1 ? 'exercise' : 'exercises'}`}</Text>
+                        </MotionPressable>
+                        <MotionPressable accessibilityRole="button" accessibilityLabel={`Edit ${routine.name}`} disabled={busy}
+                          onPress={() => editRoutine(routine)} style={styles.icon}>
+                          <MaterialCommunityIcons name="pencil-outline" size={21} color={colors.primary} accessible={false} />
+                        </MotionPressable>
+                      </View>
+                    </View>
+                  );
+                })}
                 <MotionPressable accessibilityRole="button" style={styles.secondary}
                   disabled={busy} onPress={() => editRoutine({ id: `routine-${Date.now()}-${Math.random().toString(36).slice(2)}`, name: '', lifts: [] })}>
                   <Text style={styles.lift}>New routine</Text>
@@ -224,6 +245,9 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   icon: { width: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 20 },
   list: { gap: 8, paddingBottom: 12 },
   tile: { borderRadius: 22, backgroundColor: colors.primaryContainer, paddingHorizontal: 12, paddingVertical: 6 },
+  goalPreview: { paddingHorizontal: 4, paddingVertical: 4 },
+  recommended: { paddingVertical: 12, backgroundColor: colors.surfaceHigh, borderColor: colors.primary, borderWidth: 1 },
+  recommendationLabel: { color: colors.primary, fontSize: 14, fontWeight: '800' },
   option: { minHeight: 48, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.outlineVariant, paddingHorizontal: 8 },
   start: { flex: 1, minHeight: 54, justifyContent: 'center', gap: 3 },
   lift: { color: colors.onSurface, fontSize: 16, fontWeight: '800', flexShrink: 1 },

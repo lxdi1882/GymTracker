@@ -4,7 +4,7 @@ import { muscleStrengthProgress, workoutMuscleProgress, workoutStrengthRows } fr
 import { highlightSet, trainingDay, type HistoryDay, type HistorySession, type HistoryWorkout, type HomeTrainingHistory } from './history.ts';
 import { estimateStrength, liftPlotSlots, liftRangeStart, liftTrendLimit, type LiftMetric, type LiftPerformance, type LiftPerformancePoint, type LiftRange, type LiftRecords, type LiftTrendPoint, weekBoundaries, weeklyProgress, type StrengthChange, type StrengthRecord } from './progression.ts';
 import { careerRank, compareWorkoutOrder, rankedSummary, rankHistoryFromWorkouts, rankLift, trainingLevel, type RankedDetail } from './ranking.ts';
-import { calculateCoverage, calculateGoalSubTargets, checkFrequency, defaultFocus, isSplit, muscleGoalGains, normalizeMuscleGoals, type CoverageRow, type Muscle, type PlanContext, type SavedGoals, type Split, type TrainingFocus } from './training-plan.ts';
+import { checkFrequency, defaultFocus, isSplit, muscleGoalGains, normalizeMuscleGoals, weeklyMuscleProgress, type CoverageRow, type Muscle, type PlanContext, type SavedGoals, type Split, type TrainingFocus } from './training-plan.ts';
 import { exercises } from './exercises.ts';
 import { assessWorkout, badgesFromHistory, legacyBenchmarkVersion, profileLiftHistory, type AssessmentWorkout, type SessionAssessment, type SessionResult } from './workout-results.ts';
 import { defaultProfile, profileContext, updateProfile, type Profile, type ProfileAction } from './training-profile.ts';
@@ -438,8 +438,8 @@ export async function loadTrainingPlan(): Promise<PlanContext> {
   }
   const goals = normalizeMuscleGoals(state.goals ?? {});
   const trained = weeklyCoverageRows(workouts, now);
-  return { focus: state.focus ?? defaultFocus, goals, coverage: calculateCoverage(trained, goals),
-    subTargetCoverage: calculateGoalSubTargets(trained), recent: [...recent], bySplit };
+  return { focus: state.focus ?? defaultFocus, goals, ...weeklyMuscleProgress(trained, goals, trainingDay(now)),
+    recent: [...recent], bySplit };
 }
 
 export async function saveTrainingFocus(focus: TrainingFocus) {

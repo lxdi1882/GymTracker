@@ -22,7 +22,7 @@ import {
   type WorkoutSet,
 } from '../workout.ts';
 import { initialize, insertExerciseLogs, insertSetEntries } from './schema.ts';
-import { calculateCoverage, calculateGoalSubTargets, checkFrequency, focusFromSettings, isSplit, muscleGoalGains, normalizeMuscleGoals, type CoverageRow, type Muscle, type PlanContext, type Split, type TrainingFocus } from '../training-plan.ts';
+import { checkFrequency, focusFromSettings, isSplit, muscleGoalGains, normalizeMuscleGoals, weeklyMuscleProgress, type CoverageRow, type Muscle, type PlanContext, type Split, type TrainingFocus } from '../training-plan.ts';
 import { readExerciseDayStrength, readRankHistory, readTrainingDays } from './rank-queries.ts';
 import { muscleStrengthProgress, workoutMuscleProgress, workoutStrengthRows } from '../strength-rank.ts';
 import { careerRank, compareWorkoutOrder, rankLift, trainingLevel, type RankedDetail } from '../ranking.ts';
@@ -496,7 +496,8 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       `, now.toISOString());
       const bySplit: PlanContext['bySplit'] = {};
       for (const { split, exerciseId } of routines) (bySplit[split] ??= []).push(exerciseId);
-      return { focus, goals, coverage: calculateCoverage(trained, goals), subTargetCoverage: calculateGoalSubTargets(trained), recent: [...new Set(recent.map(({ exerciseId }) => exerciseId))], bySplit };
+      return { focus, goals, ...weeklyMuscleProgress(trained, goals, localDay(now)),
+        recent: [...new Set(recent.map(({ exerciseId }) => exerciseId))], bySplit };
     }),
 
     setTrainingFocus: (focus: TrainingFocus) => queued(async () => {

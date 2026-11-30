@@ -6,7 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Disclosure, MotionPressable, ReducedMotion, motion, nativeMotion } from '../motion';
 import { MotionSheet } from '../motion-sheet';
 import { createThemedStyles, useTheme } from '../theme';
-import { muscleName, splits, type Coverage, type Muscle, type PlanContext, type Split } from '../training-plan';
+import { goalAreas, muscleName, splits, type Coverage, type Muscle, type PlanContext, type Split } from '../training-plan';
 import { MuscleGoalRing, sweepSpring } from './muscle-goal-reveal';
 
 const icons = {
@@ -44,15 +44,6 @@ export function SplitChoices({ choice, onChoose, disabled }: {
 }
 
 type GoalPlanProps = { plan?: PlanContext; failed: boolean; onRetry: () => void };
-
-const goalAreas: { name: string; muscles: Muscle[]; subTargets?: 'chest' | 'core' }[] = [
-  { name: 'Chest', muscles: ['chest'], subTargets: 'chest' },
-  { name: 'Back', muscles: ['lats', 'upper-back', 'lower-back'] },
-  { name: 'Shoulders', muscles: ['front-delts', 'side-delts', 'rear-delts'] },
-  { name: 'Arms', muscles: ['biceps', 'triceps', 'forearms'] },
-  { name: 'Legs', muscles: ['quads', 'adductors', 'hamstrings', 'glutes', 'calves'] },
-  { name: 'Core', muscles: ['core'], subTargets: 'core' },
-];
 
 export function TrainingCoverage({ plan, failed, onOpen }: {
   plan?: PlanContext; failed: boolean; onOpen: () => void;
