@@ -57,8 +57,7 @@ function setLabel(sets: number) {
 function heatmapFill(sets: number, colorLimit: number, colors: ReturnType<typeof useTheme>['colors']) {
   if (sets === 0) return { color: colors.surfaceHigh, opacity: 1 };
   const intensity = Math.sqrt(heatmapProgress(sets, colorLimit));
-  const hottestHue = colorLimit === weeklyHeatmapSetTarget ? 0 : 17;
-  const hue = 42 - (42 - hottestHue) * intensity;
+  const hue = 42 * (1 - intensity);
   return {
     color: `hsl(${hue}, ${colors.heatmapSaturation}%, ${colors.heatmapLightness}%)`,
     opacity: heatmapOpacity(sets, colorLimit),
@@ -139,9 +138,6 @@ export function MuscleHeatmapCard({ title, counts, catalog, compact = false, wee
       {controls}
       {!map?.total ? <Text style={styles.caption}>{empty}</Text> : (
         <>
-          <Text style={styles.caption}>
-            Full color at {colorLimit} credited sets per muscle
-          </Text>
           {single && (
             <View style={styles.sideControls}>
               {bodySides.map((option) => (
