@@ -177,7 +177,7 @@ function WorkoutDetails({ detail, catalog, onProgress }: {
               return (
                 <View key={index} style={styles.setRow}>
                   <Text style={styles.muted}>{set.isWarmup ? 'Warm-up' : `Set ${index + 1}`}</Text>
-                  <Text style={styles.accent}>{set.weightKg} kg × {set.reps}</Text>
+                  <Text style={styles.accent}>{describeWorkingSet(exerciseId, set)}</Text>
                   {gap !== undefined && <Text style={styles.gap}>{formatElapsed(gap)} since previous log</Text>}
                   {planned?.weightKg !== undefined && planned.minReps !== undefined && (
                     <Text style={styles.muted}>Target · {planned.weightKg} kg × {planned.minReps}{planned.maxReps ? `–${planned.maxReps}` : ''}</Text>

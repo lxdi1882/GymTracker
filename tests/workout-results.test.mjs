@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { comparableRoutineHistory, resolveRoutinePlan } from '../src/routines.ts';
-import { assessWorkout, badgesFromHistory, describePersonalTarget, groupBadges, legacyBenchmarkVersion, performanceBadge, personalEstimate, profileLiftHistory } from '../src/workout-results.ts';
+import { assessWorkout, badgesFromHistory, describePersonalTarget, describeWorkingSet, groupBadges, legacyBenchmarkVersion, performanceBadge, personalEstimate, profileLiftHistory } from '../src/workout-results.ts';
 import { workingVolume } from '../src/workout.ts';
 
 const bench = 'barbell-bench-press';
@@ -28,6 +28,23 @@ test('volume uses every actual non-warm-up set, with decimal weights and zero-vo
   assert.equal(grade(workout, []).grade, null);
   assert.equal(grade(workout, []).workingSets, 4);
   assert.equal(workingVolume(session(exercise(bench, [{ ...set(20, 10), isWarmup: true }]), exercise('push-up', [set(0, 20)])).exercises), 0);
+});
+
+test('bodyweight volume uses the weight saved with each set and adds external load when applicable', () => {
+  const bodyweight = { ...set(0, 10), bodyweightKg: 72 };
+  const addedWeight = { ...set(7.5, 8), bodyweightKg: 70 };
+  const workout = session(
+    exercise('push-up', [bodyweight]),
+    exercise('pull-up', [bodyweight, addedWeight, { ...bodyweight, isWarmup: true }]),
+    exercise('hanging-knee-raise', [bodyweight]),
+    exercise('dips', [set(5, 4)]),
+    exercise(bench, [{ ...set(50, 8), bodyweightKg: 72 }]),
+  );
+  assert.equal(workingVolume(workout.exercises), 3200);
+  assert.equal(describeWorkingSet('push-up', bodyweight), '72 kg bodyweight × 10');
+  assert.equal(describeWorkingSet('pull-up', addedWeight), '77.5 kg total × 8');
+  assert.equal(describeWorkingSet('dips', set(5, 4)), '5 kg added × 4');
+  assert.equal(workingVolume([exercise('push-up', [set(0, 10)])]), 0);
 });
 
 test('a surplus in one set never cancels a deficit in another, and a range is fulfilled at its floor', () => {
@@ -124,7 +141,7 @@ test('first strong performance places Gold immediately and a weaker supporting l
   assert.equal(performanceBadge('dumbbell-bench-press', set(40, 5), context), null);
   assert.equal(personalEstimate('dumbbell-bench-press', set(30, 6)), 36);
   assert.equal(personalEstimate('close-grip-pull-ups', { ...set(10, 1), bodyweightKg: 72 }), 82);
-  assert.equal(workingVolume([exercise('close-grip-pull-ups', [{ ...set(10, 1), bodyweightKg: 72 }])]), 10);
+  assert.equal(workingVolume([exercise('close-grip-pull-ups', [{ ...set(10, 1), bodyweightKg: 72 }])]), 82);
 });
 
 test('Gold uses the published median, and the displayed next set reaches a higher tier', () => {

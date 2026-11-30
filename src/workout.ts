@@ -1,3 +1,4 @@
+import { exerciseLoad } from './exercises.ts';
 import type { Split } from './training-plan.ts';
 
 export type WorkoutSet = {
@@ -36,12 +37,21 @@ export type WorkoutDraft = {
   runningSinceMs: number | null;
 };
 
+export function bodyweightVolumeLoad(exerciseId: string, { bodyweightKg, weightKg }: Pick<WorkoutSet, 'bodyweightKg' | 'weightKg'>) {
+  const load = exerciseLoad(exerciseId);
+  if (bodyweightKg === undefined) return undefined;
+  if (load === 'reps-only') return bodyweightKg;
+  if (load === 'bodyweight-plus-added') return bodyweightKg + weightKg;
+}
+
+export function workingSetVolume(exerciseId: string, set: WorkoutSet) {
+  return set.isWarmup ? 0 : (bodyweightVolumeLoad(exerciseId, set) ?? set.weightKg) * set.reps;
+}
+
 export function workingVolume(exercises: WorkoutExercise[]) {
   let volume = 0;
-  for (const { sets } of exercises) {
-    for (const { isWarmup, weightKg, reps } of sets) {
-      if (!isWarmup) volume += weightKg * reps;
-    }
+  for (const { exerciseId, sets } of exercises) {
+    for (const set of sets) volume += workingSetVolume(exerciseId, set);
   }
   return volume;
 }

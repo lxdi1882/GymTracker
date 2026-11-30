@@ -6,7 +6,7 @@ import type { PlannedSet } from './routines.ts';
 import { strengthNorms } from './strength-norms.ts';
 import type { MuscleGoalGain } from './training-plan.ts';
 import { ageBands, type StrengthContext } from './training-profile.ts';
-import type { Workout, WorkoutSet } from './workout.ts';
+import { bodyweightVolumeLoad, type Workout, type WorkoutSet } from './workout.ts';
 
 export const benchmarkVersion = 'gymstreak-2026-v1';
 export const legacyBenchmarkVersion = 'van-den-hoek-2024-v1';
@@ -294,7 +294,13 @@ export function describeSessionGrade(result: SessionAssessment) {
 
 const highlightNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 
-export function describeWorkingSet(exerciseId: string, { weightKg, reps }: Pick<WorkoutSet, 'weightKg' | 'reps'>) {
+export function describeWorkingSet(exerciseId: string, set: Pick<WorkoutSet, 'weightKg' | 'reps' | 'bodyweightKg'>) {
+  const { weightKg, reps } = set;
+  const bodyweightLoad = bodyweightVolumeLoad(exerciseId, set);
+  if (bodyweightLoad !== undefined) {
+    const unit = bodyweightLoad === set.bodyweightKg ? 'kg bodyweight' : 'kg total';
+    return `${highlightNumber.format(bodyweightLoad)} ${unit} × ${reps}`;
+  }
   if (!weightKg) return `${reps} reps`;
   const mode = exerciseLoad(exerciseId);
   const unit = mode === 'per-hand' ? 'kg per hand' : mode === 'bodyweight-plus-added' ? 'kg added' : 'kg';

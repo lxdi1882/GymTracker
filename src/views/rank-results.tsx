@@ -13,12 +13,12 @@ import { colors, depth } from '../theme';
 import { formatSessionMinutes, workingVolume } from '../workout';
 import { MuscleGoalReveal } from './muscle-goal-reveal';
 import { MuscleHeatmapCard } from './muscle-heatmap-card';
+import { WorkoutSetReplay, type ReplayVolume } from './workout-set-replay';
 
 const volumeFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 const formatVolume = (value: number) => volumeFormat.format(value);
-const volumeDelay = 330;
-const volumeDuration = 1550;
-const revealDelay = volumeDelay + volumeDuration + 90;
+const replayDelay = 330;
+const revealDelay = 1970;
 
 function LevelProgress({ training, newTrainingDay }: {
   training: TrainingLevel;
@@ -139,28 +139,23 @@ function ResultMedal({ children, label, bigWin }: {
 
 const countEasing = Easing.bezier(0.25, 0.55, 0.4, 1);
 
-function ResultNumber({ from = 0, to, delay, duration, format, unit, label, style }: {
-  from?: number;
-  to: number;
-  delay: number;
-  duration: number;
-  format: (value: number) => string;
-  unit?: string;
-  label: string;
+function ResultVolume({ progress, total, style }: {
+  progress: ReplayVolume;
+  total: number;
   style: StyleProp<TextStyle>;
 }) {
   const reduced = useContext(ReducedMotion);
-  const animating = !reduced && Number.isFinite(to) && format(from) !== format(to);
-  const [value, setValue] = useState(from);
-  const count = useRef(new Animated.Value(from)).current;
+  const animate = !reduced && Number.isFinite(total);
+  const { target, duration } = progress;
+  const [value, setValue] = useState(0);
+  const count = useRef(new Animated.Value(0)).current;
   const scale = useRef(new Animated.Value(1)).current;
 
   useLayoutEffect(() => {
-    if (!animating) return;
-    count.setValue(from);
+    if (!animate || target === 0) return;
     const subscription = count.addListener(({ value: next }) => setValue(next));
     const animation = Animated.timing(count, {
-      toValue: to, delay, duration, easing: countEasing, useNativeDriver: false, isInteraction: false,
+      toValue: target, duration, easing: countEasing, useNativeDriver: false, isInteraction: false,
     });
     const land = Animated.sequence([
       Animated.spring(scale, {
@@ -173,8 +168,8 @@ function ResultNumber({ from = 0, to, delay, duration, format, unit, label, styl
     ]);
     animation.start(({ finished }) => {
       if (!finished) return;
-      setValue(to);
-      land.start();
+      setValue(target);
+      if (target === total) land.start();
     });
     return () => {
       count.removeListener(subscription);
@@ -182,13 +177,12 @@ function ResultNumber({ from = 0, to, delay, duration, format, unit, label, styl
       land.stop();
       scale.setValue(1);
     };
-  }, [animating, count, delay, duration, from, scale, to]);
+  }, [animate, count, duration, scale, target, total]);
 
-  const suffix = unit ? ` ${unit}` : '';
   return (
     <Animated.Text accessible style={[style, { transform: [{ scale }] }]}
-      accessibilityLabel={`${label}, ${format(to)}${suffix}`}>
-      {format(animating ? value : to)}{suffix}
+      accessibilityLabel={`Volume lifted, ${formatVolume(total)} kg`}>
+      {formatVolume(animate ? value : total)} kg
     </Animated.Text>
   );
 }
@@ -202,8 +196,10 @@ export function SessionResults({ result, catalog, onClose, onHistory }: {
   const reduced = useContext(ReducedMotion);
   const [settled, setSettled] = useState(reduced);
   const [summaryRevealed, setSummaryRevealed] = useState(false);
+  const [volumeProgress, setVolumeProgress] = useState<ReplayVolume>({ target: 0, duration: 0 });
   const [goalsRevealed, setGoalsRevealed] = useState(!result.muscleGoalGains.length);
-  const canSkip = !reduced && !settled && (!summaryRevealed || !goalsRevealed);
+  const [setsRevealed, setSetsRevealed] = useState(() => result.workout.exercises.every(({ sets }) => !sets.length));
+  const canSkip = !reduced && !settled && (!summaryRevealed || !goalsRevealed || !setsRevealed);
   useLayoutEffect(() => {
     if (reduced) setSettled(true);
   }, [reduced]);
@@ -255,14 +251,15 @@ export function SessionResults({ result, catalog, onClose, onHistory }: {
                 <View style={styles.volumeRow}>
                   <View style={styles.resultText}>
                     <Text aria-hidden style={styles.volumeLabel}>Volume lifted</Text>
-                    <ResultNumber to={volume} delay={volumeDelay} duration={volumeDuration} format={formatVolume}
-                      label="Volume lifted" unit="kg" style={styles.volumeValue} />
+                    <ResultVolume total={volume} progress={volumeProgress} style={styles.volumeValue} />
                   </View>
                   <View style={styles.volumeIcon}>
                     <MaterialCommunityIcons name="dumbbell" size={24} color={colors.chartInk} accessible={false} />
                   </View>
                 </View>
               </View>
+              <WorkoutSetReplay exercises={result.workout.exercises} catalog={catalog}
+                delay={replayDelay} onComplete={setSetsRevealed} onVolumeChange={setVolumeProgress} />
               <View style={styles.statGrid}>
                 <Stat label="Duration" value={time} />
                 <Stat label={lifts === 1 ? 'Lift' : 'Lifts'} value={String(lifts)} />
