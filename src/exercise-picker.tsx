@@ -6,11 +6,19 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { FocusInput, MotionPressable, Reveal } from './motion';
 import { MotionSheet } from './motion-sheet';
 import { matchesExerciseSearch, type Exercise } from './exercises';
-import { suggestExerciseSwaps } from './training-plan';
+import { exerciseGoalMuscles, muscleName, suggestExerciseSwaps } from './training-plan';
 import { colors, depth } from './theme';
 
+function exerciseTargetLabel(exercise: Exercise) {
+  const goals = exerciseGoalMuscles(exercise);
+  const isBack = exercise.muscleGroup.trim().toLowerCase() === 'back';
+  return goals.length > 1 || (isBack && goals.length === 1)
+    ? goals.map((muscle) => muscleName[muscle]).join(' · ')
+    : exercise.subTarget;
+}
+
 export function ExercisePicker({ selected, catalog, swapping, onSelect, onClose }: {
-  selected: string;
+  selected?: string;
   catalog: Exercise[];
   swapping?: Exercise;
   onSelect: (id: string) => void;
@@ -21,7 +29,8 @@ export function ExercisePicker({ selected, catalog, swapping, onSelect, onClose 
   const search = query.trim().toLowerCase();
   const suggestions = swapping ? suggestExerciseSwaps(swapping, catalog) : [];
   const showingSuggestions = !!swapping && !showAll && !search && suggestions.length > 0;
-  const matches = showingSuggestions ? suggestions : catalog.filter(({ name }) => matchesExerciseSearch(name, search));
+  const matches = showingSuggestions ? suggestions : catalog.filter((exercise) =>
+    matchesExerciseSearch(`${exercise.name} ${exercise.muscleGroup} ${exerciseTargetLabel(exercise)}`, search));
 
   return (
     <MotionSheet onClose={onClose}>
@@ -39,7 +48,7 @@ export function ExercisePicker({ selected, catalog, swapping, onSelect, onClose 
             <FocusInput
               focusColor={colors.primary}
               accessibilityLabel="Search exercises"
-              placeholder={swapping ? 'Search all exercises' : 'Search exercises'}
+              placeholder="Search exercises or muscles"
               placeholderTextColor={colors.onSurfaceVariant}
               value={query}
               onChangeText={setQuery}
@@ -54,19 +63,19 @@ export function ExercisePicker({ selected, catalog, swapping, onSelect, onClose 
               ListHeaderComponent={showingSuggestions
                 ? <Text accessibilityRole="header" style={styles.context}>Similar exercises</Text>
                 : undefined}
-              renderItem={({ item: { id, name, subTarget } }) => (
+              renderItem={({ item }) => (
                 <MotionPressable
                   accessibilityRole="button"
-                  accessibilityState={{ selected: id === selected }}
-                  android_ripple={{ color: id === selected ? colors.surfaceHigh : colors.primaryContainer }}
-                  onPress={() => dismiss(() => onSelect(id))}
-                  style={[styles.option, id === selected && styles.selected]}
+                  accessibilityState={{ selected: item.id === selected }}
+                  android_ripple={{ color: item.id === selected ? colors.surfaceHigh : colors.primaryContainer }}
+                  onPress={() => dismiss(() => onSelect(item.id))}
+                  style={[styles.option, item.id === selected && styles.selected]}
                 >
                   <View style={styles.optionCopy}>
-                    <Text style={styles.optionText}>{name}</Text>
-                    {swapping && <Text style={styles.context}>{subTarget}</Text>}
+                    <Text style={styles.optionText}>{item.name}</Text>
+                    {!!item.subTarget && <Text style={styles.context}>{exerciseTargetLabel(item)}</Text>}
                   </View>
-                  {id === selected && <MaterialCommunityIcons name="check" size={22} color={colors.primary} accessible={false} />}
+                  {item.id === selected && <MaterialCommunityIcons name="check" size={22} color={colors.primary} accessible={false} />}
                 </MotionPressable>
               )}
               ListFooterComponent={showingSuggestions ? (

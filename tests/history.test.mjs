@@ -211,7 +211,7 @@ test('a long all-time chart samples display points and keeps the first and two l
   assert.equal(focused.points.length, result.points.length + 1);
 });
 
-test('History reads compact saved rank summaries and reconstructs only the opened older workout', async (t) => {
+test('History reads compact assessments and leaves sessions without saved grades ungraded', async (t) => {
   const { db, adapter, queries, plan } = temporaryDatabase(t);
   let now = new Date(2026, 10, 20, 10);
   let store = await createWorkoutRepository(adapter, () => now);
@@ -222,17 +222,20 @@ test('History reads compact saved rank summaries and reconstructs only the opene
   db.exec('DROP TABLE workout_rank_results; PRAGMA user_version = 2;');
   store = await createWorkoutRepository(adapter, () => now);
   now = new Date(2026, 10, 21, 10);
-  await store.addSet('barbell-squat', { weightKg: 80, reps: 1 });
+  await store.startRoutine({ id: 'test-squat', name: 'Squat', lifts: [
+    { exerciseId: 'barbell-squat', setCount: 1, targets: [{ weightKg: 80, minReps: 1 }] },
+  ] });
+  await store.addSet('barbell-squat', { weightKg: 80, reps: 1, routineSlot: 0 });
   const result = await store.finishRankedWorkout();
   assert.equal(result.grade, 'S');
 
   queries.length = 0;
   assert.deepEqual(await store.getHistoryMonth('2026-11'), [
     { day: '2026-11-20', workoutCount: 1 },
-    { day: '2026-11-21', workoutCount: 1, recordCount: 2 },
+    { day: '2026-11-21', workoutCount: 1, recordCount: 1, routineName: 'Squat' },
   ]);
   const [summary] = await store.getHistoryDay('2026-11-21');
-  assert.deepEqual(summary.rank, { grade: 'S', ppGain: result.ppGain, recordCount: 2 });
+  assert.deepEqual(summary.rank, { grade: 'S', recordCount: 1 });
   assert.equal(queries.length, 2);
   assert.ok(queries.every(({ sql }) => !/\br\.detail\b|\bjson_group_array\b/.test(sql)));
   assert.match(plan(queries[1]), /SEARCH workout_sessions USING INDEX workout_training_day_idx/);
@@ -240,37 +243,36 @@ test('History reads compact saved rank summaries and reconstructs only the opene
   queries.length = 0;
   const saved = await store.getHistoryWorkout(result.workout.id);
   assert.equal(queries.length, 1);
-  assert.equal(saved.rank.grade, result.grade);
-  assert.deepEqual(saved.rank.lifts, result.lifts);
+  assert.equal(saved.assessment.grade, result.grade);
+  assert.deepEqual(saved.assessment.highlights, result.highlights);
   assert.equal(saved.reconstructed, false);
 
   const earlier = await store.getHistoryWorkout(legacy.id);
-  assert.equal(earlier.reconstructed, true);
-  assert.equal(earlier.rank.grade, 'C');
-  assert.equal(earlier.rank.ppGain, 70);
-  assert.equal(earlier.rank.training.days, 1);
+  assert.equal(earlier.reconstructed, false);
+  assert.equal(earlier.rank, null);
+  assert.equal(earlier.assessment, undefined);
   assert.deepEqual(earlier.workout, legacy);
 
   await store.deleteWorkout(legacy.id);
   const corrected = await store.getHistoryWorkout(result.workout.id);
   assert.deepEqual(corrected.workout, saved.workout);
-  assert.deepEqual(await store.getHistoryMonth('2026-11'), [{ day: '2026-11-21', workoutCount: 1 }]);
-  assert.equal(corrected.rank.grade, 'C');
-  assert.equal(corrected.rank.training.days, 1);
+  assert.deepEqual(await store.getHistoryMonth('2026-11'), [{ day: '2026-11-21', workoutCount: 1, routineName: 'Squat' }]);
+  assert.equal(corrected.assessment.grade, 'A');
+  assert.equal(corrected.assessment.training.days, 1);
   await store.deleteWorkout(result.workout.id);
   assert.equal((await store.getHistoryMonth('2026-11')).length, 0);
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM workout_rank_results').get().count, 0);
 });
 
-test('a failed rank snapshot write rolls back the workout and preserves the draft', async (t) => {
+test('a failed assessment snapshot write rolls back the workout and preserves the draft', async (t) => {
   const { db, adapter } = temporaryDatabase(t);
   const store = await createWorkoutRepository(adapter, () => new Date(2026, 10, 21, 10));
   await store.addSet('barbell-squat', { weightKg: 70, reps: 1 });
   db.exec(`
-    CREATE TRIGGER reject_rank_result BEFORE INSERT ON workout_rank_results
-    BEGIN SELECT RAISE(ABORT, 'rank snapshot failed'); END
+    CREATE TRIGGER reject_rank_result BEFORE INSERT ON workout_assessments
+    BEGIN SELECT RAISE(ABORT, 'assessment snapshot failed'); END
   `);
-  await assert.rejects(store.finishRankedWorkout(), /rank snapshot failed/);
+  await assert.rejects(store.finishRankedWorkout(), /assessment snapshot failed/);
   assert.deepEqual(await store.getHistoryDay('2026-11-21'), []);
   assert.equal((await store.getDraft()).exercises[0].sets.length, 1);
 });

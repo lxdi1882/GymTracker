@@ -5,20 +5,20 @@ import { Animated, I18nManager, StyleSheet, View } from 'react-native';
 
 import { MotionPressable, motion, nativeMotion } from './motion';
 import { colors, depth } from './theme';
-import type { WorkoutTab } from './view-models/use-gym-tracker-view-model';
+import type { NavigationTab } from './view-models/use-gym-tracker-view-model';
 
 const destinations = [
   { id: 'home', label: 'Home', icon: 'home-variant-outline', activeIcon: 'home-variant' },
-  { id: 'workout', label: 'Workout', icon: 'plus-box-outline', activeIcon: 'plus-box' },
   { id: 'history', label: 'History', icon: 'clipboard-text-clock-outline', activeIcon: 'clipboard-text-clock' },
   { id: 'progress', label: 'Progress', icon: 'chart-line', activeIcon: 'chart-box' },
+  { id: 'profile', label: 'Profile', icon: 'account-outline', activeIcon: 'account' },
 ] as const;
 
 export function BottomNavigation({ current, disabled, reduceMotion, onSelect }: {
-  current: WorkoutTab;
+  current: NavigationTab;
   disabled: boolean;
   reduceMotion: boolean;
-  onSelect: (destination: WorkoutTab) => void;
+  onSelect: (destination: NavigationTab) => void;
 }) {
   const index = destinations.findIndex(({ id }) => id === current);
   const position = useRef(new Animated.Value(index)).current;

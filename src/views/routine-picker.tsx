@@ -3,10 +3,10 @@ import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { exerciseName, matchesExerciseSearch, type Exercise } from '../exercises';
+import { exerciseLoad, exerciseName, matchesExerciseSearch, type Exercise } from '../exercises';
 import { FocusInput, MotionPressable, Reveal } from '../motion';
 import { MotionSheet } from '../motion-sheet';
-import type { Routine } from '../routines';
+import { checkRoutine, type Routine } from '../routines';
 import { colors, depth } from '../theme';
 
 export function RoutinePicker({ routines, catalog, busy, onStart, onSave, onEmpty, onClose }: {
@@ -19,11 +19,56 @@ export function RoutinePicker({ routines, catalog, busy, onStart, onSave, onEmpt
   onClose: () => void;
 }) {
   const [editing, setEditing] = useState<Routine>();
+  const [targetFields, setTargetFields] = useState<Record<string, string>>({});
+  const [targetLifts, setTargetLifts] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
   const matches = editing ? catalog.filter(({ id, name }) =>
     !editing.lifts.some(({ exerciseId }) => exerciseId === id)
     && matchesExerciseSearch(name, query)) : [];
+
+  function editRoutine(routine: Routine) {
+    setEditing(routine);
+    setTargetFields({});
+    setTargetLifts({});
+    setQuery('');
+    setError('');
+  }
+
+  function targetField(exerciseId: string, slot: number, field: string, fallback: string) {
+    return targetFields[`${exerciseId}:${slot}:${field}`] ?? fallback;
+  }
+
+  async function save() {
+    if (!editing) return;
+    try {
+      const lifts = editing.lifts.map((lift) => {
+        const targets = Array.from({ length: lift.setCount }, (_, slot) => {
+          const original = lift.targets?.[slot];
+          const load = targetField(lift.exerciseId, slot, 'load', String(original?.weightKg ?? '')).trim();
+          const originalReps = original?.maxReps ? `${original.minReps}–${original.maxReps}` : String(original?.minReps ?? '');
+          const reps = targetField(lift.exerciseId, slot, 'reps', originalReps).trim();
+          const range = reps.match(/^(\d+)(?:\s*[-–]\s*(\d+))?$/);
+          if ((load && !/^\d+(?:[.,]\d+)?$/.test(load)) || (reps && !range)) {
+            throw new Error(`${exerciseName(lift.exerciseId, catalog)}, set ${slot + 1}. Enter kg and reps or a range such as 8–12.`);
+          }
+          if (!load && !reps) return null;
+          return {
+            ...(load ? { weightKg: Number(load.replace(',', '.')) } : {}),
+            ...(range ? { minReps: Number(range[1]) } : {}),
+            ...(range?.[2] ? { maxReps: Number(range[2]) } : {}),
+          };
+        });
+        return { ...lift, targets: targets.some(Boolean) ? targets : undefined };
+      });
+      const routine = { ...editing, name: editing.name.trim(), lifts };
+      checkRoutine(routine, new Set(catalog.map(({ id }) => id)));
+      if (await onSave(routine)) setEditing(undefined);
+      else setError('Couldn’t save the routine.');
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Check the routine targets.');
+    }
+  }
 
   return (
     <MotionSheet expanded busy={busy} onClose={onClose}>
@@ -46,7 +91,7 @@ export function RoutinePicker({ routines, catalog, busy, onStart, onSave, onEmpt
                 <Text style={styles.label}>Routine name</Text>
                 <FocusInput accessibilityLabel="Routine name" focusColor={colors.primary} value={editing.name} maxLength={60}
                   onChangeText={(name) => setEditing({ ...editing, name })} style={styles.input} />
-                {editing.lifts.map(({ exerciseId, setCount }, index) => {
+                {editing.lifts.map(({ exerciseId, setCount, targets }, index) => {
                   const name = exerciseName(exerciseId, catalog);
                   return (
                     <Reveal key={exerciseId} change={exerciseId} style={styles.tile}>
@@ -79,6 +124,37 @@ export function RoutinePicker({ routines, catalog, busy, onStart, onSave, onEmpt
                           <MaterialCommunityIcons name="arrow-up" size={20} color={index ? colors.primary : colors.outline} accessible={false} />
                         </MotionPressable>
                       </View>
+                      <MotionPressable accessibilityRole="button" accessibilityState={{ expanded: !!targetLifts[exerciseId] }}
+                        accessibilityLabel={`Working-set targets for ${name}`} style={styles.targetsToggle}
+                        onPress={() => setTargetLifts({ ...targetLifts, [exerciseId]: !targetLifts[exerciseId] })}>
+                        <Text style={styles.label}>Working-set targets</Text>
+                        <MaterialCommunityIcons name={targetLifts[exerciseId] ? 'chevron-up' : 'chevron-down'} size={19} color={colors.primary} accessible={false} />
+                      </MotionPressable>
+                      {targetLifts[exerciseId] && (
+                        <View style={styles.targetList}>
+                          <Text style={styles.label}>Leave fields blank to use comparable history.</Text>
+                          {Array.from({ length: setCount }, (_, slot) => {
+                            const target = targets?.[slot];
+                            const values = [String(target?.weightKg ?? ''), target?.maxReps ? `${target.minReps}–${target.maxReps}` : String(target?.minReps ?? '')];
+                            const load = exerciseLoad(exerciseId);
+                            const loadLabel = load === 'per-hand' ? 'Kg each' : load === 'bodyweight-plus-added' ? 'Added kg' : 'Kg';
+                            return <View key={slot} style={styles.row}>
+                              <Text style={styles.label}>Set {slot + 1}</Text>
+                              {['load', 'reps'].map((field, index) => field === 'load' && load === 'reps-only' ? null : (
+                                <View key={field} style={styles.targetField}>
+                                  <Text style={styles.label}>{index === 0 ? loadLabel : 'Reps or range'}</Text>
+                                  <FocusInput accessibilityLabel={`${name} set ${slot + 1} target ${index === 0 ? loadLabel : 'reps'}`}
+                                    focusColor={colors.primary} value={targetField(exerciseId, slot, field, values[index])}
+                                    placeholder={index === 0 ? 'e.g. 60' : 'e.g. 8–12'} placeholderTextColor={colors.onSurfaceVariant}
+                                    keyboardType={index === 0 ? 'decimal-pad' : 'default'} maxLength={12}
+                                    onChangeText={(value) => setTargetFields((current) => ({ ...current, [`${exerciseId}:${slot}:${field}`]: value }))}
+                                    style={styles.input} />
+                                </View>
+                              ))}
+                            </View>;
+                          })}
+                        </View>
+                      )}
                     </Reveal>
                   );
                 })}
@@ -105,13 +181,13 @@ export function RoutinePicker({ routines, catalog, busy, onStart, onSave, onEmpt
                       <Text style={styles.label}>{routine.lifts.length} {routine.lifts.length === 1 ? 'exercise' : 'exercises'}</Text>
                     </MotionPressable>
                     <MotionPressable accessibilityRole="button" accessibilityLabel={`Edit ${routine.name}`} disabled={busy}
-                      onPress={() => { setEditing(routine); setQuery(''); setError(''); }} style={styles.icon}>
+                      onPress={() => editRoutine(routine)} style={styles.icon}>
                       <MaterialCommunityIcons name="pencil-outline" size={21} color={colors.primary} accessible={false} />
                     </MotionPressable>
                   </View>
                 ))}
                 <MotionPressable accessibilityRole="button" style={styles.secondary}
-                  disabled={busy} onPress={() => { setEditing({ id: `routine-${Date.now()}-${Math.random().toString(36).slice(2)}`, name: '', lifts: [] }); setQuery(''); setError(''); }}>
+                  disabled={busy} onPress={() => editRoutine({ id: `routine-${Date.now()}-${Math.random().toString(36).slice(2)}`, name: '', lifts: [] })}>
                   <Text style={styles.lift}>New routine</Text>
                 </MotionPressable>
                 <MotionPressable accessibilityRole="button" disabled={busy} onPress={() => dismiss(onEmpty)} style={styles.secondary}>
@@ -122,10 +198,7 @@ export function RoutinePicker({ routines, catalog, busy, onStart, onSave, onEmpt
           </ScrollView>
           {editing && (
             <MotionPressable accessibilityRole="button" disabled={busy || !editing.name.trim() || !editing.lifts.length}
-              onPress={async () => {
-                if (await onSave({ ...editing, name: editing.name.trim() })) setEditing(undefined);
-                else setError('Couldn’t save the routine.');
-              }} style={[styles.primary, (!editing.name.trim() || !editing.lifts.length) && styles.inactive]}>
+              onPress={save} style={[styles.primary, (!editing.name.trim() || !editing.lifts.length) && styles.inactive]}>
               <Text style={styles.primaryText}>Save routine</Text>
             </MotionPressable>
           )}
@@ -139,6 +212,9 @@ const styles = StyleSheet.create({
   sheet: { flex: 1, paddingHorizontal: 16, paddingVertical: 10, gap: 10 },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   inline: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
+  targetsToggle: { minHeight: 48, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  targetList: { gap: 8, paddingBottom: 8 },
+  targetField: { flex: 1, gap: 3 },
   title: { color: colors.onSurface, fontSize: 25, fontWeight: '900', flexShrink: 1 },
   icon: { width: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 20 },
   list: { gap: 8, paddingBottom: 12 },

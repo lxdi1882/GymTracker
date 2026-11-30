@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { exerciseLoad, exercises, matchesExerciseSearch } from '../src/exercises.ts';
-import { calculateCoverage, nextWorkoutLift, suggestExerciseSwaps, workoutShortcuts } from '../src/training-plan.ts';
+import { calculateCoverage, exerciseGoalMuscles, nextWorkoutLift, normalizeMuscleGoals, suggestExerciseSwaps, workoutShortcuts } from '../src/training-plan.ts';
 
 test('one-tap shortcuts keep a busy station reachable and retain the previous split order', () => {
   const a = 'barbell-bench-press';
@@ -32,6 +32,28 @@ test('coverage uses one hit per muscle per day and individual goal overrides', (
   assert.deepEqual(coverage.find(({ muscle }) => muscle === 'chest'), { muscle: 'chest', count: 2, target: 2 });
   assert.deepEqual(coverage.find(({ muscle }) => muscle === 'side-delts'), { muscle: 'side-delts', count: 1, target: 3 });
   assert.equal(coverage.find(({ muscle }) => muscle === 'triceps').count, 0);
+});
+
+test('back goals follow catalog targets and count supporting work separately', () => {
+  const catalog = new Map(exercises.map((exercise) => [exercise.id, exercise]));
+  const rows = [
+    ['lat-pulldown-machine', '2026-11-23'], ['single-arm-dumbbell-row', '2026-11-23'],
+    ['t-bar-rows-wide-grip', '2026-11-24'], ['barbell-shrug', '2026-11-25'],
+    ['back-extension', '2026-11-24'], ['dumbbell-romanian-deadlift', '2026-11-25'],
+  ].map(([id, day]) => ({ ...catalog.get(id), day }));
+  const goals = normalizeMuscleGoals({ back: 3, lats: 0, 'lower-back': 4 });
+  const coverage = calculateCoverage(rows, goals);
+  assert.deepEqual(coverage.filter(({ muscle }) => ['lats', 'upper-back', 'lower-back'].includes(muscle)), [
+    { muscle: 'lats', count: 1, target: 0 },
+    { muscle: 'upper-back', count: 2, target: 3 },
+    { muscle: 'lower-back', count: 2, target: 4, supportingDays: 1 },
+  ]);
+  assert.equal(coverage.some(({ muscle }) => muscle === 'back'), false);
+  for (const exercise of exercises.filter(({ muscleGroup }) => muscleGroup === 'Back')) {
+    assert.deepEqual(exerciseGoalMuscles(exercise), [exercise.subTarget.toLowerCase().replace(' ', '-')]);
+  }
+  assert.deepEqual(exerciseGoalMuscles({ muscleGroup: 'Back', subTarget: 'Rhomboids' }), ['upper-back']);
+  assert.deepEqual(exerciseGoalMuscles({ muscleGroup: 'Back', subTarget: 'Back' }), []);
 });
 
 test('swap suggestions prioritize matching movements and keep unrelated muscles out', () => {

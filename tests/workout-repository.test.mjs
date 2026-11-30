@@ -7,6 +7,7 @@ import test from 'node:test';
 
 import { elapsedWorkoutMs, formatElapsed, formatSessionMinutes, lastTimedSet, loggedSetGaps, workingVolume } from '../src/workout.ts';
 import { createWorkoutRepository } from '../src/storage/workout-repository.ts';
+import { assessWorkout, benchmarkVersion, legacyBenchmarkVersion } from '../src/workout-results.ts';
 
 const squat = 'barbell-squat';
 const deadlift = 'deadlift';
@@ -78,7 +79,7 @@ test('migrates existing phone history and drafts once across SQLite restarts', a
     assert.deepEqual(workouts.map(({ id }) => id), ['old-draft', 'old-session']);
     assert.deepEqual(draft, []);
     assert.equal(reopened.prepare('SELECT COUNT(*) AS n FROM workouts').get().n, 2);
-    assert.equal(reopened.prepare('PRAGMA user_version').get().user_version, 9);
+    assert.equal(reopened.prepare('PRAGMA user_version').get().user_version, 10);
   } finally {
     reopened.close();
   }
@@ -288,141 +289,83 @@ test('the warm-up migration retains v1 workouts and persists warm-up labels with
   ]);
 });
 
-test('Career PP replaces weaker daily scores, grants no duplicate day, and grades below-PR gains', async (t) => {
-  const { store, setNow, sql, db } = await sandbox(t);
-  for (const [day, weight] of [[17, 70], [18, 73], [19, 75.8], [20, 60]]) {
-    setNow(at(day));
-    await store.addSet(squat, set(weight, 1));
-    await store.finishDraft();
-  }
-  const initial = await store.getCareerRank();
-  assert.equal(initial.pp, 165.55);
-  assert.deepEqual(initial.training, { level: 1, days: 4, daysToNext: 1 });
-
-  setNow(at(22));
-  await store.addSet(squat, set(72, 1));
-  await store.addSet(squat, { ...set(150, 1), isWarmup: true });
-  sql.reads.length = 0;
-  const preview = await store.previewLiftResult(squat);
-  assert.deepEqual(preview.board, [75.8, 73, 72]);
-  assert.equal(preview.ppGain, 1);
-  assert.equal(preview.strengthPR, false);
-  assert.equal(preview.weightPR, null);
-  assert.equal(preview.workingSets, 1);
-  assert.equal(sql.reads.length, 2);
-  const rankQuery = sql.reads.find(({ sql }) => sql.includes('WITH sessions'));
-  const plan = db.prepare(`EXPLAIN QUERY PLAN ${rankQuery.sql}`).all(...rankQuery.params);
-  assert.ok(plan.some(({ detail }) => detail.includes('exercise_usage_idx') && detail.includes('SEARCH')));
-  assert.equal((await store.getCareerRank()).pp, initial.pp);
-
-  const improvement = await store.finishRankedWorkout();
-  assert.equal(improvement.grade, 'A');
-  assert.equal(improvement.ppGain, preview.ppGain);
-  assert.equal(improvement.careerPpBefore, initial.pp);
-  assert.equal(improvement.careerPpBefore + improvement.ppGain, (await store.getCareerRank()).pp);
-  assert.equal(workingVolume(improvement.workout.exercises), 72);
-  assert.equal(improvement.newTrainingDay, true);
-  assert.equal(improvement.training.level, 2);
-
-  await store.addSet(squat, set(72, 1));
-  const tie = await store.finishRankedWorkout();
-  assert.equal(tie.grade, 'B');
-  assert.equal(tie.ppGain, 0);
-  assert.equal(tie.careerPpBefore, improvement.careerPpBefore + improvement.ppGain);
-  assert.equal(tie.newTrainingDay, false);
-  assert.deepEqual(tie.training, improvement.training);
-
-  await store.addSet(squat, set(80, 1));
-  const bothPRs = await store.finishRankedWorkout();
-  assert.equal(bothPRs.grade, 'SS+');
-  assert.equal(bothPRs.lifts[0].strengthPR, true);
-  assert.deepEqual(bothPRs.lifts[0].weightPR, set(80, 1));
-  assert.deepEqual(bothPRs.lifts[0].board, [80, 75.8, 73]);
-
-  await store.deleteWorkout(bothPRs.workout.id);
-  assert.equal((await store.getCareerRank()).pp, initial.pp + improvement.ppGain);
+const trainingRoutine = (exerciseId, weightKg, minReps, setCount = 1) => ({
+  id: 'training-routine', name: 'Training routine',
+  lifts: [{ exerciseId, setCount, targets: Array.from({ length: setCount }, () => ({ weightKg, minReps })) }],
 });
 
-test('ranked saves separate high-rep weight records, new lift baselines, and warm-up days', async (t) => {
-  const { store, setNow, db } = await sandbox(t);
+test('the fifth distinct day rolls over, repeated finishes save once, and both same-day sessions reveal volume', async (t) => {
+  const { store, setNow } = await sandbox(t);
+  for (const day of [17, 18, 19, 20]) {
+    setNow(at(day));
+    await store.addSet(squat, set(70, 1));
+    await store.finishDraft();
+  }
+  assert.deepEqual((await store.getTrainingProfile()).training, { level: 1, days: 4, daysToNext: 1 });
+  setNow(at(22));
+  for (let session = 0; session < 2; session += 1) {
+    await store.startRoutine(trainingRoutine(squat, 60, 1));
+    await store.addSet(squat, { ...set(60, 1), routineSlot: 0 });
+    const finishes = await Promise.allSettled([store.finishRankedWorkout(), store.finishRankedWorkout()]);
+    assert.equal(finishes[0].status, 'fulfilled');
+    assert.equal(finishes[1].status, 'rejected');
+    const saved = finishes[0].value;
+    assert.equal(saved.grade, 'A');
+    assert.equal(saved.newTrainingDay, session === 0);
+    assert.deepEqual(saved.training, { level: 2, days: 0, daysToNext: 5 });
+    assert.equal(workingVolume(saved.workout.exercises), 60);
+    for (let opens = 0; opens < 2; opens += 1) {
+      const historic = await store.getHistoryWorkout(saved.workout.id);
+      assert.equal(historic.assessment.grade, 'A');
+      assert.equal(workingVolume(historic.workout.exercises), 60);
+    }
+  }
+  assert.deepEqual((await store.getTrainingProfile()).training, { level: 2, days: 0, daysToNext: 5 });
+});
+
+test('freestyle records stay available with no grade or bodyweight; warm-ups do not contribute volume', async (t) => {
+  const { store, setNow } = await sandbox(t);
   await store.addSet(squat, set(40, 5));
   const first = await store.finishRankedWorkout();
-  assert.equal(first.grade, 'C');
-  assert.equal(first.lifts[0].firstScore, true);
-  assert.equal(first.lifts[0].strengthPR, false);
-  assert.ok(first.ppGain > 0);
+  assert.equal(first.grade, null);
+  assert.equal(first.context, undefined);
+  assert.deepEqual(first.highlights, []);
 
   setNow(at(23));
   await store.addSet(squat, set(50, 12));
   await store.addSet(deadlift, set(0, 8));
-  const weightRecord = await store.finishRankedWorkout();
-  assert.equal(weightRecord.grade, 'S');
-  assert.equal(weightRecord.ppGain, 0);
-  assert.equal(weightRecord.lifts[0].score, null);
-  assert.deepEqual(weightRecord.lifts[0].weightPR, set(50, 12));
+  const heavier = await store.finishRankedWorkout();
+  assert.equal(heavier.grade, null);
+  assert.deepEqual(heavier.highlights, [{ exerciseId: squat, kind: 'weight', before: 40, after: 50 }]);
+  assert.equal(workingVolume(heavier.workout.exercises), 600);
 
   setNow(at(24));
   await store.addSet(deadlift, { ...set(100, 1), isWarmup: true });
-  db.exec(`CREATE TRIGGER fail_ranked BEFORE INSERT ON set_entries BEGIN SELECT RAISE(ABORT, 'ranked write failed'); END`);
-  await assert.rejects(store.finishRankedWorkout(), /ranked write failed/);
-  assert.equal((await store.getDraft()).exercises.length, 1);
-  assert.equal((await store.getCareerRank()).training.days, 2);
-  db.exec('DROP TRIGGER fail_ranked');
   const warmup = await store.finishRankedWorkout();
-  assert.equal(warmup.grade, 'C');
+  assert.equal(warmup.grade, null);
   assert.equal(warmup.workingSets, 0);
   assert.equal(workingVolume(warmup.workout.exercises), 0);
-  assert.equal(warmup.ppGain, 0);
   assert.equal(warmup.training.days, 3);
 });
 
-
-test('freestyle grades compare logged lifts, and reserve SS grades for meaningful established PRs', async (t) => {
-  const { store, setNow } = await sandbox(t);
-  for (const day of [18, 19, 20]) {
-    setNow(at(day));
-    await store.addSet(squat, set(100, 1));
-    await store.addSet(deadlift, set(140, 1));
-    await store.finishDraft();
-  }
-
-  setNow(at(21));
-  await store.addSet(squat, set(100, 1));
-  const match = await store.finishRankedWorkout();
-  assert.equal(match.grade, 'B');
-  assert.equal(match.ppGain, 0);
-  assert.equal(match.lifts.length, 1);
-
-  setNow(at(22));
-  await store.addSet(squat, set(93, 1));
-  assert.equal((await store.finishRankedWorkout()).grade, 'C');
-
-  setNow(at(23));
-  await store.addSet(squat, set(96, 1));
-  await store.addSet(deadlift, set(140, 1));
-  assert.equal((await store.finishRankedWorkout()).grade, 'B');
-
-  setNow(at(24));
-  await store.addSet(squat, set(101, 1));
-  assert.equal((await store.finishRankedWorkout()).grade, 'S');
-  setNow(at(25));
-  await store.addSet(squat, set(104, 1));
-  assert.equal((await store.finishRankedWorkout()).grade, 'SS');
-  setNow(at(26));
-  await store.addSet(squat, set(110, 1));
-  assert.equal((await store.finishRankedWorkout()).grade, 'SS+');
-});
-
-test('migration keeps historical rank snapshots and accepts new C grades', async (t) => {
+test('migration keeps saved legacy grades, workouts and routines and leaves future freestyle ungraded', async (t) => {
   const { store, db, sql } = await sandbox(t);
   await store.addSet(squat, set(60, 1));
-  const workout = (await store.finishRankedWorkout()).workout;
-  db.prepare(`UPDATE workout_rank_results SET grade = 'A+', detail = json_set(detail, '$.grade', 'A+') WHERE session_id = ?`).run(workout.id);
-  db.exec('PRAGMA user_version = 3;');
+  const workout = await store.finishDraft();
+  const training = { level: 1, days: 1, daysToNext: 4 };
+  const legacy = { lifts: [], workingSets: 1, grade: 'A+', ppGain: 60, training, newTrainingDay: true, recordCount: 0 };
+  db.prepare('INSERT INTO workout_rank_results VALUES (?, ?, ?, ?, ?)').run(workout.id, legacy.grade, legacy.ppGain, legacy.recordCount, JSON.stringify(legacy));
+  const template = { id: 'old', name: 'Old routine', lifts: [{ exerciseId: squat, setCount: 1 }] };
+  await store.saveRoutine(template);
+  db.exec('DROP TABLE workout_assessments; ALTER TABLE set_entries DROP COLUMN routine_slot; PRAGMA user_version = 9;');
   const reopened = await createWorkoutRepository(sql, () => at(23));
-  assert.equal((await reopened.getHistoryWorkout(workout.id)).rank.grade, 'A+');
+  const historical = await reopened.getHistoryWorkout(workout.id);
+  assert.deepEqual(historical.workout, workout);
+  assert.deepEqual(historical.rank, legacy);
+  assert.equal(historical.assessment, undefined);
+  assert.deepEqual((await reopened.loadWorkoutContext()).routines, [template]);
   await reopened.addSet(squat, { ...set(40, 1), isWarmup: true });
-  assert.equal((await reopened.finishRankedWorkout()).grade, 'C');
+  assert.equal((await reopened.finishRankedWorkout()).grade, null);
 });
 
 test('editing saved sets repairs later PRs, keeps metadata and drafts, and rejects stale saves', async (t) => {
@@ -436,9 +379,10 @@ test('editing saved sets repairs later PRs, keeps metadata and drafts, and rejec
   const typo = (await store.finishRankedWorkout()).workout;
 
   setNow(at(20));
-  await store.addSet(squat, set(85, 1));
+  await store.startRoutine(trainingRoutine(squat, 85, 1));
+  await store.addSet(squat, { ...set(85, 1), routineSlot: 0 });
   const later = await store.finishRankedWorkout();
-  assert.equal(later.grade, 'C');
+  assert.equal(later.grade, 'A');
 
   setNow(at(21));
   await store.addSet(deadlift, set(100, 5));
@@ -453,17 +397,15 @@ test('editing saved sets repairs later PRs, keeps metadata and drafts, and rejec
   assert.deepEqual(await store.getDraft(), draft);
   await assert.rejects(store.updateWorkout(typo.id, typo.exercises, typo.exercises), /changed/);
   assert.equal((await store.getLiftRecords(squat)).heaviestWeight, 85);
-  assert.equal((await store.getHistoryWorkout(later.workout.id)).rank.recordCount, 2);
-  assert.equal((await store.getHistoryWorkout(later.workout.id)).rank.grade, 'S');
-  assert.equal((await store.getCareerRank()).pp, 242.5);
+  assert.equal((await store.getHistoryWorkout(later.workout.id)).assessment.recordCount, 1);
+  assert.equal((await store.getHistoryWorkout(later.workout.id)).assessment.grade, 'S');
 
   await store.deleteWorkout(typo.id);
-  assert.equal((await store.getCareerRank()).training.days, 2);
-  assert.equal((await store.getCareerRank()).pp, 145);
+  assert.equal((await store.getTrainingProfile()).training.days, 2);
   assert.deepEqual(await store.getDraft(), draft);
 });
 
-test('replays corrections across page boundaries and rolls back failures as one unit', async (t) => {
+test('replays corrections across long histories and rolls back failures as one unit', async (t) => {
   const { store, db, setNow, sql } = await sandbox(t);
   setNow(at(10));
   await store.addSet(squat, set(800, 1));
@@ -478,22 +420,23 @@ test('replays corrections across page boundaries and rolls back failures as one 
       SELECT session_id, exercise_id, 0, 1, 60 FROM exercise_logs WHERE session_id GLOB 'middle-*';
   `);
   setNow(at(20));
-  await store.addSet(squat, set(85, 1));
+  await store.startRoutine(trainingRoutine(squat, 85, 1));
+  await store.addSet(squat, { ...set(85, 1), routineSlot: 0 });
   const prior = await store.finishRankedWorkout();
   const fixed = [{ exerciseId: squat, sets: [set(80, 1)] }];
   db.exec(`
-    CREATE TRIGGER fail_correction BEFORE UPDATE ON workout_rank_results
-    WHEN NEW.grade = 'S' BEGIN SELECT RAISE(ABORT, 'correction failed'); END
+    CREATE TRIGGER fail_correction BEFORE UPDATE ON workout_assessments
+    WHEN json_extract(NEW.detail, '$.grade') = 'S' BEGIN SELECT RAISE(ABORT, 'correction failed'); END
   `);
   await assert.rejects(store.updateWorkout(typo.id, fixed, typo.exercises), /correction failed/);
   assert.deepEqual(await store.getWorkout(typo.id), typo);
-  assert.equal((await store.getHistoryWorkout(prior.workout.id)).rank.grade, 'C');
+  assert.equal((await store.getHistoryWorkout(prior.workout.id)).assessment.grade, 'A');
   db.exec('DROP TRIGGER fail_correction');
 
   sql.reads.length = 0;
   await store.updateWorkout(typo.id, fixed, typo.exercises);
-  assert.ok(sql.reads.length <= 5, 'replay reads batches instead of querying separately for every session');
-  assert.equal((await store.getHistoryWorkout(prior.workout.id)).rank.grade, 'S');
+  assert.ok(sql.reads.length <= 5, 'replay uses a bounded number of queries');
+  assert.equal((await store.getHistoryWorkout(prior.workout.id)).assessment.grade, 'S');
 });
 
 test('split labels remember lift order while coverage counts direct working sets once per day', async (t) => {
@@ -504,19 +447,29 @@ test('split labels remember lift order while coverage counts direct working sets
   const upgraded = await createWorkoutRepository(sql, () => clock);
   const bench = 'barbell-bench-press';
   const lats = 'lat-pulldown-machine';
+  const upperBack = 't-bar-rows-wide-grip';
   const triceps = 'single-arm-cable-extension';
+  db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run('muscle_goals', JSON.stringify({ back: 4 }));
   await upgraded.setMuscleGoal('chest', 3);
+  await upgraded.setMuscleGoal('lats', 2);
   await upgraded.setTrainingFocus({ split: 'torso', core: true });
   assert.deepEqual((await upgraded.getTrainingPlan()).focus, { split: 'torso', core: true });
   await upgraded.addSet(bench, set(60));
   await upgraded.addSet(lats, set(50));
   await upgraded.addSet(triceps, { ...set(5), isWarmup: true });
   await upgraded.addSet('cable-crunch', set(20));
+  await upgraded.addSet(upperBack, set(45));
   const first = await upgraded.finishRankedWorkout();
   assert.equal(first.workout.split, 'torso');
+  assert.deepEqual(first.muscleGoalGains, [
+    { muscle: 'chest', before: 0, after: 1, target: 3 },
+    { muscle: 'lats', before: 0, after: 1, target: 2 },
+    { muscle: 'upper-back', before: 0, after: 1, target: 4 },
+    { muscle: 'core', before: 0, after: 1, target: 2 },
+  ]);
   const plan = await upgraded.getTrainingPlan();
   assert.deepEqual(plan.focus, { split: null, core: false });
-  assert.deepEqual(plan.bySplit.torso, [bench, lats, 'cable-crunch']);
+  assert.deepEqual(plan.bySplit.torso, [bench, lats, 'cable-crunch', upperBack]);
   const coverage = (value, muscle) => value.coverage.find((item) => item.muscle === muscle);
   assert.deepEqual(coverage(plan, 'chest'), { muscle: 'chest', count: 1, target: 3 });
   assert.equal(coverage(plan, 'triceps').count, 0);
@@ -525,13 +478,28 @@ test('split labels remember lift order while coverage counts direct working sets
 
   clock = at(23, 18);
   await upgraded.addSet(bench, set(65));
-  await upgraded.finishRankedWorkout();
+  await upgraded.addSet(deadlift, set(80));
+  await upgraded.setMuscleGoal('glutes', 0);
+  assert.deepEqual((await upgraded.finishRankedWorkout()).muscleGoalGains, [
+    { muscle: 'lower-back', before: 0, after: 1, target: 2 },
+    { muscle: 'hamstrings', before: 0, after: 1, target: 2 },
+  ]);
   assert.equal(coverage(await upgraded.getTrainingPlan(), 'chest').count, 1);
+  clock = at(24);
+  await upgraded.addSet(bench, set(65));
+  assert.deepEqual((await upgraded.finishRankedWorkout()).muscleGoalGains, [
+    { muscle: 'chest', before: 1, after: 2, target: 3 },
+  ]);
+  clock = at(30);
+  await upgraded.addSet(bench, set(65));
+  assert.deepEqual((await upgraded.finishRankedWorkout()).muscleGoalGains, [
+    { muscle: 'chest', before: 0, after: 1, target: 3 },
+  ]);
   await upgraded.setSavedSplit(first.workout.id, 'push');
   assert.equal((await upgraded.getHistoryWorkout(first.workout.id)).workout.split, 'push');
   assert.equal((await upgraded.getHistoryDay('2026-11-23')).find(({ id }) => id === first.workout.id).split, 'push');
   assert.equal((await upgraded.getTrainingPlan()).bySplit.torso, undefined);
-  assert.deepEqual((await upgraded.getTrainingPlan()).bySplit.push, [bench, lats, 'cable-crunch']);
+  assert.deepEqual((await upgraded.getTrainingPlan()).bySplit.push, [bench, lats, 'cable-crunch', upperBack]);
   assert.ok(await store.getExercise(bench));
 });
 
@@ -576,29 +544,77 @@ test('timed sets survive relaunch, track gaps across lifts, and retain timestamp
   assert.equal((await store.getWorkout(saved.id)).durationSeconds, 185);
 });
 
-test('muscle PP and pull-up rank follow saved bodyweight and history corrections', async (t) => {
+test('profile weight, check-ins, and comparison choices stay local and do not re-rank old performances', async (t) => {
   const { store, setNow } = await sandbox(t);
-  const pullup = 'close-grip-pull-ups';
-  setNow(at(17));
-  await store.addSet(pullup, set(12.5, 4));
-  await store.finishDraft();
-  assert.equal((await store.getMuscleCareer()).pp, 0);
+  const comparison = { sex: 'male', ageBand: '18–35' };
+  setNow(at(16));
+  let profile = await store.changeProfile({ type: 'edit', name: 'Bench lifter', bodyweightKg: 72, comparison });
+  assert.deepEqual(profile.weighIns, [{ day: '2026-11-16', kg: 72 }]);
+  const bench = 'barbell-bench-press';
+  await store.startRoutine(trainingRoutine(bench, 65, 1));
+  await store.addSet(bench, { ...set(65, 1), routineSlot: 0 });
+  const initial = await store.finishRankedWorkout();
+  assert.equal(initial.grade, 'A');
+  assert.match(initial.badgeChanges[0].name, /^Gold /);
+  assert.equal(initial.badgeChanges[0].previous, undefined);
+  assert.equal((await store.getWorkout(initial.workout.id)).exercises[0].sets[0].bodyweightKg, 72);
+  const badges = (await store.getTrainingProfile()).badges;
 
-  setNow(at(18));
-  await store.addSet(pullup, { ...set(12.5, 4), bodyweightKg: 69 });
-  const result = await store.finishRankedWorkout();
-  const initial = await store.getStrengthProgress();
-  assert.equal(result.muscleProgress.pp, initial.pp);
-  assert.deepEqual(result.muscleProgress.gains.map(({ name }) => name), ['Lats']);
-  assert.equal(initial.liftBests[pullup], 81.5 * (1 + 4 / 30));
-  const saved = await store.getWorkout(result.workout.id);
-  assert.equal(saved.exercises[0].sets[0].bodyweightKg, 69);
-
-  await store.updateWorkout(saved.id, [{ exerciseId: pullup, sets: [{ ...set(12.5, 4), bodyweightKg: 70 }] }], saved.exercises);
-  assert.ok((await store.getMuscleCareer()).pp > initial.pp);
-  await store.deleteWorkout(saved.id);
-  assert.equal((await store.getMuscleCareer()).pp, 0);
+  setNow(at(23));
+  profile = await store.changeProfile({ type: 'same' });
+  assert.equal(profile.weighIns.length, 2);
+  assert.deepEqual(await store.changeProfile({ type: 'same' }), profile);
+  setNow(at(30));
+  profile = await store.changeProfile({ type: 'skip' });
+  assert.equal(profile.weighIns.length, 2);
+  assert.equal(profile.checkedWeek, '2026-11-30');
+  setNow(at(37));
+  profile = await store.changeProfile({ type: 'weigh', kg: 66 });
+  assert.equal(profile.weighIns.length, 3);
+  assert.equal(profile.bodyweightKg, 66);
+  assert.deepEqual((await store.getTrainingProfile()).badges, badges);
+  assert.deepEqual((await store.getHistoryWorkout(initial.workout.id)).assessment.context, { ...comparison, bodyweightKg: 72 });
+  await store.addSet(bench, set(65, 1));
+  const next = await store.finishRankedWorkout();
+  assert.equal(next.context.bodyweightKg, 66);
+  assert.equal(next.badgeChanges[0].previous, badges[0].name);
+  setNow(at(38));
+  await store.startRoutine(trainingRoutine(bench, 98, 1));
+  await store.changeProfile({ type: 'edit', name: 'Bench lifter', bodyweightKg: 68, comparison });
+  await store.addSet(bench, { ...set(98, 1), routineSlot: 0 });
+  const inProgress = await store.finishRankedWorkout();
+  assert.equal(inProgress.context.bodyweightKg, 66);
+  assert.equal(inProgress.workout.exercises[0].sets[0].bodyweightKg, 66);
 });
+
+test('editing a legacy badge session keeps its ladder when replaying later gym ranks', async (t) => {
+  const { db, store, setNow } = await sandbox(t);
+  const bench = 'barbell-bench-press';
+  const comparison = { sex: 'male', ageBand: '18–35' };
+  await store.changeProfile({ type: 'edit', name: 'Bench lifter', bodyweightKg: 72, comparison });
+  await store.addSet(bench, set(98, 1));
+  const old = await store.finishRankedWorkout();
+  const legacy = assessWorkout(old.workout, [], [], old.context, 1, true, legacyBenchmarkVersion);
+  db.prepare('UPDATE workout_assessments SET detail = ? WHERE session_id = ?').run(JSON.stringify(legacy), old.workout.id);
+
+  setNow(at(23));
+  await store.addSet(bench, set(50, 8));
+  const current = await store.finishRankedWorkout();
+  const edited = structuredClone(old.workout.exercises);
+  edited[0].sets[0].weightKg = 100;
+  await store.updateWorkout(old.workout.id, edited, old.workout.exercises);
+
+  const oldAssessment = (await store.getHistoryWorkout(old.workout.id)).assessment;
+  const newAssessment = (await store.getHistoryWorkout(current.workout.id)).assessment;
+  assert.equal(oldAssessment.benchmarkVersion, legacyBenchmarkVersion);
+  assert.match(oldAssessment.badgeChanges[0].name, /^Gold /);
+  assert.equal(newAssessment.benchmarkVersion, benchmarkVersion);
+  assert.equal(newAssessment.badgeChanges[0].name, 'Gold IV');
+  const profile = await store.getTrainingProfile();
+  assert.equal(profile.badges[0].set.weightKg, 50);
+  assert.equal(profile.legacyBadges[0].set.weightKg, 100);
+});
+
 
 test('routines preserve planned slots, prefill by routine, and save names and notes separately from sessions', async (t) => {
   const { store, setNow, sql } = await sandbox(t);
@@ -629,6 +645,32 @@ test('routines preserve planned slots, prefill by routine, and save names and no
   setNow(at(21));
   const repeated = await store.startRoutine(upper);
   assert.deepEqual(repeated.previous[squat], [set(77, 5), set(72, 5)]);
+});
+
+test('a legacy draft resumes in the workout layout without becoming a saved routine', async (t) => {
+  const { store, setNow, sql } = await sandbox(t);
+  const start = at(19);
+  setNow(start);
+  for (let index = 0; index < 31; index++) {
+    await store.addSet(squat, set(65 + index), true);
+  }
+  const { active, draft } = await store.startUnplannedWorkout();
+  assert.equal(active.unplanned, true);
+  assert.equal(draft.runningSinceMs, start.getTime());
+  assert.equal(draft.exercises[0].sets[30].routineSlot, 30);
+  await store.updateActiveRoutine({ ...active.routine, lifts: [{ exerciseId: squat, setCount: 32 }] });
+
+  const reopened = await createWorkoutRepository(sql, () => new Date(start.getTime() + 60_000));
+  assert.equal((await reopened.startUnplannedWorkout()).active.routine.lifts[0].setCount, 32);
+  await reopened.addSet(squat, { ...set(96), routineSlot: 31 }, true);
+  const { workout } = await reopened.finishRankedWorkout({ note: 'Legacy draft', updateRoutine: true });
+  assert.equal(workout.note, 'Legacy draft');
+  assert.equal(workout.durationSeconds, 60);
+  assert.equal(workout.routineName, undefined);
+  assert.deepEqual(workout.exercises[0].sets.map(({ weightKg }) => weightKg), Array.from({ length: 32 }, (_, index) => 65 + index));
+  const context = await reopened.loadWorkoutContext();
+  assert.equal(context.activeRoutine, null);
+  assert.deepEqual(context.routines, []);
 });
 
 test('a live swap keeps completed slots and optionally updates the full routine template', async (t) => {
@@ -695,4 +737,39 @@ test('the v8 catalog migration preserves custom names, saved routines, workout h
   assert.deepEqual(activeRoutine.routine, routine);
   assert.deepEqual(routines, [routine]);
   assert.equal((await upgraded.getWorkout(workout.id)).exercises[0].exerciseId, custom.id);
+});
+
+test('normal routine restoration uses saved targets after a deload and freezes the workout plan across edits', async (t) => {
+  const { store, setNow } = await sandbox(t);
+  const bench = 'barbell-bench-press';
+  const normal = trainingRoutine(bench, 60, 8, 3);
+  const deload = trainingRoutine(bench, 50, 6, 3);
+  await store.saveRoutine(normal);
+  await store.startRoutine(deload);
+  for (const routineSlot of [0, 1, 2]) await store.addSet(bench, { ...set(50, 6), routineSlot });
+  const light = await store.finishRankedWorkout();
+  assert.equal(light.grade, 'A');
+  assert.equal(light.newTrainingDay, true);
+  assert.equal(workingVolume(light.workout.exercises), 900);
+  assert.deepEqual((await store.loadWorkoutContext()).routines, [normal]);
+
+  setNow(at(23));
+  const active = await store.startRoutine(normal);
+  assert.equal(active.previous[bench][0].weightKg, 50);
+  assert.equal(active.plan[0].target.weightKg, 60);
+  assert.equal(active.plan[0].target.minReps, 8);
+  await store.addSet(bench, { ...set(20, 10), isWarmup: true });
+  await store.addSet(bench, { ...set(60, 8), routineSlot: 0 });
+  await store.addSet(bench, { ...set(60, 8), routineSlot: 1 });
+  await store.addSet(bench, { ...set(60, 7), routineSlot: 2 });
+  const revised = trainingRoutine(bench, 70, 5, 3);
+  await store.saveRoutine(revised);
+  const finished = await store.finishRankedWorkout();
+  assert.equal(finished.grade, 'B');
+  assert.equal(finished.completedSets, 3);
+  assert.equal(workingVolume(finished.workout.exercises), 1380);
+  const historic = await store.getHistoryWorkout(finished.workout.id);
+  assert.equal(historic.assessment.plan[2].target.minReps, 8);
+  assert.equal(workingVolume(historic.workout.exercises), 1380);
+  assert.equal((await store.loadWorkoutContext()).routines[0].lifts[0].targets[0].weightKg, 70);
 });

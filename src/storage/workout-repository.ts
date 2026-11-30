@@ -1,4 +1,4 @@
-import { checkOpenRoutineSlot, checkRoutine, completedRoutineExercises, swapRoutineExercise, upsertRoutine, type Routine, type RoutineSession, type WorkoutFinishOptions } from '../routines.ts';
+import { checkOpenRoutineSlot, checkRoutine, comparableRoutineHistory, resolveRoutinePlan, routineProfile, completedRoutineExercises, createUnplannedWorkout, swapRoutineExercise, upsertRoutine, type Routine, type RoutineSession, type WorkoutFinishOptions } from '../routines.ts';
 import type { Exercise, ExerciseInput } from '../exercises.ts';
 import { shiftMonth, trainingDay as localDay, type HistoryDay, type HistoryLift, type HistorySession, type HistoryWorkout, type HomeTrainingHistory } from '../history.ts';
 import {
@@ -20,16 +20,18 @@ import {
   type WorkoutSet,
 } from '../workout.ts';
 import { initialize, insertExerciseLogs, insertSetEntries } from './schema.ts';
-import { calculateCoverage, checkFrequency, focusFromSettings, isSplit, type Goals, type Muscle, type PlanContext, type Split, type TrainingFocus } from '../training-plan.ts';
+import { calculateCoverage, checkFrequency, focusFromSettings, isSplit, muscleGoalGains, normalizeMuscleGoals, type CoverageRow, type Muscle, type PlanContext, type Split, type TrainingFocus } from '../training-plan.ts';
 import { readExerciseDayStrength, readRankHistory, readTrainingDays } from './rank-queries.ts';
 import { muscleStrengthProgress, workoutMuscleProgress, workoutStrengthRows } from '../strength-rank.ts';
-import { careerRank, compareWorkoutOrder, correctedLiftIds, createRankReplay, rankedDetail, rankLift, rankWorkout, trainingLevel, type RankedDetail, type RankedSummary } from '../ranking.ts';
+import { careerRank, compareWorkoutOrder, rankLift, trainingLevel, type RankedDetail } from '../ranking.ts';
+import { assessWorkout, badgesFromHistory, legacyBenchmarkVersion, profileLiftHistory, type AssessmentWorkout, type SessionAssessment, type SessionResult } from '../workout-results.ts';
+import { defaultProfile, profileContext, updateProfile, type Profile, type ProfileAction } from '../training-profile.ts';
 import { inTransaction, type BindValue, type Sqlite } from './sqlite.ts';
 
 type Session = Omit<Workout, 'exercises'>;
 type ExerciseRow = Omit<Exercise, 'isDefault'> & { isDefault: number };
 type DraftRow = Omit<WorkoutDraft, 'exercises'> & { id: string; exercises: string };
-type HistoryRow = Session & { split: Split | null; exerciseId: string | null; reps: number | null; weightKg: number | null; isWarmup: number | null; loggedAtMs: number | null; bodyweightKg: number | null };
+type HistoryRow = Session & { split: Split | null; exerciseId: string | null; reps: number | null; weightKg: number | null; isWarmup: number | null; loggedAtMs: number | null; bodyweightKg: number | null; routineSlot: number | null };
 type PageOptions = { from?: Date; until?: Date; cursor?: WorkoutCursor | null; limit?: number };
 
 const defaultGoal = 3;
@@ -79,19 +81,20 @@ function historyPage({ from, until, cursor, limit = 30 }: PageOptions) {
   };
 }
 
-const workoutDetails = (selectedSessions: string) => `
+const workoutDetails = (selectedSessions: string, exerciseFilter = false) => `
   WITH page AS (${selectedSessions})
-  SELECT page.*, COALESCE(rd.routine_name, '') AS routineName, COALESCE(rd.note, '') AS note, logs.exercise_id AS exerciseId, sets.reps, sets.weight_kg AS weightKg, sets.is_warmup AS isWarmup, sets.logged_at_ms AS loggedAtMs, sets.bodyweight_kg AS bodyweightKg
+  SELECT page.*, COALESCE(rd.routine_name, '') AS routineName, COALESCE(rd.note, '') AS note, logs.exercise_id AS exerciseId, sets.reps, sets.weight_kg AS weightKg, sets.is_warmup AS isWarmup, sets.logged_at_ms AS loggedAtMs, sets.bodyweight_kg AS bodyweightKg, sets.routine_slot AS routineSlot
   FROM page
   LEFT JOIN workout_routine_details rd ON rd.session_id = page.id
   LEFT JOIN exercise_logs AS logs ON logs.session_id = page.id
   LEFT JOIN set_entries AS sets ON sets.session_id = logs.session_id AND sets.exercise_id = logs.exercise_id
+  ${exerciseFilter ? 'WHERE logs.exercise_id IN (SELECT value FROM json_each(?))' : ''}
   ORDER BY page.completedAt DESC, page.id DESC, logs.position, sets.position
 `;
 
 function assembleWorkouts(rows: HistoryRow[]): Workout[] {
   const workouts = new Map<string, { workout: Workout; exercises: Map<string, WorkoutExercise> }>();
-  for (const { exerciseId, reps, weightKg, isWarmup, loggedAtMs, bodyweightKg, split, routineName, note, ...session } of rows) {
+  for (const { exerciseId, reps, weightKg, isWarmup, loggedAtMs, bodyweightKg, routineSlot, split, routineName, note, ...session } of rows) {
     let entry = workouts.get(session.id);
     if (!entry) {
       entry = { workout: { ...session, exercises: [], ...(routineName ? { routineName } : {}), ...(note ? { note } : {}), ...(split ? { split } : {}) }, exercises: new Map() };
@@ -108,6 +111,7 @@ function assembleWorkouts(rows: HistoryRow[]): Workout[] {
     if (reps !== null && weightKg !== null) exercise.sets.push({
       reps, weightKg, ...(isWarmup === 1 ? { isWarmup: true } : {}), ...(loggedAtMs !== null ? { loggedAtMs } : {}),
       ...(bodyweightKg !== null ? { bodyweightKg } : {}),
+      ...(routineSlot !== null ? { routineSlot } : {}),
     });
   }
 
@@ -231,6 +235,22 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
     return (await db.first<{ value: string }>('SELECT value FROM settings WHERE key = ?', key))?.value;
   }
 
+  async function readMuscleGoals() {
+    return normalizeMuscleGoals(JSON.parse(await readTrainingSetting('muscle_goals') ?? '{}'));
+  }
+
+  async function readWeeklyCoverageRows(now: Date, workoutId: string | null = null) {
+    return db.all<CoverageRow & { fromWorkout: number }>(`
+      SELECT DISTINCT s.training_day AS day, x.id, x.muscle_group AS muscleGroup, x.sub_target AS subTarget,
+        CASE WHEN s.id = ? THEN 1 ELSE 0 END AS fromWorkout
+      FROM workout_sessions s JOIN exercise_logs l ON l.session_id = s.id
+      JOIN exercises x ON x.id = l.exercise_id
+      WHERE s.training_day BETWEEN ? AND ? AND s.completed_at <= ?
+        AND EXISTS (SELECT 1 FROM set_entries e WHERE e.session_id = l.session_id
+          AND e.exercise_id = l.exercise_id AND e.is_warmup = 0)
+    `, workoutId, localDay(new Date(weekBoundaries(now).start)), localDay(now), now.toISOString());
+  }
+
   async function writeTrainingSetting(key: string, value: unknown) {
     await db.run(`INSERT INTO settings (key, value) VALUES (?, ?)
       ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, JSON.stringify(value));
@@ -244,8 +264,26 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
     return JSON.parse(await readTrainingSetting('active_routine') ?? 'null');
   }
 
-  async function validateRoutine(routine: Routine) {
-    checkRoutine(routine, new Set((await listCatalog()).map(({ id }) => id)));
+  async function validateRoutine(routine: Routine, unplanned?: boolean) {
+    checkRoutine(routine, new Set((await listCatalog()).map(({ id }) => id)), unplanned);
+  }
+
+  async function readProfile(): Promise<Profile> {
+    return JSON.parse(await readTrainingSetting('local_profile') ?? JSON.stringify(defaultProfile));
+  }
+
+  async function assessmentHistory(now: Date, exerciseIds?: string[]): Promise<AssessmentWorkout[]> {
+    const rows = await db.all<HistoryRow & { assessmentJson: string | null }>(workoutDetails(`
+      SELECT ${sessionColumns}, s.training_day AS localTrainingDay, a.detail AS assessmentJson
+      FROM workout_sessions s LEFT JOIN workout_assessments a ON a.session_id = s.id
+      WHERE s.completed_at <= ?
+    `, !!exerciseIds), now.toISOString(), ...(exerciseIds ? [JSON.stringify(exerciseIds)] : []));
+    const assessments = new Map<string, SessionAssessment>();
+    for (const { id, assessmentJson } of rows) {
+      if (assessmentJson && !assessments.has(id)) assessments.set(id, JSON.parse(assessmentJson) as SessionAssessment);
+    }
+    return assembleWorkouts(rows.map(({ assessmentJson: _assessment, ...row }) => row))
+      .map((workout) => ({ ...workout, assessment: assessments.get(workout.id) }));
   }
 
   async function routinePrevious(routine: Routine, exerciseIds: string[]) {
@@ -285,6 +323,7 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
     const completedAt = now.toISOString();
     const durationSeconds = Math.floor(elapsedWorkoutMs(draft, now.getTime()) / 1000);
     const active = await readActiveRoutine();
+    const template = active?.unplanned ? undefined : active?.routine;
     const exercises = active ? completedRoutineExercises(active, draft.exercises) : draft.exercises;
     const payload = JSON.stringify(exercises);
     const note = options.note?.trim().slice(0, 1000) || undefined;
@@ -297,26 +336,17 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
     await db.run(insertExerciseLogs, draft.id, payload);
     await db.run(insertSetEntries, draft.id, payload);
     if (split) await saveSplit(draft.id, split);
-    if (active || note) {
+    if (template || note) {
       await db.run('INSERT INTO workout_routine_details (session_id, routine_id, routine_name, note) VALUES (?, ?, ?, ?)',
-        draft.id, active?.routine.id ?? null, active?.routine.name ?? null, note ?? null);
+        draft.id, template?.id ?? null, template?.name ?? null, note ?? null);
     }
-    if (active && options.updateRoutine) {
-      await writeTrainingSetting('routines', upsertRoutine(await readRoutines(), active.routine));
+    if (template && options.updateRoutine) {
+      await writeTrainingSetting('routines', upsertRoutine(await readRoutines(), template));
     }
     if (active) await db.run("DELETE FROM settings WHERE key = 'active_routine'");
     await db.run('DELETE FROM draft_workout WHERE slot = 1');
     if (savedFocus) await db.run("DELETE FROM settings WHERE key = 'draft_training_focus'");
-    return { id: draft.id, completedAt, durationSeconds, programId, trainingDayId, exercises, ...(active ? { routineName: active.routine.name } : {}), ...(note ? { note } : {}), ...(split ? { split } : {}) };
-  }
-
-  async function writeRankDetail(id: string, detail: RankedDetail) {
-    await db.run(`
-      INSERT INTO workout_rank_results (session_id, grade, pp_gain, record_count, detail)
-      VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(session_id) DO UPDATE SET grade = excluded.grade, pp_gain = excluded.pp_gain,
-        record_count = excluded.record_count, detail = excluded.detail
-    `, id, detail.grade, detail.ppGain, detail.recordCount, JSON.stringify(detail));
+    return { id: draft.id, completedAt, durationSeconds, programId, trainingDayId, exercises, ...(template ? { routineName: template.name } : {}), ...(note ? { note } : {}), ...(split ? { split } : {}) };
   }
 
   async function findWorkout(id: string) {
@@ -326,40 +356,19 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
     return assembleWorkouts(rows)[0] ?? null;
   }
 
-  async function refreshRankHistory(changed: WorkoutCursor, lifts: Set<string>, deleted: boolean) {
-    const replay = createRankReplay();
-    const limit = 100;
-    let cursor: WorkoutCursor | undefined;
-    // Corrections replay in chronological batches. History reads keep their existing query scopes.
-    for (;;) {
-      const where: string = cursor ? 'WHERE (s.completed_at, s.id) > (?, ?)' : '';
-      const args: BindValue[] = cursor ? [cursor.completedAt, cursor.id, limit] : [limit];
-      const rows = await db.all<HistoryRow & { day: string; snapshot: string | null }>(workoutDetails(`
-        SELECT ${sessionColumns}, s.training_day AS day, r.detail AS snapshot
-        FROM workout_sessions s LEFT JOIN workout_rank_results r ON r.session_id = s.id
-        ${where} ORDER BY s.completed_at, s.id LIMIT ?
-      `), ...args);
-      const metadata = new Map(rows.map(({ id, day, snapshot }) => [id, { day, snapshot }]));
-      const workouts = assembleWorkouts(rows.map(({ day: _day, snapshot: _snapshot, ...row }) => row)).reverse();
-      for (const workout of workouts) {
-        const { day, snapshot } = metadata.get(workout.id)!;
-        const affected = compareWorkoutOrder(workout, changed) >= 0;
-        const rescore = affected && (workout.id === changed.id
-          || (!!snapshot && workout.exercises.some(({ exerciseId }) => lifts.has(exerciseId))));
-        const outcome = replay(workout, day, rescore);
-        if (outcome.ranked) {
-          await writeRankDetail(workout.id, outcome.ranked);
-        } else if (deleted && affected && snapshot) {
-          const detail = JSON.parse(snapshot) as RankedDetail;
-          const { training, newTrainingDay } = outcome;
-          if (detail.training.level !== training.level || detail.training.days !== training.days
-            || detail.newTrainingDay !== newTrainingDay) {
-            await writeRankDetail(workout.id, { ...detail, training, newTrainingDay });
-          }
-        }
+  async function refreshAssessments(changed: WorkoutCursor) {
+    const days = new Set<string>();
+    const past: AssessmentWorkout[] = [];
+    for (const workout of (await assessmentHistory(clock())).reverse()) {
+      const day = workout.localTrainingDay ?? localDay(new Date(workout.completedAt));
+      const newDay = !days.has(day);
+      days.add(day);
+      const previous = workout.assessment;
+      if (previous && compareWorkoutOrder(workout, changed) >= 0) {
+        workout.assessment = assessWorkout(workout, past, previous.plan, previous.context, days.size, newDay, previous.benchmarkVersion);
+        await db.run('UPDATE workout_assessments SET detail = ? WHERE session_id = ?', JSON.stringify(workout.assessment), workout.id);
       }
-      if (workouts.length < limit) return;
-      cursor = workouts[workouts.length - 1];
+      past.push(workout);
     }
   }
 
@@ -394,17 +403,36 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
     startRoutine: (routine: Routine) => queued(() => inTransaction(db, async () => {
       await validateRoutine(routine);
       if ((await readDraft())?.exercises.length || await readActiveRoutine()) throw new Error('Resume the current workout first.');
-      const previous = await routinePrevious(routine, routine.lifts.map(({ exerciseId }) => exerciseId));
-      const active = { routine, startedAt: clock().getTime(), previous };
+      const ids = routine.lifts.map(({ exerciseId }) => exerciseId);
+      const previous = await routinePrevious(routine, ids);
+      const now = clock();
+      const comparable = comparableRoutineHistory(routine, await assessmentHistory(now, ids));
+      const active = { routine, startedAt: now.getTime(), previous, plan: resolveRoutinePlan(routine, comparable),
+        ...routineProfile(await readProfile()) };
       await db.run("DELETE FROM settings WHERE key = 'draft_training_focus'");
       await writeTrainingSetting('active_routine', active);
       return active;
     })),
 
+    startUnplannedWorkout: () => queued(() => inTransaction(db, async () => {
+      const existing = await readActiveRoutine();
+      const currentDraft = await loadDraftState();
+      if (existing) {
+        if (!existing.unplanned) throw new Error('Resume the current routine first.');
+        return { active: existing, draft: currentDraft };
+      }
+      const { active, draft } = createUnplannedWorkout(currentDraft, clock().getTime());
+      if (!currentDraft.exercises.length) Object.assign(active, routineProfile(await readProfile()));
+      active.previous = await routinePrevious(active.routine, active.routine.lifts.map(({ exerciseId }) => exerciseId));
+      if (draft.exercises.length) await writeDraft(draft);
+      await writeTrainingSetting('active_routine', active);
+      return { active, draft };
+    })),
+
     updateActiveRoutine: (routine: Routine) => queued(() => inTransaction(db, async () => {
-      await validateRoutine(routine);
       const active = await readActiveRoutine();
       if (!active || active.routine.id !== routine.id) throw new Error('The routine changed.');
+      await validateRoutine(routine, active.unplanned);
       const added = routine.lifts.map(({ exerciseId }) => exerciseId).filter((id) => !Object.hasOwn(active.previous, id));
       const next = { ...active, routine, previous: { ...active.previous, ...await routinePrevious(routine, added) } };
       await writeTrainingSetting('active_routine', next);
@@ -415,7 +443,7 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       const active = await readActiveRoutine();
       const draft = await loadDraftState();
       const next = swapRoutineExercise(active, draft.exercises, from, to);
-      await validateRoutine(next.routine);
+      await validateRoutine(next.routine, next.unplanned);
       if (!Object.hasOwn(next.previous, to)) {
         next.previous = { ...next.previous, ...await routinePrevious(next.routine, [to]) };
       }
@@ -425,17 +453,9 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
 
     getTrainingPlan: () => queued(async (): Promise<PlanContext> => {
       const now = clock();
-      const start = localDay(new Date(weekBoundaries(now).start));
-      const goals = JSON.parse(await readTrainingSetting('muscle_goals') ?? '{}') as Goals;
+      const goals = await readMuscleGoals();
       const focus = focusFromSettings(await readTrainingSetting('draft_training_focus'));
-      const trained = await db.all<{ day: string; muscleGroup: string; subTarget: string }>(`
-        SELECT DISTINCT s.training_day AS day, x.muscle_group AS muscleGroup, x.sub_target AS subTarget
-        FROM workout_sessions s JOIN exercise_logs l ON l.session_id = s.id
-        JOIN exercises x ON x.id = l.exercise_id
-        WHERE s.training_day BETWEEN ? AND ? AND s.completed_at <= ?
-          AND EXISTS (SELECT 1 FROM set_entries e WHERE e.session_id = l.session_id
-            AND e.exercise_id = l.exercise_id AND e.is_warmup = 0)
-      `, start, localDay(now), now.toISOString());
+      const trained = await readWeeklyCoverageRows(now);
       const recent = await db.all<{ exerciseId: string }>(`
         WITH latest AS (SELECT id, completed_at FROM workout_sessions WHERE completed_at <= ?
           ORDER BY completed_at DESC, id DESC LIMIT 24)
@@ -467,7 +487,7 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
 
     setMuscleGoal: (muscle: Muscle, target: number) => queued(() => inTransaction(db, async () => {
       checkFrequency(muscle, target);
-      const goals = JSON.parse(await readTrainingSetting('muscle_goals') ?? '{}') as Goals;
+      const goals = await readMuscleGoals();
       await writeTrainingSetting('muscle_goals', { ...goals, [muscle]: target });
     })),
 
@@ -498,8 +518,9 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
     getHistoryMonth: (month: string) => queued(async (): Promise<HistoryDay[]> => {
       const rows = await db.all<Omit<HistoryDay, 'routineName'> & { routineName: string | null }>(`
         SELECT training_day AS day, COUNT(*) AS workoutCount,
-          COALESCE(SUM(r.record_count), 0) AS recordCount, MIN(rd.routine_name) AS routineName
+          COALESCE(SUM(COALESCE(json_extract(a.detail, '$.recordCount'), r.record_count)), 0) AS recordCount, MIN(rd.routine_name) AS routineName
         FROM workout_sessions LEFT JOIN workout_rank_results r ON r.session_id = workout_sessions.id
+        LEFT JOIN workout_assessments a ON a.session_id = workout_sessions.id
         LEFT JOIN workout_routine_details rd ON rd.session_id = workout_sessions.id
         WHERE training_day >= ? AND training_day < ?
         GROUP BY training_day ORDER BY training_day
@@ -519,7 +540,7 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
 
     getHistoryDay: (day: string) => queued(async (): Promise<HistorySession[]> => {
       const rows = await db.all<Omit<HistorySession, 'lifts' | 'rank'> & {
-        split: Split | null; grade: RankedSummary['grade'] | null; ppGain: number | null; recordCount: number | null;
+        split: Split | null; grade: NonNullable<HistorySession['rank']>['grade']; legacy: number; recordCount: number | null;
         exerciseId: string | null; totalSets: number | null; workingSets: number | null; weightKg: number | null; reps: number | null;
       }>(`
         WITH selected AS MATERIALIZED (
@@ -534,11 +555,14 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
           FROM selected s JOIN set_entries e ON e.session_id = s.id
         )
         SELECT s.id, s.completed_at AS completedAt, s.duration_seconds AS durationSeconds,
-          r.grade, r.pp_gain AS ppGain, r.record_count AS recordCount, sl.split, rd.routine_name AS routineName,
+          CASE WHEN a.detail IS NOT NULL THEN json_extract(a.detail, '$.grade') ELSE r.grade END AS grade,
+          COALESCE(json_extract(a.detail, '$.recordCount'), r.record_count) AS recordCount,
+          (a.detail IS NULL AND r.grade IS NOT NULL) AS legacy, sl.split, rd.routine_name AS routineName,
           l.exercise_id AS exerciseId, selectedSet.totalSets, selectedSet.workingSets,
           CASE WHEN selectedSet.is_warmup = 0 THEN selectedSet.weightKg END AS weightKg,
           CASE WHEN selectedSet.is_warmup = 0 THEN selectedSet.reps END AS reps
         FROM selected s LEFT JOIN workout_rank_results r ON r.session_id = s.id
+        LEFT JOIN workout_assessments a ON a.session_id = s.id
         LEFT JOIN workout_split_labels sl ON sl.session_id = s.id
         LEFT JOIN workout_routine_details rd ON rd.session_id = s.id
         LEFT JOIN exercise_logs l ON l.session_id = s.id
@@ -547,10 +571,10 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
         ORDER BY s.completed_at DESC, s.id DESC, l.position
       `, day);
       const sessions = new Map<string, HistorySession>();
-      for (const { exerciseId, totalSets, workingSets, reps, weightKg, grade, ppGain, recordCount, split, routineName, ...session } of rows) {
+      for (const { exerciseId, totalSets, workingSets, reps, weightKg, grade, legacy, recordCount, split, routineName, ...session } of rows) {
         let entry = sessions.get(session.id);
         if (!entry) {
-          entry = { ...session, lifts: [], ...(routineName ? { routineName } : {}), ...(split ? { split } : {}), ...(grade ? { rank: { grade, ppGain: ppGain ?? 0, recordCount: recordCount ?? 0 } } : {}) };
+          entry = { ...session, lifts: [], ...(routineName ? { routineName } : {}), ...(split ? { split } : {}), ...(grade || recordCount ? { rank: { grade, recordCount: recordCount ?? 0, ...(legacy ? { legacy: true } : {}) } } : {}) };
           sessions.set(session.id, entry);
         }
         if (exerciseId !== null) entry.lifts.push({
@@ -563,21 +587,17 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
     }),
 
     getHistoryWorkout: (id: string) => queued(async (): Promise<HistoryWorkout | null> => {
-      const rows = await db.all<HistoryRow & { day: string; detail: string | null }>(workoutDetails(`
-        SELECT ${sessionColumns}, s.training_day AS day,
-          (SELECT detail FROM workout_rank_results WHERE session_id = s.id) AS detail
+      const rows = await db.all<HistoryRow & { detail: string | null; assessmentJson: string | null }>(workoutDetails(`
+        SELECT ${sessionColumns},
+          (SELECT detail FROM workout_rank_results WHERE session_id = s.id) AS detail,
+          (SELECT detail FROM workout_assessments WHERE session_id = s.id) AS assessmentJson
         FROM workout_sessions AS s WHERE s.id = ?
       `), id);
       if (!rows.length) return null;
-      const { day, detail } = rows[0];
-      const [workout] = assembleWorkouts(rows.map(({ day: _day, detail: _detail, ...row }) => row));
-      if (detail !== null) return { workout, rank: JSON.parse(detail) as RankedDetail, reconstructed: false };
-
-      const before = { day, id, completedAt: workout.completedAt };
-      const history = await readRankHistory(db, before, workout.exercises.map(({ exerciseId }) => exerciseId));
-      const { count, hasToday } = await readTrainingDays(db, before);
-      const ranked = rankWorkout(workout, history, count + Number(!hasToday), !hasToday);
-      return { workout, rank: rankedDetail(ranked), reconstructed: true };
+      const { detail, assessmentJson } = rows[0];
+      const [workout] = assembleWorkouts(rows.map(({ detail: _detail, assessmentJson: _assessment, ...row }) => row));
+      return { workout, rank: detail !== null ? JSON.parse(detail) as RankedDetail : null,
+        assessment: assessmentJson ? JSON.parse(assessmentJson) as SessionAssessment : undefined, reconstructed: false };
     }),
 
     getHistoryWorkoutPp: (id: string) => queued(async () => {
@@ -608,12 +628,13 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
         const now = clock().getTime();
         const canStart = !draft.exercises.length || (captureTime && draft.runningSinceMs === null && !draft.elapsedBeforeMs
           && !draft.exercises.some((lift) => lift.sets.some((entry) => entry.loggedAtMs !== undefined)));
-        const active = set.routineSlot === undefined ? null : await readActiveRoutine();
+        const active = await readActiveRoutine();
         if (set.routineSlot !== undefined) {
           checkOpenRoutineSlot(active, exerciseId, draft.exercises, set.routineSlot);
         }
         if (canStart) draft.runningSinceMs = active?.startedAt ?? now;
-        const record = captureTime ? { ...set, loggedAtMs: now } : { ...set };
+        const bodyweightKg = set.bodyweightKg ?? (active ? active.bodyweightKg : (await readProfile()).bodyweightKg);
+        const record = { ...set, ...(bodyweightKg ? { bodyweightKg } : {}), ...(captureTime ? { loggedAtMs: now } : {}) };
         const entry = draft.exercises.find((item) => item.exerciseId === exerciseId);
         if (entry) entry.sets.push(record);
         else draft.exercises.push({ exerciseId, sets: [record] });
@@ -655,6 +676,26 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       return saveDraft(draft, clock(), programId, trainingDayId);
     })),
 
+    getProfile: () => queued(readProfile),
+
+    changeProfile: (action: ProfileAction) => queued(() => inTransaction(db, async () => {
+      const profile = updateProfile(await readProfile(), action, clock());
+      await writeTrainingSetting('local_profile', profile);
+      return profile;
+    })),
+
+    getTrainingProfile: () => queued(async () => {
+      const now = clock();
+      const { count } = await readTrainingDays(db, now);
+      const history = await assessmentHistory(now);
+      return {
+        training: trainingLevel(count),
+        badges: badgesFromHistory(history),
+        legacyBadges: badgesFromHistory(history, legacyBenchmarkVersion),
+        lifts: profileLiftHistory(history),
+      };
+    }),
+
     getStrengthProgress: () => queued(async () => muscleStrengthProgress(await readExerciseDayStrength(db, clock()))),
 
     getMuscleCareer: () => queued(async () => {
@@ -679,20 +720,21 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       return rankLift(exercise, history);
     }),
 
-    finishRankedWorkout: (options: WorkoutFinishOptions = {}) => queued(() => inTransaction(db, async () => {
+    finishRankedWorkout: (options: WorkoutFinishOptions = {}) => queued(() => inTransaction(db, async (): Promise<SessionResult> => {
       const draft = await readDraft();
       if (!draft?.exercises.length) throw new Error('There is no workout to finish.');
       const now = clock();
-      const history = await readRankHistory(db, now);
+      const history = await assessmentHistory(now, draft.exercises.map(({ exerciseId }) => exerciseId));
       const { count, hasToday } = await readTrainingDays(db, now);
-      const previous = await readExerciseDayStrength(db, now);
+      const active = await readActiveRoutine();
+      const context = active ? active.strengthContext : profileContext(await readProfile());
       const workout = await saveDraft(draft, now, 0, 0, options);
-      const ranked = rankWorkout(workout, history, count + Number(!hasToday), !hasToday);
-      await writeRankDetail(workout.id, rankedDetail(ranked));
-      return {
-        ...ranked, careerPpBefore: careerRank(history, count).pp,
-        muscleProgress: workoutMuscleProgress(previous, workoutStrengthRows(localDay(now), workout.exercises)),
-      };
+      const assessment = assessWorkout(workout, history, active?.plan ?? [], context, count + Number(!hasToday), !hasToday);
+      const goals = await readMuscleGoals();
+      const trained = await readWeeklyCoverageRows(now, workout.id);
+      const gains = muscleGoalGains(trained.filter((row) => !row.fromWorkout), trained.filter((row) => row.fromWorkout), goals);
+      await db.run('INSERT INTO workout_assessments (session_id, detail) VALUES (?, ?)', workout.id, JSON.stringify(assessment));
+      return { ...assessment, workout, muscleGoalGains: gains };
     })),
 
     listWorkouts: (options: PageOptions = {}) => queued(() => readWorkoutPage(options)),
@@ -732,13 +774,13 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       await db.run('DELETE FROM exercise_logs WHERE session_id = ?', id);
       await db.run(insertExerciseLogs, id, payload);
       await db.run(insertSetEntries, id, payload);
-      await refreshRankHistory(current, correctedLiftIds(current.exercises, exercises), false);
+      await refreshAssessments(current);
     })),
 
     deleteWorkout: (id: string) => queued(() => inTransaction(db, async () => {
       const current = await findWorkout(id);
       const result = await db.run('DELETE FROM workout_sessions WHERE id = ?', id);
-      if (current && result.changes) await refreshRankHistory(current, correctedLiftIds(current.exercises, []), true);
+      if (current && result.changes) await refreshAssessments(current);
       return result;
     })),
 

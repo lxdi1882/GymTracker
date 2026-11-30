@@ -1,26 +1,104 @@
-import type { WorkoutExercise, WorkoutSet } from './workout.ts';
+import { exerciseLoad } from './exercises.ts';
+import { profileContext, type Profile, type StrengthContext } from './training-profile.ts';
+import type { Workout, WorkoutDraft, WorkoutExercise, WorkoutSet } from './workout.ts';
 
-export type RoutineLift = { exerciseId: string; setCount: number };
+export type SetTarget = { weightKg?: number; minReps?: number; maxReps?: number };
+export type PlannedSet = { exerciseId: string; slot: number; target: SetTarget };
+export type RoutineLift = { exerciseId: string; setCount: number; targets?: (SetTarget | null)[] };
 export type Routine = { id: string; name: string; lifts: RoutineLift[] };
 export type RoutineSession = {
   routine: Routine;
   startedAt: number;
   previous: Record<string, WorkoutSet[]>;
   swappedFrom?: Record<string, string[]>;
+  unplanned?: boolean;
+  plan?: PlannedSet[];
+  bodyweightKg?: number;
+  strengthContext?: StrengthContext;
 };
 export type WorkoutFinishOptions = { note?: string; updateRoutine?: boolean };
 
-export function checkRoutine(routine: Routine, allowed: ReadonlySet<string>) {
+export function routineProfile(profile: Profile): Pick<RoutineSession, 'bodyweightKg' | 'strengthContext'> {
+  const strengthContext = profileContext(profile);
+  return {
+    ...(profile.bodyweightKg ? { bodyweightKg: profile.bodyweightKg } : {}),
+    ...(strengthContext ? { strengthContext } : {}),
+  };
+}
+
+export function checkRoutine(routine: Routine, allowed: ReadonlySet<string>, unplanned = false) {
   if (!routine.id || !routine.name.trim() || routine.name.length > 60 || !routine.lifts.length) {
     throw new Error('Name the routine and add at least one exercise.');
   }
   const ids = new Set<string>();
-  for (const { exerciseId, setCount } of routine.lifts) {
-    if (!allowed.has(exerciseId) || ids.has(exerciseId) || !Number.isInteger(setCount) || setCount < 1 || setCount > 30) {
-      throw new Error('Use each exercise once and give it between 1 and 30 sets.');
+  for (const { exerciseId, setCount, targets } of routine.lifts) {
+    if (!allowed.has(exerciseId) || ids.has(exerciseId) || !Number.isSafeInteger(setCount) || setCount < 1 || (!unplanned && setCount > 30)) {
+      throw new Error(unplanned ? 'Use each exercise once and give it at least one set.' : 'Use each exercise once and give it between 1 and 30 sets.');
     }
     ids.add(exerciseId);
+    for (const target of targets ?? []) {
+      if (!target) continue;
+      const { weightKg, minReps, maxReps } = target;
+      if ((weightKg !== undefined && (!Number.isFinite(weightKg) || weightKg < 0))
+        || (minReps !== undefined && (!Number.isSafeInteger(minReps) || minReps < 1))
+        || (maxReps !== undefined && (!Number.isSafeInteger(maxReps) || minReps === undefined || maxReps < minReps))) {
+        throw new Error('Enter a non-negative load and a valid rep target or range.');
+      }
+    }
   }
+}
+
+export function comparableRoutineSets(lift: RoutineLift, candidates: WorkoutSet[][]) {
+  return candidates.find((sets) => sets.length === lift.setCount && sets.every((set, index) => {
+    const prescribedLoad = lift.targets?.[index]?.weightKg;
+    return (set.routineSlot === undefined || set.routineSlot === index)
+      && (prescribedLoad === undefined || set.weightKg === prescribedLoad);
+  })) ?? [];
+}
+
+export function comparableRoutineHistory(routine: Routine, history: (Workout & { assessment?: { plan: PlannedSet[] } })[]) {
+  return Object.fromEntries(routine.lifts.map((lift) => [
+    lift.exerciseId,
+    comparableRoutineSets(lift, history.flatMap(({ exercises, assessment }) => {
+      const past = exercises.find(({ exerciseId }) => exerciseId === lift.exerciseId);
+      if (!past) return [];
+      const slots = assessment?.plan.filter(({ exerciseId }) => exerciseId === lift.exerciseId);
+      const actual = past.sets.filter(({ isWarmup }) => !isWarmup);
+      if (!assessment?.plan.length) return [actual];
+      if (slots?.length !== lift.setCount) return [];
+      return [actual.filter((set) => slots.some(({ slot }) => set.routineSlot === slot))];
+    })),
+  ]));
+}
+
+export function resolveRoutinePlan(routine: Routine, previous: RoutineSession['previous']): PlannedSet[] {
+  return routine.lifts.flatMap(({ exerciseId, setCount, targets }) =>
+    Array.from({ length: setCount }, (_, slot) => ({
+      exerciseId, slot,
+      target: {
+        weightKg: targets?.[slot]?.weightKg ?? previous[exerciseId]?.[slot]?.weightKg ?? (exerciseLoad(exerciseId) === 'reps-only' ? 0 : undefined),
+        minReps: targets?.[slot]?.minReps ?? previous[exerciseId]?.[slot]?.reps,
+        maxReps: targets?.[slot]?.maxReps,
+      },
+    })));
+}
+
+export function createUnplannedWorkout(draft: WorkoutDraft, now: number) {
+  const exercises = draft.exercises.map(({ exerciseId, sets }) => ({
+    exerciseId,
+    sets: sets.map((set, routineSlot) => ({ ...set, routineSlot })),
+  }));
+  const active: RoutineSession = {
+    routine: {
+      id: 'unplanned-workout',
+      name: 'Workout',
+      lifts: exercises.map(({ exerciseId, sets }) => ({ exerciseId, setCount: sets.length })),
+    },
+    startedAt: Math.max(0, (draft.runningSinceMs ?? now) - draft.elapsedBeforeMs),
+    previous: {},
+    unplanned: true,
+  };
+  return { active, draft: { ...draft, exercises } };
 }
 
 export function upsertRoutine(routines: Routine[], routine: Routine) {
@@ -64,8 +142,12 @@ export function swapRoutineExercise(active: RoutineSession | null, exercises: Wo
   if (exercises.some(({ exerciseId }) => exerciseId === from)) retained.push(from);
   delete swappedFrom[from];
   if (retained.length) swappedFrom[to] = retained;
-  const lifts = active.routine.lifts.map((item) => item === lift ? { ...item, exerciseId: to } : item);
-  return { ...active, routine: { ...active.routine, lifts }, swappedFrom };
+  const lifts = active.routine.lifts.map((item) => item === lift ? { exerciseId: to, setCount: item.setCount } : item);
+  const completed = completedRoutineSlots(active, from, exercises);
+  const plan = active.plan?.map((entry) => entry.exerciseId === from && !completed.has(entry.slot)
+    ? { exerciseId: to, slot: entry.slot, target: {} }
+    : entry);
+  return { ...active, routine: { ...active.routine, lifts }, swappedFrom, plan };
 }
 
 export function completedRoutineExercises(active: RoutineSession, exercises: WorkoutExercise[]) {

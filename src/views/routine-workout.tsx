@@ -6,35 +6,37 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { exerciseLoad, exerciseName, type Exercise } from '../exercises';
 import { MotionPressable, Reveal } from '../motion';
 import { setComparison } from '../progression';
-import { completedRoutineSlots, type RoutineSession } from '../routines';
+import { completedRoutineSlots, type RoutineSession, type SetTarget } from '../routines';
 import { colors, depth } from '../theme';
 import { lastTimedSet, parseSetInput, type WorkoutExercise, type WorkoutSet } from '../workout';
 
 type LogSet = (exerciseId: string, slot: number, set: WorkoutSet) => Promise<boolean>;
 type Field = 'weight' | 'reps' | 'bodyweight';
-type Slot = { exerciseId: string; slot: number; previous?: WorkoutSet };
+type Slot = { exerciseId: string; slot: number; previous?: WorkoutSet; prescription?: SetTarget };
 type SetInput = Record<Field, string> & { weighted: boolean; warmup: boolean };
 
 function inputKey({ exerciseId, slot }: Slot) {
   return `${exerciseId}:${slot}`;
 }
 
-function startingInput({ exerciseId, previous }: Slot, bodyweight?: number): SetInput {
+function startingInput({ exerciseId, previous, prescription }: Slot, bodyweight?: number): SetInput {
   const load = exerciseLoad(exerciseId);
   const bodyweightLift = load === 'bodyweight-plus-added';
+  const weight = prescription?.weightKg ?? previous?.weightKg ?? (bodyweightLift ? 0 : '');
+  const reps = prescription?.minReps ?? (prescription?.weightKg === undefined || previous?.weightKg === weight ? previous?.reps : undefined);
   return {
-    weight: String(previous?.weightKg ?? (bodyweightLift ? 0 : '')),
-    reps: previous ? String(previous.reps) : '',
-    bodyweight: String(bodyweight ?? previous?.bodyweightKg ?? ''),
-    weighted: load !== 'reps-only' && (!bodyweightLift || !!previous?.weightKg),
+    weight: String(weight),
+    reps: String(reps ?? ''),
+    bodyweight: String(bodyweight ?? ''),
+    weighted: load !== 'reps-only' && (!bodyweightLift || !!weight),
     warmup: false,
   };
 }
 
-export function useRoutineSetInput(sessionStart: number | undefined, draft: WorkoutExercise[]) {
+export function useRoutineSetInput(sessionStart: number | undefined, draft: WorkoutExercise[], profileWeight?: number) {
   const [values, setValues] = useState<Record<string, SetInput>>({});
   const [focus, setFocus] = useState<{ slot: Slot; field: Field; replace: boolean }>();
-  const bodyweight = draft.flatMap(({ sets }) => sets).findLast((set) => set.bodyweightKg !== undefined)?.bodyweightKg;
+  const bodyweight = draft.flatMap(({ sets }) => sets).findLast((set) => set.bodyweightKg !== undefined)?.bodyweightKg ?? profileWeight;
 
   useEffect(() => {
     setValues({});
@@ -113,7 +115,10 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, onLog, on
   const positions = useRef<Record<string, number>>({});
   const completed = draft.reduce((count, lift) => count + lift.sets.length, 0);
   const latest = lastTimedSet(draft);
-  const planned = active.routine.lifts.reduce((count, lift) => count + lift.setCount, 0);
+  const planned = active.plan?.length;
+  const workingCount = draft.reduce((sum, { sets }) => sum + sets.filter(({ isWarmup }) => !isWarmup).length, 0);
+  const plannedDone = active.plan?.filter(({ exerciseId, slot }) => draft.some((lift) =>
+    lift.exerciseId === exerciseId && lift.sets.some((set) => !set.isWarmup && set.routineSlot === slot))).length;
   const next = active.routine.lifts.find(({ exerciseId, setCount }) =>
     completedRoutineSlots(active, exerciseId, draft).size < setCount);
 
@@ -151,8 +156,8 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, onLog, on
     <View style={styles.list}>
       <View style={styles.header}>
         <View style={styles.grow}>
-          <Text accessibilityRole="header" style={styles.title}>{active.routine.name}</Text>
-          <Text style={styles.meta}>{completed} of {planned} sets done</Text>
+          {!active.unplanned && <Text accessibilityRole="header" style={styles.title}>{active.routine.name}</Text>}
+          <Text style={styles.meta}>{planned ? `${plannedDone}/${planned} planned sets completed` : `${workingCount} working sets logged`}</Text>
         </View>
         {next && completed > 0 && (
           <MotionPressable accessibilityRole="button" accessibilityLabel="Jump to next unfinished exercise" style={styles.action}
@@ -186,7 +191,9 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, onLog, on
               if (inherited) inheritedCount += 1;
               const rowName = inherited ? exerciseName(rowExerciseId, catalog) : name;
               const load = exerciseLoad(rowExerciseId);
-              const target = { exerciseId, slot, previous };
+              const prescription = active.plan?.find((entry) => entry.exerciseId === rowExerciseId && entry.slot === slot)?.target;
+              const target = { exerciseId, slot, previous, prescription };
+              const targetReps = prescription?.maxReps ? `${prescription.minReps}–${prescription.maxReps}` : prescription?.minReps;
               const key = inputKey(target);
               const input = editor.read(target);
               const focused = !!editor.focus && inputKey(editor.focus.slot) === key;
@@ -199,6 +206,11 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, onLog, on
               return (
                 <View key={slot} onLayout={({ nativeEvent }) => { rowOffsets.current[key] = nativeEvent.layout.y; }} style={styles.setBlock}>
                   {inherited && <Text style={styles.meta}>Logged as {rowName}</Text>}
+                  {!!prescription && (
+                    <Text style={styles.meta}>{prescription.weightKg === undefined || targetReps === undefined
+                      ? 'Baseline set'
+                      : `Target · ${load === 'reps-only' ? '' : `${prescription.weightKg} kg${load === 'per-hand' ? ' each' : load === 'bodyweight-plus-added' ? ' added' : ''} × `}${targetReps} reps`}</Text>
+                  )}
                   <View style={[styles.setRow, saved && styles.logged]}>
                     <Text accessibilityLabel={`Set ${slot + 1}`} style={styles.slot}>{slot + 1}</Text>
                     {fields.map((field) => {
@@ -219,7 +231,7 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, onLog, on
                     })}
                     <MotionPressable accessibilityRole="button" disabled={busy}
                       accessibilityLabel={saved ? `Undo ${rowName} set ${slot + 1}` : `Complete ${name} set ${slot + 1}`}
-                      onPress={() => {
+                      pressCorners={[18, 13]} onPress={() => {
                         if (entry) onRemove(entry.exerciseId, entry.index);
                         else void complete(target, input);
                       }} style={[styles.check, saved && styles.checkDone]}>
@@ -240,8 +252,15 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, onLog, on
                 </View>
               );
             })}
+            {draft.find((lift) => lift.exerciseId === exerciseId)?.sets.map((set, index) =>
+              set.isWarmup && set.routineSlot === undefined ? (
+                <MotionPressable key={index} accessibilityRole="button" accessibilityLabel={`Undo ${name} warm-up ${index + 1}`}
+                  onPress={() => onRemove(exerciseId, index)} style={styles.action} disabled={busy}>
+                  <Text style={styles.meta}>Warm-up · {set.weightKg} kg × {set.reps} · Undo</Text>
+                </MotionPressable>
+              ) : null)}
             <MotionPressable accessibilityRole="button" accessibilityLabel={`Add set for ${name}`}
-              onPress={() => onAddSet(exerciseId)} disabled={busy || setCount >= 30} style={styles.action}>
+              onPress={() => onAddSet(exerciseId)} disabled={busy || (!active.unplanned && setCount >= 30)} style={styles.action}>
               <Text style={styles.accent}>+ Add set</Text>
             </MotionPressable>
           </View>

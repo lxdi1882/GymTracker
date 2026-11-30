@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { addWorkoutSet, logTimedSet, removeDraftSet, loadWorkoutContext, deleteHistoryWorkout, updateHistoryWorkout, finishDraft, finishRankedWorkout, loadCareerRank, loadHistoryDay, loadHistoryMonth, loadHistoryWorkout, loadWorkoutLog, loadWorkoutPage, previewLiftResult, removeWorkoutSet } from '../src/workout-storage.web.ts';
+import { addWorkoutSet, logTimedSet, removeDraftSet, loadWorkoutContext, deleteHistoryWorkout, updateHistoryWorkout, finishDraft, finishRankedWorkout, loadTrainingPlan, loadTrainingProfile, saveMuscleGoal, startRoutine, loadHistoryDay, loadHistoryMonth, loadHistoryWorkout, loadWorkoutLog, loadWorkoutPage, removeWorkoutSet } from '../src/workout-storage.web.ts';
 
 test('browser preview preserves old local history and keeps logging after switching storage on Android', async () => {
   const key = 'gym-tracker.workout-log';
@@ -38,15 +38,16 @@ test('browser preview preserves old local history and keeps logging after switch
   }
 });
 
-test('web ranks one best score per lift per day and training days independently', async () => {
+test('web keeps freestyle ungraded and counts distinct training days', async (t) => {
   const key = 'gym-tracker.workout-log';
-  const today = new Date();
+  const today = new Date(2026, 10, 25, 12);
+  t.mock.timers.enable({ apis: ['Date'], now: today });
   const yesterday = new Date(today);
   yesterday.setDate(today.getDate() - 1);
   const exerciseId = 'barbell-squat';
   const recorded = (weightKg) => [{ exerciseId, sets: [{ weightKg, reps: 1 }] }];
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-  const values = new Map([[key, JSON.stringify({ draft: recorded(65), workouts: [
+  const values = new Map([[key, JSON.stringify({ draft: recorded(65), goals: { back: 3 }, workouts: [
     { id: 'same-day-1', completedAt: yesterday.toISOString(), exercises: recorded(70) },
     { id: 'same-day-2', completedAt: yesterday.toISOString(), exercises: recorded(75) },
   ] })]]);
@@ -56,31 +57,43 @@ test('web ranks one best score per lift per day and training days independently'
   });
 
   try {
-    assert.equal((await loadCareerRank()).pp, 75);
-    assert.deepEqual((await previewLiftResult(exerciseId)).board, [75, 65]);
     const finish = await finishRankedWorkout();
-    assert.equal(finish.ppGain, 48.75);
-  assert.equal(finish.careerPpBefore, 75);
     assert.equal(finish.training.days, 2);
-    assert.equal(finish.grade, 'C');
-    assert.equal((await loadCareerRank()).pp, 123.75);
+    assert.equal(finish.grade, null);
+    assert.equal(finish.newTrainingDay, true);
+    assert.deepEqual(finish.muscleGoalGains, [{ muscle: 'quads', before: 1, after: 2, target: 2 }]);
     const [year, month, day] = [today.getFullYear(), today.getMonth() + 1, today.getDate()].map((value) => String(value).padStart(2, '0'));
     const date = `${year}-${month}-${day}`;
     const [summary] = await loadHistoryDay(date);
-    assert.deepEqual(summary.rank, { ppGain: 48.75, grade: 'C', recordCount: 0 });
+    assert.deepEqual(summary.rank, { grade: null, recordCount: 0 });
     const saved = await loadHistoryWorkout(finish.workout.id);
     assert.equal(saved.reconstructed, false);
-    assert.equal(saved.rank.ppGain, 48.75);
+    assert.deepEqual(saved.assessment.highlights, []);
     const older = await loadHistoryWorkout('same-day-1');
-    assert.equal(older.reconstructed, true);
-    assert.equal(older.rank.ppGain, 70);
+    assert.equal(older.reconstructed, false);
+    assert.equal(older.rank, null);
 
     await addWorkoutSet(exerciseId, { weightKg: 80, reps: 1 });
     const bigWin = await finishRankedWorkout();
-    assert.equal(bigWin.grade, 'S');
+    assert.equal(bigWin.grade, null);
+    assert.equal(bigWin.newTrainingDay, false);
+    assert.deepEqual(bigWin.muscleGoalGains, []);
+    assert.equal(bigWin.highlights.length, 2);
     assert.deepEqual((await loadHistoryMonth(`${year}-${month}`)).find(({ day }) => day === date), {
-      day: date, workoutCount: 2, recordCount: 2,
+      day: date, workoutCount: 2, recordCount: 1,
     });
+
+    await saveMuscleGoal('lats', 1);
+    await addWorkoutSet('lat-pulldown-machine', { weightKg: 50, reps: 10 });
+    await addWorkoutSet('t-bar-rows-wide-grip', { weightKg: 40, reps: 10 });
+    await addWorkoutSet('dumbbell-romanian-deadlift', { weightKg: 30, reps: 10 });
+    assert.deepEqual((await finishRankedWorkout()).muscleGoalGains, [
+      { muscle: 'lats', before: 0, after: 1, target: 1 },
+      { muscle: 'upper-back', before: 0, after: 1, target: 3 },
+      { muscle: 'lower-back', before: 0, after: 1, target: 2 },
+      { muscle: 'hamstrings', before: 0, after: 1, target: 2 },
+    ]);
+    assert.deepEqual((await loadTrainingPlan()).goals, { lats: 1, 'upper-back': 3 });
   } finally {
     if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
     else delete globalThis.localStorage;
@@ -97,21 +110,25 @@ test('browser updates or deletes saved workouts independently of the active draf
   const recorded = (weightKg) => [{ exerciseId, sets: [{ weightKg, reps: 1 }] }];
   const original = { id: 'typo', completedAt: firstDate.toISOString(), exercises: recorded(800) };
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-  let data = JSON.stringify({ draft: recorded(85), workouts: [original] });
+  let data = JSON.stringify({ draft: [], workouts: [original] });
   Object.defineProperty(globalThis, 'localStorage', {
     configurable: true,
     value: { getItem: (name) => name === key ? data : null, setItem: (_name, value) => { data = value; } },
   });
 
   try {
+    await startRoutine({ id: 'squat', name: 'Squat', lifts: [
+      { exerciseId, setCount: 1, targets: [{ weightKg: 85, minReps: 1 }] },
+    ] });
+    await logTimedSet(exerciseId, { weightKg: 85, reps: 1, routineSlot: 0 });
     const later = await finishRankedWorkout();
     await addWorkoutSet(exerciseId, { weightKg: 90, reps: 1 });
     const fixed = recorded(80);
     await updateHistoryWorkout(original.id, fixed, original.exercises);
-    assert.equal((await loadHistoryWorkout(later.workout.id)).rank.grade, 'S');
+    assert.equal((await loadHistoryWorkout(later.workout.id)).assessment.grade, 'S');
     await deleteHistoryWorkout(original.id);
-    assert.equal((await loadHistoryWorkout(later.workout.id)).rank.grade, 'C');
-    assert.equal((await loadCareerRank()).pp, 85);
+    assert.equal((await loadHistoryWorkout(later.workout.id)).assessment.grade, 'A');
+    assert.equal((await loadTrainingProfile()).training.days, 1);
     assert.deepEqual((await loadWorkoutLog()).draft, recorded(90));
   } finally {
     if (previous) Object.defineProperty(globalThis, 'localStorage', previous);

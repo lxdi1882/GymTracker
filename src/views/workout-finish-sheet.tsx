@@ -20,7 +20,7 @@ export function WorkoutFinishSheet({ busy, canUpdate, onSave, onClose }: {
     <MotionSheet compact busy={busy} onClose={onClose}>
       {(dismiss) => (
         <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.content}>
-          <Text accessibilityRole="header" style={styles.title}>Finish workout</Text>
+          <Text accessibilityRole="header" style={styles.title}>Finish workout?</Text>
           <Text style={styles.label}>Workout note (optional)</Text>
           <FocusInput accessibilityLabel="Workout note" focusColor={colors.primary} value={note} maxLength={1000}
             multiline onChangeText={setNote} editable={!busy} style={styles.input} />
@@ -40,7 +40,7 @@ export function WorkoutFinishSheet({ busy, canUpdate, onSave, onClose }: {
               if (await onSave({ note, updateRoutine })) onClose();
               else setFailed(true);
             }} style={styles.save}>
-              <Text style={styles.saveText}>Save workout</Text>
+              <Text style={styles.saveText}>{busy ? 'Saving workout…' : 'Save workout'}</Text>
             </MotionPressable>
           </View>
         </SafeAreaView>

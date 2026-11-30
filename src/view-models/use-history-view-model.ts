@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { calendarDays, muscleRangeStart, previousMusclePeriod, shiftMonth, trainingDay, type MuscleRange } from '../history';
-import { loadHistoryDay, loadHistoryMonth, loadHistoryWorkout, loadHistoryWorkoutPp, loadWorkingSetCounts } from '../workout-storage';
+import { weekBoundaries } from '../progression';
+import { loadHistoryDay, loadHistoryMonth, loadHistoryWorkout, loadWorkingSetCounts } from '../workout-storage';
 
 type RequestResult<T> = { key: string; revision: number } & (
   | { status: 'ready'; data: T }
@@ -46,6 +47,15 @@ function loadMuscleCounts(key: string) {
   return loadWorkingSetCounts(start, end);
 }
 
+export function useHomeMuscleHeatmap(revision: number) {
+  const [range, setRange] = useState<'week' | 'today'>('week');
+  const now = new Date();
+  const today = trainingDay(now);
+  const start = range === 'today' ? today : trainingDay(new Date(weekBoundaries(now).start));
+  const result = useHistoryResource(`${start}/${today}`, loadMuscleCounts, 2, revision);
+  return { range, setRange, result };
+}
+
 export function useHistoryViewModel(initialDay?: string, initialWorkoutId?: string, revision = 0) {
   const today = trainingDay(new Date());
   const currentMonth = today.slice(0, 7);
@@ -63,8 +73,6 @@ export function useHistoryViewModel(initialDay?: string, initialWorkoutId?: stri
   const dayResult = hasWorkouts === false ? { ...loadedDay, data: [] } : loadedDay;
   const workoutResult = useHistoryResource(openedWorkout, loadHistoryWorkout, 8, revision);
 
-  const workoutPp = useHistoryResource(workoutResult.data ? openedWorkout : null, loadHistoryWorkoutPp, 8, revision);
-
   function selectMonth(next: string) {
     setMonth(next);
     setChosenDay(null);
@@ -73,7 +81,7 @@ export function useHistoryViewModel(initialDay?: string, initialWorkoutId?: stri
 
   return {
     month, today, currentMonth, selectedDay, days: calendarDays(month), markedDays, monthResult,
-    dayResult, openedWorkout, workoutResult, workoutPp,
+    dayResult, openedWorkout, workoutResult,
     shiftMonth: (offset: number) => selectMonth(shiftMonth(month, offset)),
     goToToday: () => {
       selectMonth(currentMonth);

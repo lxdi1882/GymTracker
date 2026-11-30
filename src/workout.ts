@@ -17,6 +17,7 @@ export type WorkoutExercise = {
 export type Workout = {
   id: string;
   completedAt: string;
+  localTrainingDay?: string;
   durationSeconds: number;
   split?: Split;
   routineName?: string;
@@ -93,7 +94,7 @@ export function checkWorkoutSet({ reps, weightKg, loggedAtMs, bodyweightKg, rout
   if (!Number.isSafeInteger(reps) || reps < 1 || !Number.isFinite(weightKg) || weightKg < 0) {
     throw new RangeError('Enter at least one rep and a finite, non-negative weight.');
   }
-  if (routineSlot !== undefined && (!Number.isInteger(routineSlot) || routineSlot < 0 || routineSlot >= 30)) {
+  if (routineSlot !== undefined && (!Number.isSafeInteger(routineSlot) || routineSlot < 0)) {
     throw new RangeError('The set slot is invalid.');
   }
   if (bodyweightKg !== undefined && (!Number.isFinite(bodyweightKg) || bodyweightKg <= 0)) {
@@ -133,7 +134,7 @@ export function parseSetInput(weight: string, reps: string, isWarmup: boolean, b
 export function sameWorkoutSets(left: WorkoutSet[], right: WorkoutSet[]) {
   return left.length === right.length && left.every((set, index) => {
     const other = right[index];
-    return set.reps === other.reps && set.weightKg === other.weightKg && set.bodyweightKg === other.bodyweightKg && !!set.isWarmup === !!other.isWarmup;
+    return set.reps === other.reps && set.weightKg === other.weightKg && set.bodyweightKg === other.bodyweightKg && set.routineSlot === other.routineSlot && !!set.isWarmup === !!other.isWarmup;
   });
 }
 

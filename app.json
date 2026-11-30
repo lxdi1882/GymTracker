@@ -24,6 +24,11 @@
     },
     "plugins": [
       "expo-sqlite",
+      ["expo-image-picker", {
+        "photosPermission": "Gym Tracker uses your selected photo for your local profile.",
+        "cameraPermission": false,
+        "microphonePermission": false
+      }],
       [
         "expo-navigation-bar",
         {

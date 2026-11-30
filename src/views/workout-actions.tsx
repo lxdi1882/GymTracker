@@ -14,7 +14,7 @@ import { deleteHistoryWorkout, loadWorkoutForEdit, saveHistorySplit, updateHisto
 import { SplitChoices } from './training-plan-ui';
 
 const dateTime = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
-type DraftSet = { key: number; weight: string; reps: string; warmup: boolean; bodyweight: string; loggedAtMs?: number };
+type DraftSet = { key: number; weight: string; reps: string; warmup: boolean; bodyweight: string; loggedAtMs?: number; routineSlot?: number };
 type DraftLift = { exerciseId: string; sets: DraftSet[] };
 type Stage = 'menu' | 'delete' | 'edit' | 'exercise' | 'split';
 type Change = 'saved' | 'deleted';
@@ -44,7 +44,7 @@ export function WorkoutActions({ session, catalog, onClose, onChanged }: {
   }, []);
 
   function makeSet(set?: WorkoutSet): DraftSet {
-    return { key: nextSet.current++, weight: set ? String(set.weightKg) : '', reps: set ? String(set.reps) : '', warmup: !!set?.isWarmup, bodyweight: set?.bodyweightKg === undefined ? '' : String(set.bodyweightKg), loggedAtMs: set?.loggedAtMs };
+    return { key: nextSet.current++, weight: set ? String(set.weightKg) : '', reps: set ? String(set.reps) : '', warmup: !!set?.isWarmup, bodyweight: set?.bodyweightKg === undefined ? '' : String(set.bodyweightKg), loggedAtMs: set?.loggedAtMs, routineSlot: set?.routineSlot };
   }
 
   async function startEdit() {
@@ -129,8 +129,9 @@ export function WorkoutActions({ session, catalog, onClose, onChanged }: {
       for (const [index, set] of lift.sets.entries()) {
         try {
           const weight = exerciseLoad(lift.exerciseId) === 'reps-only' && !set.weight ? '0' : set.weight;
-          const values = parseSetInput(weight, set.reps, set.warmup, exerciseLoad(lift.exerciseId) === 'bodyweight-plus-added' ? set.bodyweight : '');
-          sets.push(set.loggedAtMs === undefined ? values : { ...values, loggedAtMs: set.loggedAtMs });
+          const values = parseSetInput(weight, set.reps, set.warmup, set.bodyweight);
+          sets.push({ ...values, ...(set.loggedAtMs === undefined ? {} : { loggedAtMs: set.loggedAtMs }),
+            ...(set.routineSlot === undefined ? {} : { routineSlot: set.routineSlot }) });
         } catch {
           setError(`${exerciseName(lift.exerciseId, catalog)}, set ${index + 1}. Check weight, reps, and any bodyweight.`);
           return;
@@ -177,7 +178,7 @@ export function WorkoutActions({ session, catalog, onClose, onChanged }: {
 
           {stage === 'delete' && (
             <Reveal change={stage} style={styles.menu}>
-              <Text style={styles.body}>This permanently removes the session and its sets. Career PP, records, and training days will update from your remaining workouts.</Text>
+              <Text style={styles.body}>This permanently removes the session and its sets. Records, badges, and training days will update from your remaining workouts.</Text>
               {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
               <View style={styles.footer}>
                 <Button disabled={busy} onPress={() => { setError(''); setStage('menu'); }}>Keep workout</Button>

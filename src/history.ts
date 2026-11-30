@@ -3,6 +3,7 @@ import { estimateStrength, type LiftChartTarget } from './progression.ts';
 import type { RankedDetail, RankedSummary } from './ranking.ts';
 import type { Split } from './training-plan.ts';
 import type { Workout, WorkoutSet } from './workout.ts';
+import type { SessionAssessment } from './workout-results.ts';
 
 export type HomeTrainingHistory = {
   weekStart: string;
@@ -14,17 +15,19 @@ export type HistoryDay = { day: string; workoutCount: number; recordCount?: numb
 
 export type HistoryLift = { exerciseId: string; totalSets: number; workingSets: number; highlight: WorkoutSet | null };
 
+export type HistoryRankSummary = { grade: RankedSummary['grade'] | SessionAssessment['grade']; recordCount: number; legacy?: boolean };
+
 export type HistorySession = {
   id: string;
   completedAt: string;
   durationSeconds: number;
   lifts: HistoryLift[];
-  rank?: RankedSummary;
+  rank?: HistoryRankSummary;
   split?: Split;
   routineName?: string;
 };
 
-export type HistoryWorkout = { workout: Workout; rank: RankedDetail; reconstructed: boolean };
+export type HistoryWorkout = { workout: Workout; rank: RankedDetail | null; assessment?: SessionAssessment; reconstructed: boolean };
 
 const pad = (value: number) => String(value).padStart(2, '0');
 

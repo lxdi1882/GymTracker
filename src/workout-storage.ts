@@ -158,6 +158,10 @@ export async function startRoutine(routine: Routine) {
   return (await getWorkoutRepository()).startRoutine(routine);
 }
 
+export async function startUnplannedWorkout() {
+  return (await getWorkoutRepository()).startUnplannedWorkout();
+}
+
 export async function updateActiveRoutine(routine: Routine) {
   return (await getWorkoutRepository()).updateActiveRoutine(routine);
 }
@@ -172,4 +176,16 @@ export async function discardRoutine() {
 
 export async function loadHistoryWorkoutPp(id: string) {
   return (await getWorkoutRepository()).getHistoryWorkoutPp(id);
+}
+
+export async function loadProfile() {
+  return (await getWorkoutRepository()).getProfile();
+}
+
+export async function changeProfile(action: import('./training-profile').ProfileAction) {
+  return (await getWorkoutRepository()).changeProfile(action);
+}
+
+export async function loadTrainingProfile() {
+  return (await getWorkoutRepository()).getTrainingProfile();
 }

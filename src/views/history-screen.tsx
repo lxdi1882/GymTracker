@@ -4,13 +4,14 @@ import { ActivityIndicator, I18nManager, type LayoutChangeEvent, StyleSheet, Tex
 
 import { Disclosure, MotionPressable, Reveal } from '../motion';
 import { exerciseName, type Exercise } from '../exercises';
-import { dateForDay, muscleSetBreakdown, workoutChartTarget, type HistorySession, type HistoryWorkout } from '../history';
-import { estimateStrength, type LiftChartTarget } from '../progression';
-import { formatPoints, gainLabel, recordsLabel, type RankedSummary } from '../ranking';
+import { dateForDay, muscleSetBreakdown, workoutChartTarget, type HistoryRankSummary, type HistorySession, type HistoryWorkout } from '../history';
+import type { LiftChartTarget } from '../progression';
+import { formatPoints, recordsLabel } from '../ranking';
+import { describeHighlight, describeSessionGrade, describeWorkingSet, legacyBenchmarkVersion, personalEstimate } from '../workout-results';
 import { colors, depth } from '../theme';
 import { useHistoryViewModel } from '../view-models/use-history-view-model';
 import { splitName } from '../training-plan';
-import { formatElapsed, loggedSetGaps } from '../workout';
+import { formatElapsed, loggedSetGaps, workingVolume } from '../workout';
 import { MuscleSplitCard } from './muscle-split-screen';
 import { WorkoutActions } from './workout-actions';
 
@@ -43,7 +44,7 @@ function HistoryStatus({ error, loading, onRetry }: { error: boolean; loading: s
   );
 }
 
-function RankPills({ rank }: { rank: RankedSummary }) {
+function RankPills({ rank }: { rank: HistoryRankSummary }) {
   if (!rank.recordCount) return null;
   return (
     <View style={styles.pills}>
@@ -61,7 +62,7 @@ function SessionCard({ session, catalog, open, onToggle, onOptions, rank, childr
   open: boolean;
   onToggle: () => void;
   onOptions: () => void;
-  rank?: RankedSummary;
+  rank?: HistoryRankSummary;
   onLayout?: (event: LayoutChangeEvent) => void;
   onOpened?: () => void;
   children: React.ReactNode;
@@ -80,13 +81,13 @@ function SessionCard({ session, catalog, open, onToggle, onOptions, rank, childr
         <MotionPressable
           accessibilityRole="button"
           accessibilityState={{ expanded: open }}
-          accessibilityLabel={`${open ? 'Hide details for' : 'View'} workout at ${time}${rank ? `, grade ${rank.grade}` : ''}`}
+          accessibilityLabel={`${open ? 'Hide details for' : 'View'} workout at ${time}${rank?.grade ? `, ${rank.legacy ? 'legacy ' : ''}grade ${rank.grade}` : ''}`}
           onPress={onToggle}
           style={styles.summary}
         >
           <View style={styles.sessionHeader}>
-            <View style={[styles.grade, !rank ? styles.ungraded : rank.recordCount > 0 ? styles.prPill : styles.rankedGrade]}>
-              {rank ? (
+            <View style={[styles.grade, !rank?.grade ? styles.ungraded : rank.recordCount > 0 ? styles.prPill : styles.rankedGrade]}>
+              {rank?.grade ? (
                 <Text style={[styles.gradeText, rank.recordCount > 0 ? styles.prInk : styles.gradeInk]}>{rank.grade}</Text>
               ) : (
                 <MaterialCommunityIcons name="dumbbell" size={23} color={colors.primary} accessible={false} />
@@ -111,17 +112,16 @@ function SessionCard({ session, catalog, open, onToggle, onOptions, rank, childr
   );
 }
 
-type HistoryPp = NonNullable<ReturnType<typeof useHistoryViewModel>['workoutPp']['data']>;
-function WorkoutDetails({ detail, catalog, onProgress, pp, retryPp }: {
+const historyVolume = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+function WorkoutDetails({ detail, catalog, onProgress }: {
   detail: HistoryWorkout;
-  pp?: HistoryPp | null;
-  retryPp?: () => void;
   catalog: Exercise[];
   onProgress: (exerciseId: string, target?: LiftChartTarget) => void;
 }) {
-  const { workout, rank, reconstructed } = detail;
+  const { workout, rank, assessment } = detail;
   const gaps = loggedSetGaps(workout.exercises);
-  const results = new Map(rank.lifts.map((lift) => [lift.exerciseId, lift]));
+  const legacyResults = new Map(rank?.lifts.map((lift) => [lift.exerciseId, lift]));
+  const training = assessment ?? rank;
   return (
     <View style={styles.details}>
       {workout.note && (
@@ -131,19 +131,26 @@ function WorkoutDetails({ detail, catalog, onProgress, pp, retryPp }: {
         </View>
       )}
       <View style={styles.resultMeta}>
-        <Text style={styles.metaStrong}>Training Level {rank.training.level}</Text>
-        {rank.newTrainingDay && <Text style={styles.ppInk}>+1 training day</Text>}
+        <Text style={styles.metaStrong}>Volume lifted · {historyVolume.format(workingVolume(workout.exercises))} kg</Text>
+        {training && <Text style={styles.metaStrong}>Training Level {training.training.level}</Text>}
+        {training?.newTrainingDay && <Text style={styles.ppInk}>+1 training day</Text>}
       </View>
-      {pp && pp.pp > 0 && (
-        <Reveal change={workout.id} distance={5} style={styles.ppRecap}>
-          <Text style={styles.ppInk}>{gainLabel(pp.pp)}</Text>
-          <Text style={styles.muted}>{pp.gains.map(({ name }) => name).join(' · ')}</Text>
-        </Reveal>
-      )}
-      {retryPp && <MotionPressable accessibilityRole="button" onPress={retryPp} style={styles.todayButton}><Text style={styles.accent}>Retry PP</Text></MotionPressable>}
-      {reconstructed && <Text style={styles.muted}>Rank estimated from saved history.</Text>}
+      {assessment ? <>
+        <Text style={styles.muted}>{describeSessionGrade(assessment)}</Text>
+        {!!assessment.plannedSets && <Text style={styles.muted}>{assessment.completedSets}/{assessment.plannedSets} planned sets completed</Text>}
+        {assessment.context && <Text style={styles.muted}>Badge comparison at {assessment.context.bodyweightKg} kg</Text>}
+        {assessment.badgeChanges.map((badge) => (
+          <Text key={badge.exerciseId} style={styles.metaStrong}>
+            {assessment.benchmarkVersion === legacyBenchmarkVersion ? 'Legacy badge' : 'Badge'} · {badge.group} {badge.name} · {exerciseName(badge.exerciseId, catalog)}
+            {badge.set ? ` · ${describeWorkingSet(badge.exerciseId, badge.set)}` : ''}
+          </Text>
+        ))}
+        {assessment.highlights.map((highlight) => <Text key={`${highlight.exerciseId}:${highlight.kind}`} style={styles.metaStrong}>
+          {describeHighlight(highlight, (id) => exerciseName(id, catalog))}
+        </Text>)}
+      </> : rank ? <Text style={styles.muted}>Legacy grade · {rank.grade}</Text> : <Text style={styles.muted}>No saved session grade.</Text>}
       {workout.exercises.map(({ exerciseId, sets }) => {
-        const lift = results.get(exerciseId);
+        const lift = legacyResults.get(exerciseId);
         const record = lift ? recordsLabel(lift) : null;
         const target = workoutChartTarget(workout, sets);
         const name = exerciseName(exerciseId, catalog);
@@ -153,7 +160,6 @@ function WorkoutDetails({ detail, catalog, onProgress, pp, retryPp }: {
               onPress={() => onProgress(exerciseId, target ?? undefined)} style={styles.liftButton}>
               <View style={styles.sessionHeading}>
                 <Text style={styles.liftName}>{name}</Text>
-                {lift?.score != null && <Text style={styles.muted}>Best score {formatPoints(lift.score)}</Text>}
                 {target?.metric === 'weight' && <Text style={styles.muted}>Top weight · strength uses 1–10 reps</Text>}
                 {!target && <Text style={styles.muted}>No weighted working sets to plot for this workout</Text>}
               </View>
@@ -165,14 +171,18 @@ function WorkoutDetails({ detail, catalog, onProgress, pp, retryPp }: {
               </View>
             )}
             {sets.map((set, index) => {
-              const score = estimateStrength(set);
+              const score = personalEstimate(exerciseId, set);
+              const planned = assessment?.plan.find((entry) => entry.exerciseId === exerciseId && entry.slot === set.routineSlot)?.target;
               const gap = gaps.get(set);
               return (
                 <View key={index} style={styles.setRow}>
                   <Text style={styles.muted}>{set.isWarmup ? 'Warm-up' : `Set ${index + 1}`}</Text>
                   <Text style={styles.accent}>{set.weightKg} kg × {set.reps}</Text>
                   {gap !== undefined && <Text style={styles.gap}>{formatElapsed(gap)} since previous log</Text>}
-                  {score !== null && <Text style={styles.score}>Score {formatPoints(score)}</Text>}
+                  {planned?.weightKg !== undefined && planned.minReps !== undefined && (
+                    <Text style={styles.muted}>Target · {planned.weightKg} kg × {planned.minReps}{planned.maxReps ? `–${planned.maxReps}` : ''}</Text>
+                  )}
+                  {score !== null && <Text style={styles.score}>Est. max {formatPoints(score)} kg</Text>}
                 </View>
               );
             })}
@@ -316,7 +326,7 @@ export function HistoryScreen({ catalog, initialDay, initialWorkoutId, revision,
               const jump = open && session.id === initialWorkoutId;
               return (
                 <SessionCard key={session.id} session={session} catalog={catalog} open={open}
-                  rank={session.rank ?? detail?.rank} onToggle={() => history.toggleWorkout(session.id)}
+                  rank={session.rank} onToggle={() => history.toggleWorkout(session.id)}
                   onOptions={() => setOptions(session)}
                   onLayout={jump ? (event) => { workoutOffset.current = event.nativeEvent.layout.y; } : undefined}
                   onOpened={jump && detail ? () => {
@@ -329,8 +339,7 @@ export function HistoryScreen({ catalog, initialDay, initialWorkoutId, revision,
                   ) : detail === null ? (
                     <Text style={styles.muted}>This workout is no longer available.</Text>
                   ) : (
-                    <WorkoutDetails detail={detail} catalog={catalog} onProgress={onProgress} pp={history.workoutPp.data}
-                      retryPp={history.workoutPp.error ? history.workoutPp.retry : undefined} />
+                    <WorkoutDetails detail={detail} catalog={catalog} onProgress={onProgress} />
                   )}
                 </SessionCard>
               );
@@ -382,7 +391,6 @@ const styles = StyleSheet.create({
   dayHeading: { color: colors.onSurface, fontSize: 22, fontWeight: '700' },
   note: { flexDirection: 'row', alignItems: 'center', gap: 7, borderRadius: 14, padding: 9, backgroundColor: colors.surfaceContainer },
   noteText: { flex: 1, color: colors.onSurface, fontSize: 14 },
-  ppRecap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, backgroundColor: colors.secondaryContainer, borderRadius: 14, padding: 9 },
   session: { backgroundColor: colors.surfaceContainer, boxShadow: depth.compact, borderRadius: 21, padding: 11 },
   openSession: { backgroundColor: colors.primaryContainer },
   summaryRow: { flexDirection: 'row', alignItems: 'flex-start' },

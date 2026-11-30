@@ -9,8 +9,8 @@ import { exerciseName, type Exercise } from '../exercises';
 import { dateForDay } from '../history';
 import { liftRangeStart, type LiftChartTarget, type LiftMetric, type LiftPerformancePoint, type LiftRange } from '../progression';
 import { colors, depth } from '../theme';
-import { StrengthRankPreview } from './strength-rank-preview';
 import { useLiftTrend } from '../view-models/use-lift-trend';
+import { describePersonalTarget, describeWorkingSet, type LiftHistory } from '../workout-results';
 
 const plotHeight = 155;
 const viewBoxWidth = 320;
@@ -180,9 +180,10 @@ function FilterGroup<T extends string>({ options, value, onChange, label }: {
   );
 }
 
-export function ProgressScreen({ catalog, exerciseId, target, revision, onExercise, onHistory }: {
+export function ProgressScreen({ catalog, exerciseId, liftHistory, target, revision, onExercise, onHistory }: {
   catalog: Exercise[];
   exerciseId: string;
+  liftHistory?: LiftHistory;
   target?: LiftChartTarget;
   revision: number;
   onExercise: (id: string) => void;
@@ -198,7 +199,6 @@ export function ProgressScreen({ catalog, exerciseId, target, revision, onExerci
 
   return (
     <>
-      <StrengthRankPreview exerciseId={exerciseId} exerciseName={name} revision={revision} />
       <MotionPressable
         accessibilityRole="button"
         accessibilityLabel={`Choose exercise for graph, current exercise ${name}`}
@@ -212,6 +212,15 @@ export function ProgressScreen({ catalog, exerciseId, target, revision, onExerci
         </View>
         <MaterialCommunityIcons name="chevron-down" size={23} color={colors.onPrimaryContainer} accessible={false} />
       </MotionPressable>
+      {liftHistory && (
+        <View style={styles.milestone}>
+          <Text accessibilityRole="header" style={styles.recentTitle}>Next personal best</Text>
+          <Text style={styles.milestoneTarget}>{describePersonalTarget(liftHistory)}</Text>
+          <Text style={styles.muted}>Best so far · {describeWorkingSet(liftHistory.exerciseId, {
+            weightKg: liftHistory.weightKg, reps: liftHistory.weightKg ? liftHistory.reps : liftHistory.bestReps,
+          })}</Text>
+        </View>
+      )}
       {exerciseId && (
         <TrendPanel key={exerciseId} exerciseId={exerciseId} metric={metric} range={range} focusId={target?.workoutId} revision={revision}
           onMetric={setMetric} onRange={setRange} onHistory={onHistory} />
@@ -359,6 +368,8 @@ function TrendPanel({ exerciseId, metric, range, focusId, revision, onMetric, on
 }
 
 const styles = StyleSheet.create({
+  milestone: { paddingHorizontal: 16, paddingVertical: 12, gap: 4, borderRadius: 20, backgroundColor: colors.surfaceHigh },
+  milestoneTarget: { color: colors.primary, fontSize: 16, fontWeight: '800' },
   picker: { minHeight: 56, paddingHorizontal: 15, paddingVertical: 9, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, borderRadius: 18, backgroundColor: colors.primaryContainer, boxShadow: depth.compact },
   titleGroup: { flexShrink: 1, gap: 2 },
   exercise: { color: colors.onPrimaryContainer, fontSize: 20, fontWeight: '800' },

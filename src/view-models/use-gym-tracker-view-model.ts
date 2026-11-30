@@ -1,26 +1,38 @@
+import { AndroidHaptics, ImpactFeedbackStyle, impactAsync, performAndroidHapticsAsync } from 'expo-haptics';
+import { Platform } from 'react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { exerciseLoad, exerciseName, exercises, type Exercise } from '../exercises';
+import { exerciseName, exercises, type Exercise } from '../exercises';
 import { trainingDay, type HomeTrainingHistory } from '../history';
-import { baselineTarget, estimateStrength, setComparison, type ExerciseBaseline, type LiftChartTarget, type WeeklyProgress } from '../progression';
-import { defaultFocus, nextWorkoutLift, workoutShortcuts, type Muscle, type PlanContext, type TrainingFocus } from '../training-plan';
+import type { LiftChartTarget, WeeklyProgress } from '../progression';
+import type { Muscle, PlanContext } from '../training-plan';
 import { plannedExerciseIds, type Routine, type RoutineSession, type WorkoutFinishOptions } from '../routines';
-import { emptyWorkoutDraft, lastTimedSet, parseSetInput, type WorkoutDraft, type WorkoutSet } from '../workout';
+import { type ProfileAction } from '../training-profile';
+import { emptyWorkoutDraft, lastTimedSet, type WorkoutDraft, type WorkoutSet } from '../workout';
 import {
-  discardRoutine, saveRoutine, startRoutine, swapActiveRoutineExercise, updateActiveRoutine, finishRankedWorkout, logTimedSet, loadMuscleCareer, loadExerciseBaseline, loadHomeTrainingHistory, loadWeeklyProgress, loadTrainingPlan, loadWorkoutContext, removeDraftSet, saveMuscleGoal, saveTrainingFocus,
+  discardRoutine, saveRoutine, startRoutine, startUnplannedWorkout, swapActiveRoutineExercise, updateActiveRoutine, finishRankedWorkout, logTimedSet, loadTrainingProfile, loadProfile, changeProfile, loadHomeTrainingHistory, loadWeeklyProgress, loadTrainingPlan, loadWorkoutContext, removeDraftSet, saveMuscleGoal,
 } from '../workout-storage';
 
 
-export type WorkoutTab = 'home' | 'workout' | 'history' | 'progress';
+export type NavigationTab = 'home' | 'history' | 'progress' | 'profile';
 
 type Destination =
   | { tab: 'home' }
+  | { tab: 'profile' }
   | { tab: 'workout' }
   | { tab: 'muscle-split' }
   | { tab: 'history'; day?: string; workoutId?: string }
   | { tab: 'progress'; exerciseId: string; target?: LiftChartTarget };
 
 type WorkoutRoute = Destination & { key: number };
+
+function workoutHaptic(profile: Awaited<ReturnType<typeof loadProfile>> | undefined, celebrate = false) {
+  if (!profile || profile.haptics === false) return;
+  const vibration = Platform.OS === 'android'
+    ? performAndroidHapticsAsync(celebrate ? AndroidHaptics.Confirm : AndroidHaptics.Segment_Tick)
+    : Platform.OS === 'ios' ? impactAsync(celebrate ? ImpactFeedbackStyle.Light : ImpactFeedbackStyle.Soft) : undefined;
+  void vibration?.catch(() => {});
+}
 
 export function useGymTrackerViewModel() {
   const [routes, setRoutes] = useState<WorkoutRoute[]>([{ tab: 'home', key: 0 }]);
@@ -34,20 +46,13 @@ export function useGymTrackerViewModel() {
   const [historyRevision, setHistoryRevision] = useState(0);
   const [progressExercise, setProgressExercise] = useState<string>();
   const [catalog, setCatalog] = useState<Exercise[]>(exercises);
-  const [selected, setSelected] = useState(exercises[0].id);
-  const [entries, setEntries] = useState<Record<string, { weight: string; reps: string }>>({});
   const [trainingPlan, setTrainingPlan] = useState<PlanContext>();
-  const [focusChoice, setFocusChoice] = useState<TrainingFocus>();
   const [routines, setRoutines] = useState<Routine[]>([]);
   const [activeRoutine, setActiveRoutine] = useState<RoutineSession | null>(null);
   const [routinePicker, setRoutinePicker] = useState(false);
-  const [planPicker, setPlanPicker] = useState<'start' | 'change' | null>(null);
-  const [bodyweightInput, setBodyweight] = useState<string>();
-  const [warmUp, setWarmUp] = useState(false);
-  const [feedback, setFeedback] = useState<ReturnType<typeof setComparison> | null>(null);
-  const [baseline, setBaseline] = useState<{ exerciseId: string; workoutId: string | undefined; data: ExerciseBaseline | null } | null>(null);
   const [recap, setRecap] = useState<{ progress: WeeklyProgress; training: HomeTrainingHistory } | null>(null);
-  const [career, setCareer] = useState<Awaited<ReturnType<typeof loadMuscleCareer>> | null>();
+  const [trainingProfile, setTrainingProfile] = useState<Awaited<ReturnType<typeof loadTrainingProfile>> | null>();
+  const [profile, setProfile] = useState<Awaited<ReturnType<typeof loadProfile>>>();
   const [sessionResult, setSessionResult] = useState<Awaited<ReturnType<typeof finishRankedWorkout>> | null>(null);
   const [progressFailed, setProgressFailed] = useState(false);
   const [recapAttempt, setRecapAttempt] = useState(0);
@@ -55,47 +60,13 @@ export function useGymTrackerViewModel() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const pending = useRef(false);
-  const [latestSet, setLatestSet] = useState<{ exerciseId: string; index: number } | null>(null);
   const totalSets = draft.reduce((count, exercise) => count + exercise.sets.length, 0);
 
   const trendExerciseId = progressExercise
     ?? recap?.progress.improvements[0]?.exerciseId
     ?? recap?.progress.records[0]?.exerciseId
     ?? recap?.training.latest?.exerciseId
-    ?? selected;
-  const resumeExercise = draft.find(({ exerciseId }) => exerciseId === selected) ?? draft.at(-1);
-  const lastLogged = latestSet && draft.find(({ exerciseId }) => exerciseId === latestSet.exerciseId)?.sets[latestSet.index];
-  const matchingBaseline = baseline?.exerciseId === selected && baseline.workoutId === lastWorkoutId ? baseline : null;
-  const focus = focusChoice ?? trainingPlan?.focus ?? defaultFocus;
-  const shortcuts = workoutShortcuts(catalog, focus, trainingPlan);
-  const previousOrder = focus.split ? trainingPlan?.bySplit[focus.split]?.filter((id) => shortcuts.includes(id)) : undefined;
-  const nextLift = nextWorkoutLift(previousOrder?.length ? previousOrder : shortcuts, selected, draft);
-  const entryKey = `${selected}:${warmUp}`;
-  const activeSets = draft.find(({ exerciseId }) => exerciseId === selected)?.sets;
-  const savedBodyweight = draft.flatMap(({ sets }) => sets).findLast((set) => set.bodyweightKg !== undefined)?.bodyweightKg;
-  const bodyweight = bodyweightInput ?? (savedBodyweight === undefined ? '' : String(savedBodyweight));
-  const draftDefault = activeSets?.findLast((set) => !!set.isWarmup === warmUp);
-  const defaults = draftDefault ?? (!warmUp ? matchingBaseline?.data?.sets.at(-1) : undefined);
-  const load = exerciseLoad(selected);
-  const fields = entries[entryKey] ?? { weight: defaults ? String(defaults.weightKg) : load === 'bodyweight-plus-added' ? '0' : '', reps: defaults ? String(defaults.reps) : '' };
-  const { weight, reps } = fields;
-  function changeFields(patch: Partial<typeof fields>) {
-    setEntries((current) => ({ ...current, [entryKey]: { ...(current[entryKey] ?? fields), ...patch } }));
-  }
-  const lastSet = matchingBaseline?.data
-    ? baselineTarget(matchingBaseline.data, weight.trim() ? Number(weight.trim().replace(',', '.')) : null)
-    : null;
-
-  useEffect(() => {
-    if (!loaded || tab !== 'workout' || !selected) return;
-    let active = true;
-    void loadExerciseBaseline(selected).then((data) => {
-      if (active) setBaseline({ exerciseId: selected, workoutId: lastWorkoutId, data });
-    }).catch(() => {
-      if (active) setBaseline(null);
-    });
-    return () => { active = false; };
-  }, [loaded, tab, selected, lastWorkoutId, historyRevision]);
+    ?? catalog[0]?.id ?? '';
 
   useEffect(() => {
     if (!loaded || tab !== 'home') return;
@@ -112,10 +83,10 @@ export function useGymTrackerViewModel() {
   useEffect(() => {
     if (!loaded) return;
     let active = true;
-    void loadMuscleCareer().then((value) => {
-      if (active) setCareer(value);
+    void loadTrainingProfile().then((value) => {
+      if (active) setTrainingProfile(value);
     }).catch(() => {
-      if (active) setCareer(null);
+      if (active) setTrainingProfile(null);
     });
     return () => { active = false; };
   }, [loaded, recapAttempt, historyRevision]);
@@ -127,14 +98,23 @@ export function useGymTrackerViewModel() {
     return () => { active = false; };
   }, [loaded, lastWorkoutId, historyRevision]);
 
+  useEffect(() => {
+    if (!loaded) return;
+    let active = true;
+    void loadProfile().then((value) => { if (active) setProfile(value); }).catch(() => {});
+    return () => { active = false; };
+  }, [loaded, recapAttempt]);
+
+  async function saveProfile(action: ProfileAction) {
+    const next = await changeProfile(action);
+    setProfile(next);
+  }
+
   function applyWorkoutContext(log: Awaited<ReturnType<typeof loadWorkoutContext>>) {
     setDraftState(log.draftState);
     setRoutines(log.routines);
     setActiveRoutine(log.activeRoutine);
     setCatalog(log.catalog);
-    setSelected((current) => log.catalog.some((exercise) => exercise.id === current)
-      ? current
-      : log.catalog[0]?.id ?? '');
     setLoaded(true);
   }
 
@@ -167,42 +147,47 @@ export function useGymTrackerViewModel() {
     }
   }
 
-  function selectTab(next: WorkoutTab) {
+  function selectTab(next: NavigationTab) {
     setError('');
     if (tab === next && routes.length === 1) return;
-    if (tab === 'muscle-split' && next === 'home') { goBack(); return; }
-    setLatestSet(null);
+    if ((tab === 'workout' || tab === 'muscle-split') && next === 'home') { goBack(); return; }
     const destination: Destination = next === 'progress' ? { tab: next, exerciseId: trendExerciseId } : { tab: next };
     setRoutes([{ ...destination, key: nextRouteKey.current++ }]);
   }
 
   function followLink(destination: Destination) {
     setError('');
-    setLatestSet(null);
     const route = { ...destination, key: nextRouteKey.current++ };
     setRoutes((current) => [...current, route]);
   }
 
   const goBack = useCallback(() => {
     setError('');
-    setLatestSet(null);
     setRoutes((current) => current.length > 1 ? current.slice(0, -1) : current);
   }, []);
 
+  function startEmptyWorkout() {
+    setRoutinePicker(false);
+    return run(async () => {
+      const { active, draft } = await startUnplannedWorkout();
+      setActiveRoutine(active);
+      setDraftState(draft);
+      followLink({ tab: 'workout' });
+    }, 'Couldn’t open the workout. Try again.');
+  }
+
   function openWorkout() {
-    if (!draft.length && !activeRoutine) {
-      setRoutinePicker(true);
-      return;
-    }
-    if (resumeExercise && resumeExercise.exerciseId !== selected) selectExercise(resumeExercise.exerciseId);
-    selectTab('workout');
+    if (pending.current) return;
+    if (activeRoutine) followLink({ tab: 'workout' });
+    else if (draft.length) void startEmptyWorkout();
+    else setRoutinePicker(true);
   }
 
   function beginRoutine(routine: Routine) {
     return run(async () => {
       setActiveRoutine(await startRoutine(routine));
       setRoutinePicker(false);
-      selectTab('workout');
+      followLink({ tab: 'workout' });
     }, 'Couldn’t start that routine. Try again.');
   }
 
@@ -227,7 +212,9 @@ export function useGymTrackerViewModel() {
   function addRoutineSlot(exerciseId: string) {
     if (!activeRoutine) return;
     const routine = activeRoutine.routine;
-    const lifts = routine.lifts.map((lift) => lift.exerciseId === exerciseId ? { ...lift, setCount: Math.min(30, lift.setCount + 1) } : lift);
+    const lift = routine.lifts.find((item) => item.exerciseId === exerciseId);
+    if (!lift || (!activeRoutine.unplanned && lift.setCount >= 30)) return;
+    const lifts = routine.lifts.map((item) => item === lift ? { ...item, setCount: item.setCount + 1 } : item);
     void run(async () => {
       setActiveRoutine(await updateActiveRoutine({ ...routine, lifts }));
     }, 'Couldn’t add the set. Try again.');
@@ -235,8 +222,9 @@ export function useGymTrackerViewModel() {
 
   function logRoutineSlot(exerciseId: string, slot: number, set: WorkoutSet) {
     return run(async () => {
-      const next = await logTimedSet(exerciseId, { ...set, routineSlot: slot });
+      const next = await logTimedSet(exerciseId, set.isWarmup ? set : { ...set, routineSlot: slot });
       setDraftState(next);
+      workoutHaptic(profile);
     }, 'Couldn’t log that set. Try again.');
   }
 
@@ -247,20 +235,6 @@ export function useGymTrackerViewModel() {
       setActiveRoutine(null);
       selectTab('home');
     }, 'Couldn’t clear the routine. Try again.');
-  }
-
-  function chooseFocus(next: TrainingFocus) {
-    const start = planPicker === 'start';
-    setPlanPicker(null);
-    void run(async () => {
-      await saveTrainingFocus(next);
-      setFocusChoice(next);
-      if (start) {
-        const [first] = workoutShortcuts(catalog, next, trainingPlan);
-        if (first) selectExercise(first);
-        selectTab('workout');
-      }
-    }, 'Couldn’t save your workout split. Try again.');
   }
 
   async function changeGoal(muscle: Muscle, target: number) {
@@ -286,122 +260,58 @@ export function useGymTrackerViewModel() {
     )));
   }
 
-  function selectExercise(id: string) {
-    setSelected(id);
-    setWarmUp(false);
-    setLatestSet(null);
-    setFeedback(null);
-  }
-
   function retryWorkoutLog() {
     void run(async () => {
       applyWorkoutContext(await loadWorkoutContext());
     }, 'Couldn’t open your workout log. Try again.');
   }
 
-  function addSet() {
-    if (!loaded || !selected || pending.current) return;
-    let set: WorkoutSet;
-    try {
-      set = parseSetInput(load === 'reps-only' ? '0' : weight, reps, warmUp, load === 'bodyweight-plus-added' ? bodyweight : '');
-    } catch (error) {
-      setError(error instanceof Error ? error.message : 'Enter valid set values.');
-      return;
-    }
-
-    void run(async () => {
-      const nextDraft = await logTimedSet(selected, set);
-      setDraftState(nextDraft);
-      setWarmUp(false);
-      if (warmUp || matchingBaseline) {
-        setFeedback(setComparison(set, matchingBaseline?.data ?? null));
-      } else {
-        try {
-          const data = await loadExerciseBaseline(selected);
-          setBaseline({ exerciseId: selected, workoutId: lastWorkoutId, data });
-          setFeedback(setComparison(set, data));
-        } catch {
-          setFeedback({ headline: 'Set logged', detail: 'Last session is unavailable.' });
-        }
-      }
-      setLatestSet({
-        exerciseId: selected,
-        index: (nextDraft.exercises.find((exercise) => exercise.exerciseId === selected)?.sets.length ?? 1) - 1,
-      });
-    }, 'Couldn’t save that set. Try again.');
-  }
-
   function removeSet(id: string, index: number) {
     void run(async () => {
-      const nextDraft = await removeDraftSet(id, index);
-      setLatestSet(null);
-      setFeedback(null);
-      setDraftState(nextDraft);
+      setDraftState(await removeDraftSet(id, index));
     }, 'Couldn’t remove that set. Try again.');
   }
 
-  function finishWorkout(options?: WorkoutFinishOptions) {
+  function finishWorkout(options: WorkoutFinishOptions) {
     if (!totalSets) return;
     return run(async () => {
       const result = await finishRankedWorkout(options);
-      if (options?.updateRoutine && activeRoutine) {
+      if (options.updateRoutine && activeRoutine && !activeRoutine.unplanned) {
         setRoutines((saved) => saved.map((routine) => routine.id === activeRoutine.routine.id ? activeRoutine.routine : routine));
       }
       setActiveRoutine(null);
       setLastWorkoutId(result.workout.id);
       setDraftState(emptyWorkoutDraft());
-      setEntries({});
-      setFocusChoice(defaultFocus);
-      setWarmUp(false);
-      setLatestSet(null);
-      setFeedback(null);
-      setCareer({ pp: result.muscleProgress.pp, rank: result.muscleProgress.rank, training: result.training });
       setHistoryRevision((revision) => revision + 1);
+      selectTab('home');
       setSessionResult(result);
+      if (result.grade === 'S' || result.grade === 'SS' || result.badgeChanges.length) workoutHaptic(profile, true);
     }, 'Couldn’t finish this workout. Your draft is still available.');
   }
 
   function closeSessionResult(viewHistory: boolean) {
     if (!sessionResult) return;
     if (viewHistory) openHistory(trainingDay(new Date(sessionResult.workout.completedAt)), sessionResult.workout.id);
-    else selectTab('home');
     setSessionResult(null);
   }
 
   return {
-    tab, draft, draftState, lastTimed: lastTimedSet(draft), catalog, selected, selectedName: exerciseName(selected, catalog),
+    tab, draft, draftState, lastTimed: lastTimedSet(draft), catalog,
     routes, activeRoute, backTab, goBack, historyRevision, chooseProgressExercise,
     onHistoryChanged: () => {
       setHistoryRevision((revision) => revision + 1);
-      setBaseline(null);
       setRecap(null);
-      setFeedback(null);
     }, totalSets, recap,
     draftSummary: activeRoutine ? { name: activeRoutine.routine.name, setCount: totalSets }
-      : resumeExercise ? { name: exerciseName(resumeExercise.exerciseId, catalog), setCount: totalSets } : null,
+      : draft.length ? { name: exerciseName(draft[draft.length - 1].exerciseId, catalog), setCount: totalSets } : null,
     routines, activeRoutine, routinePicker, beginRoutine, saveRoutineTemplate, addRoutineLift, swapRoutineLift, addRoutineSlot, logRoutineSlot, discardEmptyRoutine,
-    openRoutinePicker: () => setRoutinePicker(true),
     closeRoutinePicker: () => setRoutinePicker(false),
-    startEmptyWorkout: () => { setRoutinePicker(false); setFocusChoice(defaultFocus); selectTab('workout'); },
-    loaded, busy, error, reps, weight, bodyweight, setBodyweight, warmUp, lastSet, latestSet, feedback, progressFailed,
-    trainingPlan, focus, nextLift, shortcuts, planPicker, chooseFocus, changeGoal,
-    openSplitPicker: () => setPlanPicker('change'),
-    closeSplitPicker: () => setPlanPicker(null),
-    undoSet: () => { if (latestSet) removeSet(latestSet.exerciseId, latestSet.index); },
-    career, sessionResult, closeSessionResult,
-    nextSetNumber: (activeSets?.length ?? 0) + 1,
-    lastSetThisWorkout: activeSets?.at(-1),
-    latestScore: lastLogged ? estimateStrength(lastLogged) : null,
+    startEmptyWorkout,
+    loaded, busy, error, progressFailed, trainingPlan, changeGoal,
+    profile, trainingProfile, saveProfile, sessionResult, closeSessionResult,
     openMuscleSplit: () => followLink({ tab: 'muscle-split' }),
-    selectTab, openWorkout, openHistory, openProgress, selectExercise, addSet, removeSet, finishWorkout,
-    setReps: (reps: string) => changeFields({ reps }),
-    setWeight: (weight: string) => changeFields({ weight }),
-    stepReps: (direction: number) => changeFields({ reps: String(Math.max(1, (Number(reps) || 0) + direction)) }),
-    stepWeight: (direction: number) => changeFields({
-      weight: String(Math.max(0, Math.round(((Number(weight.replace(',', '.')) || 0) + direction * 2.5) * 100) / 100)),
-    }),
+    selectTab, openWorkout, openHistory, openProgress, removeSet, finishWorkout,
     retryWorkoutLog,
-    toggleWarmUp: () => setWarmUp((value) => !value),
     retryProgress: () => setRecapAttempt((attempt) => attempt + 1),
   };
 }

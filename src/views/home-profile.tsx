@@ -1,12 +1,12 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { useContext, useLayoutEffect, useRef, useState } from 'react';
-import { Animated, StyleSheet, Text, View } from 'react-native';
+import { useContext, useLayoutEffect, useRef } from 'react';
+import { Animated, Image, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
-import { Disclosure, MotionPressable, ReducedMotion, Reveal, motion } from '../motion';
-import { formatPoints, type TrainingLevel } from '../ranking';
+import { MotionPressable, ReducedMotion, Reveal, motion } from '../motion';
+import { type TrainingLevel } from '../ranking';
 import { colors, depth } from '../theme';
-import type { loadMuscleCareer } from '../workout-storage';
+import type { Profile } from '../training-profile';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 const radius = 39;
@@ -52,46 +52,30 @@ function TrainingLevelRing({ training }: { training?: TrainingLevel }) {
   );
 }
 
-export function HomeProfile({ name, career, onRetry }: {
-  name: string;
-  career: Awaited<ReturnType<typeof loadMuscleCareer>> | null | undefined;
-  onRetry: () => void;
+export function HomeProfile({ profile, training, onOpen, actionLabel }: {
+  profile: Profile;
+  training?: TrainingLevel;
+  onOpen: () => void;
+  actionLabel?: string;
 }) {
-  const [open, setOpen] = useState(false);
-
   return (
     <Reveal change="profile" distance={9} style={styles.card}>
       <View style={styles.header}>
-        <View style={styles.profile}>
+        <MotionPressable accessibilityRole="button" accessibilityLabel={actionLabel ?? `Open profile for ${profile.name}`}
+          onPress={onOpen} style={styles.profile}>
           <View style={styles.identity}>
             <View style={styles.avatar} aria-hidden>
-              <Text style={styles.initial} maxFontSizeMultiplier={1.4}>{name.slice(0, 1).toUpperCase()}</Text>
+              {profile.photo ? <Image source={{ uri: profile.photo }} style={styles.photo} accessible={false} />
+                : <Text style={styles.initial} maxFontSizeMultiplier={1.4}>{profile.name.slice(0, 1).toUpperCase()}</Text>}
             </View>
             <View style={styles.identityCopy}>
-              <Text accessibilityRole="header" style={styles.name}>{name}</Text>
-              {career && <Text style={styles.rank}>{career.rank}</Text>}
+              <Text accessibilityRole="header" style={styles.name}>{profile.name}</Text>
+              <Text style={styles.profileLink}>{actionLabel ?? 'Profile'} <MaterialCommunityIcons name="chevron-right" size={14} accessible={false} /></Text>
             </View>
           </View>
-          <MotionPressable accessibilityRole="button" disabled={career === undefined}
-            accessibilityLabel={career === null ? 'Retry Career PP' : `Career PP, ${career ? formatPoints(career.pp) : 'loading'}. How it works`}
-            accessibilityState={{ expanded: !!career && open }}
-            onPress={career === null ? onRetry : () => setOpen((value) => !value)}
-            style={styles.pp}>
-            <View style={styles.ppText}>
-              <Text style={styles.ppLabel}>{career === null ? 'Retry Career PP' : 'Career PP'}</Text>
-              {career !== null && <Text style={styles.ppValue}>{career ? formatPoints(career.pp) : '—'}</Text>}
-            </View>
-            {career !== undefined && (
-              <MaterialCommunityIcons name={career === null ? 'reload' : open ? 'chevron-up' : 'information-outline'}
-                size={18} color={colors.chartInk} accessible={false} />
-            )}
-          </MotionPressable>
-        </View>
-        <TrainingLevelRing training={career?.training} />
+        </MotionPressable>
+        <TrainingLevelRing training={training} />
       </View>
-      <Disclosure open={!!career && open}>
-        <Text style={styles.help}>Each muscle’s three best training days contribute to Career PP. The best day counts in full, the next counts for 75%, and the third counts for 50%.</Text>
-      </Disclosure>
     </Reveal>
   );
 }
@@ -107,16 +91,12 @@ const styles = StyleSheet.create({
   },
   initial: { color: colors.onPrimaryContainer, fontSize: 25, fontWeight: '900' },
   identityCopy: { flexShrink: 1, gap: 3 },
-  rank: { color: colors.secondaryContainer, fontSize: 13, fontWeight: '800' },
+  photo: { width: 48, height: 48, borderRadius: 24 },
+  profileLink: { color: colors.secondaryContainer, fontSize: 14, fontWeight: '700' },
   name: { color: colors.chartInk, fontSize: 25, fontWeight: '900', flexShrink: 1 },
-  pp: { minHeight: 48, flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 9, paddingVertical: 2 },
-  ppText: { flexShrink: 1, gap: 1 },
-  ppLabel: { color: colors.chartLine, fontSize: 13, fontWeight: '700' },
-  ppValue: { color: colors.chartInk, fontSize: 30, fontWeight: '900', fontVariant: ['tabular-nums'] },
   level: { width: 104, gap: 4, alignItems: 'center' },
   ring: { width: 92, height: 92, alignItems: 'center', justifyContent: 'center' },
   levelLabel: { color: colors.chartLine, fontSize: 11, fontWeight: '700' },
   levelValue: { color: colors.chartInk, fontSize: 28, fontWeight: '900', fontVariant: ['tabular-nums'] },
   levelHint: { color: colors.chartInk, fontSize: 12, fontWeight: '600', textAlign: 'center' },
-  help: { color: colors.chartInk, fontSize: 14, lineHeight: 20, marginTop: 12 },
 });

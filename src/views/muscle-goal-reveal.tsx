@@ -1,0 +1,158 @@
+import { useContext, useLayoutEffect, useRef, useState } from 'react';
+import { Animated, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
+
+import { ReducedMotion, nativeMotion } from '../motion';
+import { colors } from '../theme';
+import { muscleName, type MuscleGoalGain } from '../training-plan';
+
+const AnimatedPath = Animated.createAnimatedComponent(Path);
+// Material 3 Expressive default and fast spatial springs, converted to damping coefficients.
+const sweepSpring = { stiffness: 380, damping: 31.2, mass: 1 };
+const landingSpring = { stiffness: 800, damping: 33.9, mass: 1 };
+
+function makeRing() {
+  const segments = 128;
+  const points = Array.from({ length: segments + 1 }, (_, step) => {
+    const angle = step * 2 * Math.PI / segments;
+    const radius = 27 + 1.15 * Math.sin(angle * 8);
+    return { x: 32 + radius * Math.sin(angle), y: 32 - radius * Math.cos(angle) };
+  });
+  let length = 0;
+  for (let index = 1; index < points.length; index++) {
+    length += Math.hypot(points[index].x - points[index - 1].x, points[index].y - points[index - 1].y);
+  }
+  const path = `M${points.map(({ x, y }) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' L')}`;
+  return { path, length };
+}
+
+const ring = makeRing();
+const ringDash = [ring.length, ring.length];
+const offset = (days: number, target: number) => ring.length * (1 - Math.min(days / target, 1));
+
+function GoalRing({ gain, index, active, fontScale, onAdvance }: {
+  gain: MuscleGoalGain;
+  index: number;
+  active: boolean;
+  fontScale: number;
+  onAdvance: (index: number) => void;
+}) {
+  const reduced = useContext(ReducedMotion);
+  const [landed, setLanded] = useState(false);
+  const sweep = useRef(new Animated.Value(0)).current;
+  const pulse = useRef(new Animated.Value(0)).current;
+  const { muscle, before, after, target } = gain;
+  const goalMet = before < target && after >= target;
+  const size = 64 + 24 * Math.max(0, fontScale - 1);
+  const digitHeight = 20 * fontScale;
+
+  useLayoutEffect(() => {
+    if (reduced || !active) return;
+    const fill = Animated.spring(sweep, {
+      toValue: 1, delay: index === 0 ? 680 : 0, ...sweepSpring, overshootClamping: true,
+      restDisplacementThreshold: 0.002, restSpeedThreshold: 0.02,
+      useNativeDriver: false, isInteraction: false,
+    });
+    const land = Animated.spring(pulse, {
+      toValue: 1, ...landingSpring, restDisplacementThreshold: 0.005, restSpeedThreshold: 0.04,
+      useNativeDriver: nativeMotion, isInteraction: false,
+    });
+    fill.start(({ finished }) => {
+      if (!finished) return;
+      setLanded(true);
+      land.start(({ finished: settled }) => {
+        if (settled) onAdvance(index + 1);
+      });
+    });
+    return () => {
+      fill.stop();
+      land.stop();
+    };
+  }, [active, index, onAdvance, pulse, reduced, sweep]);
+
+  const showGain = landed || reduced;
+  const achieved = showGain && after >= target;
+  const digitSize = { fontSize: 15 * fontScale, lineHeight: digitHeight };
+  const delta = after - before;
+  const added = `+${delta} ${delta === 1 ? 'day' : 'days'}`;
+  const scale = reduced ? 1 : pulse.interpolate({
+    inputRange: [0, 0.48, 1], outputRange: [1, goalMet ? 1.13 : 1.08, 1], extrapolate: 'clamp',
+  });
+
+  return (
+    <View style={[styles.tile, { minWidth: Math.max(size + 12, 80 * fontScale) }]} accessible
+      accessibilityLabel={`${muscleName[muscle]}, ${after} of ${target} days this week. ${delta} ${delta === 1 ? 'day' : 'days'} added${goalMet ? '. Goal met' : ''}.`}>
+      <Animated.View style={[styles.ring, { width: size, height: size, transform: [{ scale }] }]}>
+        <Svg width={size} height={size} viewBox="0 0 64 64" style={StyleSheet.absoluteFill} aria-hidden>
+          <Path d={ring.path} stroke={colors.outlineVariant} strokeWidth={4.5} fill="none" />
+          <AnimatedPath d={ring.path} fill="none" strokeWidth={4.5} strokeLinecap="round" strokeLinejoin="round"
+            stroke={achieved ? colors.onSecondaryContainer : colors.primary}
+            strokeOpacity={reduced || before > 0 ? 1 : sweep.interpolate({ inputRange: [0, 0.08], outputRange: [0, 1], extrapolate: 'clamp' })}
+            strokeDasharray={ringDash}
+            strokeDashoffset={reduced ? offset(after, target) : sweep.interpolate({
+              inputRange: [0, 1], outputRange: [offset(before, target), offset(after, target)], extrapolate: 'clamp',
+            })} />
+        </Svg>
+        <View style={styles.count} aria-hidden>
+          {reduced ? <Text allowFontScaling={false} style={[styles.digit, digitSize]}>{after}</Text> : (
+            <View style={{ height: digitHeight, overflow: 'hidden' }}>
+              <Animated.View style={{ transform: [{ translateY: sweep.interpolate({
+                inputRange: [0, 0.5, 1], outputRange: [0, 0, -digitHeight], extrapolate: 'clamp',
+              }) }] }}>
+                <Text allowFontScaling={false} style={[styles.digit, digitSize]}>{before}</Text>
+                <Text allowFontScaling={false} style={[styles.digit, digitSize]}>{after}</Text>
+              </Animated.View>
+            </View>
+          )}
+          <Text allowFontScaling={false} style={[styles.digit, digitSize, styles.target]}>/{target}</Text>
+        </View>
+      </Animated.View>
+      <Text style={styles.name}>{muscleName[muscle]}</Text>
+      <Animated.View style={[styles.pill, goalMet && styles.pillMet, {
+        opacity: reduced ? 1 : pulse.interpolate({ inputRange: [0, 0.85], outputRange: [0, 1], extrapolate: 'clamp' }),
+      }]}>
+        <Text style={[styles.gain, goalMet && styles.gainMet]}>{goalMet ? 'Goal met' : added}</Text>
+      </Animated.View>
+    </View>
+  );
+}
+
+export function MuscleGoalReveal({ gains, onComplete }: {
+  gains: MuscleGoalGain[];
+  onComplete: (complete: boolean) => void;
+}) {
+  const [index, setIndex] = useState(0);
+  const { fontScale } = useWindowDimensions();
+
+  useLayoutEffect(() => {
+    if (index === gains.length) onComplete(true);
+  }, [gains.length, index, onComplete]);
+
+  return (
+    <View style={styles.card}>
+      <Text accessibilityRole="header" style={styles.title}>Weekly muscle goals</Text>
+      <View style={styles.grid}>
+        {gains.map((gain, position) => (
+          <GoalRing key={gain.muscle} gain={gain} index={position} active={position === index}
+            fontScale={Math.min(2, fontScale)} onAdvance={setIndex} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: { padding: 12, gap: 12, borderRadius: 28, backgroundColor: colors.surfaceHigh },
+  title: { paddingHorizontal: 4, color: colors.onSurface, fontSize: 17, fontWeight: '800' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  tile: { flexBasis: '30%', alignItems: 'center', gap: 4, paddingVertical: 6, paddingHorizontal: 4, borderRadius: 20, backgroundColor: colors.surface },
+  ring: { alignItems: 'center', justifyContent: 'center' },
+  count: { flexDirection: 'row', alignItems: 'center' },
+  digit: { color: colors.onSurface, fontWeight: '900', fontVariant: ['tabular-nums'], includeFontPadding: false, textAlign: 'center' },
+  target: { color: colors.onSurfaceVariant, fontWeight: '700' },
+  name: { color: colors.onSurface, fontSize: 13, fontWeight: '700', textAlign: 'center' },
+  pill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 100, backgroundColor: colors.primaryContainer },
+  pillMet: { backgroundColor: colors.secondaryContainer },
+  gain: { color: colors.onPrimaryContainer, fontSize: 12, fontWeight: '800', textAlign: 'center' },
+  gainMet: { color: colors.onSecondaryContainer },
+});

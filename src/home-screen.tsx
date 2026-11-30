@@ -6,29 +6,38 @@ import { exerciseName, type Exercise } from './exercises';
 import { dateForDay, trainingDay, type HomeTrainingHistory } from './history';
 import type { WeeklyProgress } from './progression';
 import { colors, depth } from './theme';
-import type { loadMuscleCareer } from './workout-storage';
+import type { TrainingLevel } from './ranking';
+import { defaultProfile, type Profile, type ProfileAction } from './training-profile';
+import { WeeklyCheckIn } from './views/profile-screen';
 import { HomeProfile } from './views/home-profile';
+import { MuscleHeatmapCard } from './views/muscle-heatmap-card';
 import { TrainingCoverage } from './views/training-plan-ui';
 import type { Muscle, PlanContext } from './training-plan';
+import { useHomeMuscleHeatmap } from './view-models/use-history-view-model';
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const weekdays = new Intl.DateTimeFormat(undefined, { weekday: 'narrow' });
 const spokenDay = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
 
-export function HomeScreen({ draft, career, trainingPlan, onGoal, recap, progressFailed, catalog, onWorkout, onHistory, onMuscleSplit, onRetry }: {
-  career: Awaited<ReturnType<typeof loadMuscleCareer>> | null | undefined;
+export function HomeScreen({ draft, profile, trainingLevel, onProfile, onProfileChange, trainingPlan, onGoal, recap, progressFailed, catalog, historyRevision, onWorkout, onHistory, onMuscleSplit, onRetry }: {
+  profile?: Profile;
+  trainingLevel?: TrainingLevel;
+  onProfile: () => void;
+  onProfileChange: (action: ProfileAction) => Promise<void>;
   trainingPlan?: PlanContext;
   onGoal: (muscle: Muscle, target: number) => Promise<void>;
   draft: { name: string; setCount: number } | null;
   recap: { progress: WeeklyProgress; training: HomeTrainingHistory } | null;
   progressFailed: boolean;
   catalog: Exercise[];
+  historyRevision: number;
   onWorkout: () => void;
   onHistory: (day: string) => void;
   onMuscleSplit: () => void;
   onRetry: () => void;
 }) {
   const { width, fontScale } = useWindowDimensions();
+  const heatmap = useHomeMuscleHeatmap(historyRevision);
   const stack = width < 345 || fontScale > 1.2;
   const record = recap?.progress.records[0];
   const training = recap?.training;
@@ -47,9 +56,9 @@ export function HomeScreen({ draft, career, trainingPlan, onGoal, recap, progres
 
   return (
     <View style={styles.grid}>
-      <HomeProfile name="lxdi" career={career} onRetry={onRetry} />
+      <HomeProfile profile={profile ?? defaultProfile} training={trainingLevel} onOpen={onProfile} />
 
-      <MotionPressable accessibilityRole="button" onPress={onWorkout} style={styles.start}>
+      <MotionPressable accessibilityRole="button" accessibilityLabel={draft ? `Resume workout, ${draft.name}` : 'Start workout'} onPress={onWorkout} style={styles.start}>
         <View style={styles.startIcon}>
           <MaterialCommunityIcons name="dumbbell" size={23} color={colors.onPrimaryContainer} accessible={false} />
         </View>
@@ -63,6 +72,7 @@ export function HomeScreen({ draft, career, trainingPlan, onGoal, recap, progres
         </View>
         <MaterialCommunityIcons name="arrow-right" size={22} color={colors.onPrimary} accessible={false} />
       </MotionPressable>
+      {profile && <WeeklyCheckIn profile={profile} onChange={onProfileChange} />}
 
       <TrainingCoverage plan={trainingPlan} onGoal={onGoal} />
       <MotionPressable accessibilityRole="button" onPress={onMuscleSplit} style={styles.muscleLink}>
@@ -143,6 +153,27 @@ export function HomeScreen({ draft, career, trainingPlan, onGoal, recap, progres
           ) : <Text style={[styles.small, styles.trainingText]}>Open calendar</Text>}
         </MotionPressable>
       </View>
+      <MuscleHeatmapCard title="Muscle heatmap" compact catalog={catalog} counts={heatmap.result.data}
+        empty={heatmap.result.error ? 'Couldn’t load working sets.'
+          : !heatmap.result.data ? 'Loading working sets…'
+            : heatmap.range === 'week' ? 'No working sets logged this week.' : 'No working sets logged today.'}
+        controls={(
+          <>
+            <View style={styles.heatmapRanges}>
+              {([['week', 'This week'], ['today', 'Today']] as const).map(([value, label]) => (
+                <MotionPressable key={value} accessibilityRole="button" accessibilityState={{ selected: heatmap.range === value }}
+                  onPress={() => heatmap.setRange(value)} style={[styles.heatmapRange, heatmap.range === value && styles.heatmapRangeSelected]}>
+                  <Text style={styles.heatmapRangeLabel}>{label}</Text>
+                </MotionPressable>
+              ))}
+            </View>
+            {heatmap.result.error && (
+              <MotionPressable accessibilityRole="button" onPress={heatmap.result.retry} style={styles.heatmapRange}>
+                <Text style={styles.heatmapRangeLabel}>Retry heatmap</Text>
+              </MotionPressable>
+            )}
+          </>
+        )} />
     </View>
   );
 }
@@ -178,4 +209,9 @@ const styles = StyleSheet.create({
   dayMarker: { width: '100%', height: 8, borderRadius: 4, backgroundColor: colors.surfaceContainer, boxShadow: depth.recessed },
   dayTrained: { backgroundColor: colors.primary, boxShadow: depth.compact },
   dayLabel: { color: colors.onSurfaceVariant, fontSize: 11, fontWeight: '600' },
+  heatmapRanges: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  heatmapRange: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 6,
+    borderRadius: 16, backgroundColor: colors.surfaceHigh, alignSelf: 'flex-start' },
+  heatmapRangeSelected: { backgroundColor: colors.primaryContainer },
+  heatmapRangeLabel: { color: colors.onPrimaryContainer, fontSize: 13, fontWeight: '800' },
 });
