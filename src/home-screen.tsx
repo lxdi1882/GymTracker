@@ -2,6 +2,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
 import { MotionPressable } from './motion';
+import type { WorkoutHeatmapFullColorSets } from './app-preferences';
 import { exerciseName, type Exercise } from './exercises';
 import { dateForDay, trainingDay, type HomeTrainingHistory } from './history';
 import type { WeeklyProgress } from './progression';
@@ -22,7 +23,7 @@ const dateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'nu
 const weekdays = new Intl.DateTimeFormat(undefined, { weekday: 'narrow' });
 const spokenDay = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
 
-export function HomeScreen({ draft, profile, trainingLevel, weeklyWorkouts, onProfile, onProfileChange, trainingPlan, trainingPlanFailed, recap, progressFailed, catalog, historyRevision, onWorkout, onHistory, onGraphs, onMuscleGoals, onMuscleSplit, onRetry }: {
+export function HomeScreen({ draft, profile, trainingLevel, weeklyWorkouts, onProfile, onProfileChange, trainingPlan, trainingPlanFailed, recap, progressFailed, catalog, historyRevision, workoutHeatmapFullColorSets, onWorkout, onHistory, onGraphs, onMuscleGoals, onMuscleSplit, onRetry }: {
   profile?: Profile;
   weeklyWorkouts?: WeeklyWorkouts;
   trainingLevel?: TrainingLevel;
@@ -35,6 +36,7 @@ export function HomeScreen({ draft, profile, trainingLevel, weeklyWorkouts, onPr
   progressFailed: boolean;
   catalog: Exercise[];
   historyRevision: number;
+  workoutHeatmapFullColorSets: WorkoutHeatmapFullColorSets;
   onWorkout: () => void;
   onHistory: (day: string) => void;
   onGraphs: () => void;
@@ -173,6 +175,7 @@ export function HomeScreen({ draft, profile, trainingLevel, weeklyWorkouts, onPr
         </MotionPressable>
       </View>
       <MuscleHeatmapCard title="Muscle heatmap" compact catalog={catalog} counts={heatmap.result.data}
+        weekly={heatmap.range === 'week'} fullColorSets={workoutHeatmapFullColorSets}
         empty={heatmap.result.error ? 'Couldn’t load working sets.'
           : !heatmap.result.data ? 'Loading working sets…'
             : heatmap.range === 'week' ? 'No working sets logged this week.' : 'No working sets logged today.'}

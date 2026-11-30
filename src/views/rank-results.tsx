@@ -3,6 +3,7 @@ import { useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode 
 import { Animated, Easing, I18nManager, ScrollView, StyleSheet, Text, View, type StyleProp, type TextStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import type { WorkoutHeatmapFullColorSets } from '../app-preferences';
 import { exerciseName, type Exercise } from '../exercises';
 import { MotionSheet } from '../motion-sheet';
 import { MotionPressable, ReducedMotion, motion, nativeMotion } from '../motion';
@@ -191,9 +192,10 @@ function ResultVolume({ progress, total, style }: {
   );
 }
 
-export function SessionResults({ result, catalog, onClose, onHistory }: {
+export function SessionResults({ result, catalog, workoutHeatmapFullColorSets, onClose, onHistory }: {
   result: SessionResult;
   catalog: Exercise[];
+  workoutHeatmapFullColorSets: WorkoutHeatmapFullColorSets;
   onClose: () => void;
   onHistory: () => void;
 }) {
@@ -279,7 +281,8 @@ export function SessionResults({ result, catalog, onClose, onHistory }: {
               {!!result.muscleGoalGains.length && (
                 <MuscleGoalReveal gains={result.muscleGoalGains} onComplete={setGoalsRevealed} />
               )}
-              <MuscleHeatmapCard title="Muscles worked" counts={heatmapCounts} catalog={catalog} empty="No working sets in this workout." />
+              <MuscleHeatmapCard title="Muscles worked" counts={heatmapCounts} catalog={catalog}
+                fullColorSets={workoutHeatmapFullColorSets} empty="No working sets in this workout." />
               <AfterVolume>
                 <Text accessibilityRole="header" style={styles.strong}>{headline}</Text>
                 {featuredBadge && <Text style={styles.meta}>{name(featuredBadge.exerciseId)}

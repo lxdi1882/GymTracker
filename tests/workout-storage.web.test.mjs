@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { changeProfile, discardRoutine, loadProfile, addWorkoutSet, logTimedSet, removeDraftSet, loadWorkoutContext, deleteHistoryWorkout, updateHistoryWorkout, finishDraft, finishRankedWorkout, loadTrainingPlan, loadTrainingProfile, saveMuscleGoal, startRoutine, loadHistoryDay, loadHistoryMonth, loadHistoryWorkout, loadWorkoutLog, loadWorkoutPage, removeWorkoutSet } from '../src/workout-storage.web.ts';
-import { loadLiftPerformance, loadWeeklyWorkouts, loadWorkingSetCounts, saveWeeklyWorkoutGoal } from '../src/workout-storage.web.ts';
+import { loadAppPreferences, saveAppPreferences, loadLiftPerformance, loadWeeklyWorkouts, loadWorkingSetCounts, saveWeeklyWorkoutGoal } from '../src/workout-storage.web.ts';
 import { isRestDay } from '../src/weekly-workouts.ts';
 
 test('browser preview preserves old local history and keeps logging after switching storage on Android', async () => {
@@ -21,6 +21,13 @@ test('browser preview preserves old local history and keeps logging after switch
   });
 
   try {
+    const preferenceKey = 'gym-tracker:app-preferences';
+    values.set(preferenceKey, JSON.stringify({ theme: 'dark', weightUnit: 'lb' }));
+    const preferences = await loadAppPreferences();
+    assert.equal(preferences.workoutHeatmapFullColorSets, 3);
+    await saveAppPreferences({ ...preferences, workoutHeatmapFullColorSets: 2 });
+    assert.deepEqual(await loadAppPreferences(), { ...preferences, workoutHeatmapFullColorSets: 2 });
+
     const initial = await loadWorkoutLog();
     assert.equal(initial.workouts.length, 30);
     assert.equal(initial.workouts[0].durationSeconds, 0);

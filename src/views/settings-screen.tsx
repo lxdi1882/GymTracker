@@ -2,7 +2,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
-import { themeChoices, type ThemeChoice } from '../app-preferences';
+import { themeChoices, type ThemeChoice, type WorkoutHeatmapFullColorSets } from '../app-preferences';
 import { MotionPressable } from '../motion';
 import { createThemedStyles, themes, useTheme } from '../theme';
 import type { Muscle, PlanContext } from '../training-plan';
@@ -20,6 +20,11 @@ const weightOptions = [
   { value: 'kg', label: 'Kilograms (kg)' },
   { value: 'lb', label: 'Pounds (lb)' },
 ] as const;
+
+const heatmapOptions: readonly { value: WorkoutHeatmapFullColorSets; label: string }[] = [
+  { value: 2, label: '2 sets' },
+  { value: 3, label: '3 sets' },
+];
 
 function ThemeSwatch({ swatch }: { swatch: { surface: string; primary: string } }) {
   const styles = useStyles();
@@ -150,7 +155,7 @@ function ThemeDropdown({ value, disabled, onChange }: {
   );
 }
 
-function Choices<T extends string>({ label, options, value, disabled, onChange }: {
+function Choices<T extends string | number>({ label, options, value, disabled, onChange }: {
   label: string;
   options: readonly { value: T; label: string }[];
   value: T;
@@ -324,6 +329,14 @@ export function SettingsScreen({ app, profile, onProfileChange, onRetryProfile, 
             <Text style={styles.description}>Used when logging and viewing weights.</Text>
             <Choices label="Weight units" options={weightOptions} value={preferences.weightUnit} disabled={disabled}
               onChange={(weightUnit) => void change({ weightUnit })} />
+          </View>
+
+          <View style={styles.card}>
+            <Text accessibilityRole="header" style={styles.heading}>Muscle heatmap</Text>
+            <Text style={styles.description}>Credited sets per muscle for full color in Today and workout results.</Text>
+            <Choices label="Sets for full heatmap color" options={heatmapOptions}
+              value={preferences.workoutHeatmapFullColorSets} disabled={disabled}
+              onChange={(workoutHeatmapFullColorSets) => void change({ workoutHeatmapFullColorSets })} />
           </View>
         </>
       )}

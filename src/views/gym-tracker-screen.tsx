@@ -87,6 +87,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
   const [choosing, setChoosing] = useState<{ swapFrom?: string }>();
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [systemReduceMotion, setSystemReduceMotion] = useState(true);
+  const { workoutHeatmapFullColorSets } = app.preferences;
   const reduceMotion = systemReduceMotion || app.preferences.reduceMotion;
   const scrollViews = useRef(new Map<number, ComponentRef<typeof ScrollView>>());
   const screenOffset = useRef(new Animated.Value(0)).current;
@@ -289,6 +290,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                             progressFailed={progressFailed}
                             catalog={catalog}
                             historyRevision={historyRevision}
+                            workoutHeatmapFullColorSets={workoutHeatmapFullColorSets}
                             onWorkout={openWorkout}
                             onHistory={openHistory}
                             onGraphs={openGraphExercises}
@@ -396,6 +398,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
           )}
           {sessionResult && (
             <SessionResults result={sessionResult} catalog={catalog}
+              workoutHeatmapFullColorSets={workoutHeatmapFullColorSets}
               onClose={() => closeSessionResult(false)} onHistory={() => closeSessionResult(true)} />
           )}
         </SafeAreaView>

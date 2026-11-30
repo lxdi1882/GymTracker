@@ -34,10 +34,13 @@ export const themeChoices = [
 
 export type ThemeChoice = (typeof themeChoices)[number]['value'];
 
+export type WorkoutHeatmapFullColorSets = 2 | 3;
+
 export type AppPreferences = {
   theme: ThemeChoice;
   weightUnit: WeightUnit;
   reduceMotion: boolean;
+  workoutHeatmapFullColorSets: WorkoutHeatmapFullColorSets;
   pinnedGraphExerciseIds?: string[];
 };
 
@@ -45,6 +48,7 @@ export const defaultPreferences: AppPreferences = {
   theme: 'system',
   weightUnit: 'kg',
   reduceMotion: false,
+  workoutHeatmapFullColorSets: 3,
 };
 
 export function normalizePreferences(value?: Partial<AppPreferences> | null): AppPreferences {
@@ -53,6 +57,7 @@ export function normalizePreferences(value?: Partial<AppPreferences> | null): Ap
     theme: themeChoices.find((choice) => choice.value === value?.theme)?.value ?? defaultPreferences.theme,
     weightUnit: value?.weightUnit === 'lb' ? 'lb' : 'kg',
     reduceMotion: value?.reduceMotion === true,
+    workoutHeatmapFullColorSets: value?.workoutHeatmapFullColorSets === 2 ? 2 : defaultPreferences.workoutHeatmapFullColorSets,
     ...(Array.isArray(pins) && {
       pinnedGraphExerciseIds: [...new Set(pins.filter((id) => typeof id === 'string' && id.trim()))],
     }),

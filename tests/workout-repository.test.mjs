@@ -47,9 +47,14 @@ async function sandbox(t) {
 
 test('app preferences persist separately from the existing profile and workout draft', async (t) => {
   const { sql, store } = await sandbox(t);
-  assert.deepEqual(await store.getAppPreferences(), { theme: 'system', weightUnit: 'kg', reduceMotion: false });
+  assert.deepEqual(await store.getAppPreferences(), {
+    theme: 'system', weightUnit: 'kg', reduceMotion: false, workoutHeatmapFullColorSets: 3,
+  });
 
-  const preferences = { theme: 'catppuccin-mocha', weightUnit: 'lb', reduceMotion: true, pinnedGraphExerciseIds: [squat] };
+  const preferences = {
+    theme: 'catppuccin-mocha', weightUnit: 'lb', reduceMotion: true,
+    workoutHeatmapFullColorSets: 2, pinnedGraphExerciseIds: [squat],
+  };
   await store.changeProfile({ type: 'haptics', enabled: false });
   await store.addSet(squat, set(25));
   await store.saveAppPreferences(preferences);

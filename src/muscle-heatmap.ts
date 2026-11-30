@@ -68,6 +68,17 @@ const compoundProfiles: readonly [readonly string[], Allocation][] = [
 ];
 
 const compounds = new Map(compoundProfiles.flatMap(([ids, shares]) => ids.map((id) => [id, shares] as const)));
+// Grip credit is additive so the other muscle credits stay the same.
+const forearmSupportExercises = new Set([
+  'pull-up', 'close-grip-pull-ups', 'neutral-grip-pull-up', 'chin-up',
+  'lat-pulldown-machine', 'wide-grip-lat-pulldown', 'neutral-grip-lat-pulldown',
+  'single-arm-cable-pulldown', 'straight-arm-cable-pulldown',
+  'single-arm-dumbbell-row', 'barbell-row', 'pendlay-row', 'seated-cable-row',
+  'chest-supported-dumbbell-row', 'chest-supported-machine-row', 't-bar-rows-wide-grip',
+  'deadlift', 'sumo-deadlift', 'trap-bar-deadlift', 'romanian-deadlift', 'dumbbell-romanian-deadlift',
+]);
+const forearmSupportPercent = 25;
+
 type MappedRegion = Exclude<HeatmapRegion, 'unmapped'>;
 
 function primaryRegion(exercise: Exercise): MappedRegion | undefined {
@@ -92,6 +103,18 @@ function primaryRegion(exercise: Exercise): MappedRegion | undefined {
   if (group === 'core' || /\b(abs|abdominals?|obliques?)\b/.test(target)) return 'abs';
 }
 
+export const weeklyHeatmapSetTarget = 10;
+
+export function heatmapProgress(sets: number, fullColorSets: number) {
+  return Math.min(sets / fullColorSets, 1);
+}
+
+export function heatmapOpacity(sets: number, fullColorSets: number) {
+  const oneSetOpacity = 0.1;
+  if (sets <= 1) return sets * oneSetOpacity;
+  return oneSetOpacity + (1 - oneSetOpacity) * heatmapProgress(sets - 1, fullColorSets - 1);
+}
+
 export type HeatmapCounts = readonly Pick<HistoryLift, 'exerciseId' | 'workingSets'>[];
 
 export function workoutHeatmapCounts(exercises: readonly WorkoutExercise[]): HeatmapCounts {
@@ -101,10 +124,15 @@ export function workoutHeatmapCounts(exercises: readonly WorkoutExercise[]): Hea
   }));
 }
 
-export function muscleHeatmap(counts: HeatmapCounts, catalog: readonly Exercise[]) {
+export function muscleHeatmap(
+  counts: HeatmapCounts,
+  catalog: readonly Exercise[],
+  credit: 'proportional' | 'full-primary' = 'proportional',
+) {
   const exercises = new Map(catalog.map((exercise) => [exercise.id, exercise]));
   const contributions = new Map<HeatmapRegion, Map<string, number>>();
   let total = 0;
+  let totalPoints = 0;
 
   for (const { exerciseId, workingSets } of counts) {
     if (workingSets <= 0) continue;
@@ -112,9 +140,18 @@ export function muscleHeatmap(counts: HeatmapCounts, catalog: readonly Exercise[
     const exercise = exercises.get(exerciseId);
     const primary = exercise && primaryRegion(exercise);
     const allocation: Allocation = compounds.get(exerciseId) ?? { [primary ?? 'unmapped']: 100 };
-    for (const [region, share] of Object.entries(allocation) as [HeatmapRegion, number][]) {
+    const regions = Object.entries(allocation) as [HeatmapRegion, number][];
+    // Equal highest allocations are co-primary, as with glutes and hamstrings in Romanian deadlifts.
+    const highestShare = Math.max(...regions.map(([, share]) => share));
+    if (credit === 'full-primary' && forearmSupportExercises.has(exerciseId) && allocation.forearms === undefined) {
+      regions.push(['forearms', forearmSupportPercent]);
+    }
+    for (const [region, share] of regions) {
+      const pointsPerSet = credit === 'full-primary' && allocation[region] === highestShare ? 100 : share;
+      const points = workingSets * pointsPerSet;
       const lifts = contributions.get(region) ?? new Map<string, number>();
-      lifts.set(exerciseId, (lifts.get(exerciseId) ?? 0) + workingSets * share);
+      lifts.set(exerciseId, (lifts.get(exerciseId) ?? 0) + points);
+      totalPoints += points;
       contributions.set(region, lifts);
     }
   }
@@ -123,7 +160,8 @@ export function muscleHeatmap(counts: HeatmapCounts, catalog: readonly Exercise[
     const points = [...lifts.values()].reduce((sum, value) => sum + value, 0);
     return {
       region,
-      share: points / (total * 100),
+      share: points / totalPoints,
+      sets: points / 100,
       lifts: [...lifts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([id, value]) => ({
         id, name: exercises.get(id)?.name ?? id, sets: value / 100,
       })),

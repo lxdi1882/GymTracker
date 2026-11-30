@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { exercises } from '../src/exercises.ts';
-import { heatmapRegions, muscleHeatmap, workoutHeatmapCounts } from '../src/muscle-heatmap.ts';
+import { heatmapOpacity, heatmapProgress, heatmapRegions, muscleHeatmap, weeklyHeatmapSetTarget, workoutHeatmapCounts } from '../src/muscle-heatmap.ts';
 
 test('every built-in exercise assigns its entire working set to body regions', () => {
   for (const { id } of exercises) {
@@ -10,6 +10,14 @@ test('every built-in exercise assigns its entire working set to body regions', (
     assert.equal(total, 1, id);
     assert.ok(regions.every(({ region, share }) => region !== 'unmapped' && region in heatmapRegions && share > 0), id);
     assert.ok(Math.abs(regions.reduce((sum, { share }) => sum + share, 0) - 1) < 1e-12, id);
+
+    const weekly = muscleHeatmap([{ exerciseId: id, workingSets: 1 }], exercises, 'full-primary');
+    assert.equal(weekly.regions[0].sets, 1, id);
+    const highestShare = regions[0].share;
+    for (const { region, share } of regions) {
+      assert.equal(weekly.regions.find((entry) => entry.region === region)?.sets,
+        share === highestShare ? 1 : share, id);
+    }
   }
 });
 
@@ -38,7 +46,77 @@ test('custom targets map to their catalog muscle and unknown targets remain visi
   ], [custom, missing]);
   assert.equal(total, 4);
   assert.deepEqual(regions, [
-    { region: 'sideDelts', share: 0.75, lifts: [{ id: custom.id, name: custom.name, sets: 3 }] },
-    { region: 'unmapped', share: 0.25, lifts: [{ id: missing.id, name: missing.name, sets: 1 }] },
+    { region: 'sideDelts', share: 0.75, sets: 3, lifts: [{ id: custom.id, name: custom.name, sets: 3 }] },
+    { region: 'unmapped', share: 0.25, sets: 1, lifts: [{ id: missing.id, name: missing.name, sets: 1 }] },
   ]);
+});
+
+test('weekly heat reaches full color at ten credited sets regardless of other training', () => {
+  const counts = [
+    { exerciseId: 'incline-barbell-bench-press', workingSets: 10 },
+    { exerciseId: 'leg-extension', workingSets: 12 },
+  ];
+  const { total, regions } = muscleHeatmap(counts, exercises, 'full-primary');
+  assert.equal(total, 22);
+  assert.equal(heatmapProgress(0, weeklyHeatmapSetTarget), 0);
+  assert.deepEqual(regions.map(({ region, sets }) => [region, sets, heatmapProgress(sets, weeklyHeatmapSetTarget)]), [
+    ['quads', 12, 1], ['chest', 10, 1], ['frontDelts', 3, 0.3], ['triceps', 2, 0.2],
+  ]);
+  assert.deepEqual(regions.find(({ region }) => region === 'triceps')?.lifts.map(({ id, sets }) => [id, sets]), [
+    ['incline-barbell-bench-press', 2],
+  ]);
+  const benchOnly = muscleHeatmap(counts.slice(0, 1), exercises, 'full-primary');
+  assert.equal(heatmapProgress(benchOnly.regions[0].sets, weeklyHeatmapSetTarget), 1);
+});
+
+test('two co-primary muscles each receive full credit in the weekly map', () => {
+  const { regions } = muscleHeatmap([
+    { exerciseId: 'romanian-deadlift', workingSets: 3 },
+  ], exercises, 'full-primary');
+  assert.deepEqual(regions.map(({ region, sets }) => [region, sets]), [
+    ['glutes', 3], ['hamstrings', 3], ['forearms', 0.75], ['lowerBack', 0.6],
+  ]);
+});
+
+test('weekly grip work adds fractional forearm credit alongside direct forearm work', () => {
+  const counts = [
+    { exerciseId: 'pull-up', workingSets: 3 },
+    { exerciseId: 'lat-pulldown-machine', workingSets: 2 },
+    { exerciseId: 'barbell-row', workingSets: 4 },
+    { exerciseId: 'deadlift', workingSets: 1 },
+    { exerciseId: 'barbell-good-morning', workingSets: 3 },
+    { exerciseId: 'dumbbell-wrist-curl', workingSets: 2 },
+  ];
+  const weekly = muscleHeatmap(counts, exercises, 'full-primary');
+  assert.equal(weekly.total, 15);
+  const forearms = weekly.regions.find(({ region }) => region === 'forearms');
+  assert.equal(forearms?.sets, 4.5);
+  assert.deepEqual(forearms?.lifts.map(({ id, sets }) => [id, sets]), [
+    ['dumbbell-wrist-curl', 2], ['barbell-row', 1], ['pull-up', 0.75],
+    ['lat-pulldown-machine', 0.5], ['deadlift', 0.25],
+  ]);
+  const proportional = muscleHeatmap(counts, exercises);
+  assert.equal(proportional.regions.find(({ region }) => region === 'forearms')?.sets, 2);
+});
+
+test('short heatmaps reach full color at the selected set count', () => {
+  const exerciseId = 'incline-barbell-bench-press';
+  const { regions } = muscleHeatmap([{ exerciseId, workingSets: 2 }], exercises, 'full-primary');
+  const chest = regions.find(({ region }) => region === 'chest').sets;
+  assert.equal(heatmapProgress(chest, 2), 1);
+  assert.equal(heatmapProgress(chest, 3), 2 / 3);
+  assert.equal(heatmapProgress(chest, weeklyHeatmapSetTarget), 0.2);
+  assert.equal(heatmapProgress(4, 3), 1);
+});
+
+test('one credited set always renders at ten percent opacity', () => {
+  for (const cap of [2, 3, weeklyHeatmapSetTarget]) {
+    assert.equal(heatmapOpacity(0, cap), 0);
+    assert.equal(heatmapOpacity(0.5, cap), 0.05);
+    assert.equal(heatmapOpacity(1, cap), 0.1);
+    assert.equal(heatmapOpacity(cap, cap), 1);
+    assert.equal(heatmapOpacity(cap + 1, cap), 1);
+  }
+  assert.equal(heatmapOpacity(2, 3), 0.55);
+  assert.equal(heatmapOpacity(5, weeklyHeatmapSetTarget), 0.5);
 });
