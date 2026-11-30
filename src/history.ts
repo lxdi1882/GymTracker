@@ -1,5 +1,5 @@
 import type { Exercise } from './exercises.ts';
-import { estimateStrength, type LiftChartTarget } from './progression.ts';
+import { estimateStrength, supportsRepChart, type LiftChartTarget } from './progression.ts';
 import type { RankedDetail, RankedSummary } from './ranking.ts';
 import type { Split } from './training-plan.ts';
 import type { Workout, WorkoutSet } from './workout.ts';
@@ -102,11 +102,14 @@ export function highlightSet(sets: WorkoutSet[]) {
   }, null);
 }
 
-export function workoutChartTarget(workout: Pick<Workout, 'id' | 'completedAt'>, sets: WorkoutSet[]): LiftChartTarget | null {
+export function workoutChartTarget(workout: Pick<Workout, 'id' | 'completedAt'>, sets: WorkoutSet[], exerciseId?: string): LiftChartTarget | null {
   const weighted = sets.filter((set) => !set.isWarmup && set.weightKg > 0);
-  if (!weighted.length) return null;
-  const metric = weighted.some((set) => estimateStrength(set) !== null) ? 'strength' : 'weight';
-  return { workoutId: workout.id, completedAt: workout.completedAt, metric };
+  const focus = { workoutId: workout.id, completedAt: workout.completedAt };
+  if (!weighted.length) {
+    return exerciseId && supportsRepChart(exerciseId) && sets.some((set) => !set.isWarmup)
+      ? { ...focus, metric: 'reps' } : null;
+  }
+  return { ...focus, metric: weighted.some((set) => estimateStrength(set) !== null) ? 'strength' : 'weight' };
 }
 
 function withSetShares<T extends { sets: number }>(groups: T[], total: number) {

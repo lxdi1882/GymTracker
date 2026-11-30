@@ -10,7 +10,6 @@ import type { NavigationTab } from './view-models/use-gym-tracker-view-model';
 const destinations = [
   { id: 'home', label: 'Home', icon: 'home-variant-outline', activeIcon: 'home-variant' },
   { id: 'history', label: 'History', icon: 'clipboard-text-clock-outline', activeIcon: 'clipboard-text-clock' },
-  { id: 'progress', label: 'Progress', icon: 'chart-line', activeIcon: 'chart-box' },
   { id: 'profile', label: 'Profile', icon: 'account-outline', activeIcon: 'account' },
 ] as const;
 

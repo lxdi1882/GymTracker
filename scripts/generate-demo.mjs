@@ -44,7 +44,7 @@ function shiftDay(date, offset) {
   return result;
 }
 
-function generate(today, seed) {
+function generate(today, seed, months) {
   const random = randomFromSeed(seed);
   const int = (lo, hi) => lo + Math.floor(random() * (hi - lo + 1));
   const choose = (items) => items[int(0, items.length - 1)];
@@ -87,11 +87,17 @@ function generate(today, seed) {
     return sets;
   }
 
-  const start = shiftDay(today, -122);
+  const start = months === undefined ? shiftDay(today, -122) : new Date(today);
+  if (months !== undefined) {
+    start.setDate(1);
+    start.setMonth(start.getMonth() - months);
+    const lastDay = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate();
+    start.setDate(Math.min(today.getDate(), lastDay));
+  }
   const workouts = [];
   const trainingDays = new Set();
   let rotation = 0;
-  for (let week = 0; week < 18; week++) {
+  for (let week = 0; shiftDay(start, week * 7) < today; week++) {
     const count = week === 6 ? 0 : week === 12 || week === 16 ? 2 : int(2, 4);
     const offsets = shuffle([0, 1, 2, 3, 4, 5, 6]).slice(0, count).sort((a, b) => a - b);
     for (const offset of offsets) {
@@ -127,8 +133,10 @@ function generate(today, seed) {
   return workouts;
 }
 
-const { values } = parseArgs({ options: { today: { type: 'string' }, seed: { type: 'string', default: '73' } } });
+const { values } = parseArgs({ options: { today: { type: 'string' }, seed: { type: 'string', default: '73' }, months: { type: 'string' } } });
 const date = values.today ? new Date(values.today + 'T12:00:00') : new Date();
 const seed = Number(values.seed);
+const months = values.months === undefined ? undefined : Number(values.months);
 if (!Number.isFinite(date.getTime()) || !Number.isSafeInteger(seed)) throw new Error('Use a valid --today YYYY-MM-DD and integer --seed.');
-console.log(JSON.stringify(generate(date, seed)));
+if (months !== undefined && (!Number.isInteger(months) || months < 1 || months > 12)) throw new Error('Use --months with an integer from 1 to 12.');
+console.log(JSON.stringify(generate(date, seed, months)));

@@ -1,24 +1,154 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
+import { themeChoices, type ThemeChoice } from '../app-preferences';
 import { MotionPressable } from '../motion';
-import { createThemedStyles, useTheme } from '../theme';
+import { createThemedStyles, themes, useTheme } from '../theme';
 import type { Muscle, PlanContext } from '../training-plan';
 import type { Profile, ProfileAction } from '../training-profile';
 import type { useAppPreferences } from '../view-models/use-app-preferences';
+import { maxWeeklyWorkoutGoal, type WeeklyWorkouts } from '../weekly-workouts';
 import { MuscleGoalSettings } from './training-plan-ui';
 
-const themeOptions = [
-  { value: 'system', label: 'System' },
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
-] as const;
+const themeOptions = themeChoices.map((choice) => ({
+  ...choice,
+  swatch: choice.value === 'system' ? undefined : themes[choice.value].colors,
+}));
 
 const weightOptions = [
   { value: 'kg', label: 'Kilograms (kg)' },
   { value: 'lb', label: 'Pounds (lb)' },
 ] as const;
+
+function ThemeSwatch({ swatch }: { swatch: { surface: string; primary: string } }) {
+  const styles = useStyles();
+  return (
+    <View aria-hidden style={[styles.swatch, { backgroundColor: swatch.surface }]}>
+      <View style={[styles.swatchAccent, { backgroundColor: swatch.primary }]} />
+    </View>
+  );
+}
+
+type DropdownPressState = { pressed: boolean; focused?: boolean };
+
+function ThemeDropdown({ value, disabled, onChange }: {
+  value: ThemeChoice;
+  disabled: boolean;
+  onChange: (theme: ThemeChoice) => void;
+}) {
+  const { colors } = useTheme();
+  const styles = useStyles();
+  const { height } = useWindowDimensions();
+  const [open, setOpen] = useState(false);
+  const [focusedIndex, setFocusedIndex] = useState(0);
+  const trigger = useRef<ComponentRef<typeof Pressable>>(null);
+  const rows = useRef<Array<ComponentRef<typeof Pressable> | null>>([]);
+  const list = useRef<ComponentRef<typeof ScrollView>>(null);
+  const focusListOnOpen = useRef(false);
+  const restoreTriggerFocus = useRef(false);
+  const selectedIndex = themeOptions.findIndex((option) => option.value === value);
+  const selected = themeOptions[selectedIndex];
+  const web = Platform.OS === 'web';
+
+  useLayoutEffect(() => {
+    if (open && focusListOnOpen.current) {
+      focusListOnOpen.current = false;
+      rows.current[selectedIndex]?.focus();
+    } else if (!open && !disabled && restoreTriggerFocus.current) {
+      restoreTriggerFocus.current = false;
+      trigger.current?.focus();
+    }
+  }, [open, disabled, selectedIndex]);
+
+  function openMenu(focusList = false) {
+    focusListOnOpen.current = focusList;
+    setFocusedIndex(selectedIndex);
+    setOpen(true);
+  }
+
+  function closeMenu() {
+    restoreTriggerFocus.current = web;
+    setOpen(false);
+  }
+
+  return (
+    <View style={styles.themeField} onAccessibilityEscape={open ? closeMenu : undefined} onKeyDown={web ? (event) => {
+      if (open && event.nativeEvent.key === 'Escape') {
+        event.preventDefault();
+        closeMenu();
+      }
+    } : undefined}>
+      <Pressable ref={trigger} accessibilityRole="button" accessibilityLabel={`App theme, ${selected.label}`}
+        accessibilityState={{ expanded: open, disabled }} aria-expanded={open} disabled={disabled}
+        onPress={() => { if (open) closeMenu(); else openMenu(); }}
+        onKeyDown={web ? (event) => {
+          if (disabled || !['ArrowDown', 'ArrowUp'].includes(event.nativeEvent.key)) return;
+          event.preventDefault();
+          if (open) rows.current[focusedIndex]?.focus();
+          else openMenu(true);
+        } : undefined}
+        style={({ pressed, focused }: DropdownPressState) => [
+          styles.option, styles.themeTrigger, focused && styles.themeFocus,
+          pressed && styles.themePressed, disabled && styles.disabled,
+        ]}>
+        <Text style={[styles.label, styles.themeLabel]}>App theme</Text>
+        <ThemeSwatch swatch={selected.swatch ?? colors} />
+        <Text style={[styles.label, styles.themeValue]}>{selected.label}</Text>
+        <MaterialCommunityIcons name={open ? 'chevron-up' : 'chevron-down'} size={20}
+          color={colors.onSurfaceVariant} accessible={false} aria-hidden />
+      </Pressable>
+      {open && (
+        <View accessibilityRole={web ? 'listbox' : 'radiogroup'} accessibilityLabel="App theme choices" style={styles.themeMenu}>
+          <ScrollView ref={list} nestedScrollEnabled style={{ maxHeight: Math.min(280, height * 0.5) }}
+            contentContainerStyle={styles.themeMenuContent}>
+            {themeOptions.map((option, index) => {
+              const checked = option.value === value;
+              return (
+                <Pressable key={option.value} ref={(node) => { rows.current[index] = node; }}
+                  accessibilityRole={web ? 'option' : 'radio'} accessibilityLabel={option.label}
+                  accessibilityState={{ checked, disabled }} aria-selected={web ? checked : undefined}
+                  disabled={disabled} tabIndex={web ? (index === focusedIndex && !disabled ? 0 : -1) : undefined}
+                  onLayout={checked ? ({ nativeEvent }) => {
+                    list.current?.scrollTo({ y: Math.max(0, nativeEvent.layout.y - 48), animated: false });
+                  } : undefined}
+                  onFocus={web ? () => setFocusedIndex(index) : undefined}
+                  onKeyDown={web ? (event) => {
+                    const { key } = event.nativeEvent;
+                    const count = themeOptions.length;
+                    let next = index;
+                    if (key === 'ArrowDown') next = (index + 1) % count;
+                    else if (key === 'ArrowUp') next = (index + count - 1) % count;
+                    else if (key === 'Home') next = 0;
+                    else if (key === 'End') next = count - 1;
+                    else return;
+                    event.preventDefault();
+                    rows.current[next]?.focus();
+                  } : undefined}
+                  onPress={() => {
+                    closeMenu();
+                    if (!checked) onChange(option.value);
+                  }}
+                  style={({ pressed, focused }: DropdownPressState) => [
+                    styles.themeOption, checked && styles.checked, pressed && styles.themePressed,
+                    focused && styles.themeFocus, focused && checked && styles.checkedThemeFocus,
+                  ]}>
+                  {option.swatch ? <ThemeSwatch swatch={option.swatch} /> : (
+                    <MaterialCommunityIcons name="theme-light-dark" size={20} color={colors.onSurfaceVariant}
+                      accessible={false} aria-hidden />
+                  )}
+                  <Text style={[styles.label, styles.themeLabel, checked && styles.checkedLabel]}>{option.label}</Text>
+                  {checked && <MaterialCommunityIcons name="check" size={20} color={colors.onPrimaryContainer}
+                    accessible={false} aria-hidden />}
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+      )}
+    </View>
+  );
+}
 
 function Choices<T extends string>({ label, options, value, disabled, onChange }: {
   label: string;
@@ -66,7 +196,74 @@ function PreferenceSwitch({ label, description, checked, disabled, onPress }: {
   );
 }
 
-export function SettingsScreen({ app, profile, onProfileChange, onRetryProfile, trainingPlan, trainingPlanFailed, onRetryTrainingPlan, onGoal }: {
+function WeeklyWorkoutGoal({ summary, failed, onRetry, onChange }: {
+  summary?: WeeklyWorkouts;
+  failed: boolean;
+  onRetry: () => void;
+  onChange: (goal: number) => Promise<void>;
+}) {
+  const { colors } = useTheme();
+  const styles = useStyles();
+  const pending = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(false);
+  const days = (goal: number) => `${goal} training ${goal === 1 ? 'day' : 'days'}`;
+
+  async function change(goal: number) {
+    if (pending.current) return;
+    pending.current = true;
+    setSaving(true);
+    setError(false);
+    try {
+      await onChange(goal);
+    } catch {
+      setError(true);
+    } finally {
+      pending.current = false;
+      setSaving(false);
+    }
+  }
+
+  return (
+    <View style={styles.card}>
+      <Text accessibilityRole="header" style={styles.heading}>Weekly workout goal</Text>
+      {failed ? (
+        <>
+          <Text accessibilityRole="alert" style={styles.error}>Couldn’t load your weekly workout goal.</Text>
+          <MotionPressable accessibilityRole="button" onPress={onRetry} style={styles.option}>
+            <Text style={styles.label}>Retry weekly goal</Text>
+          </MotionPressable>
+        </>
+      ) : summary ? (
+        <>
+          <View style={styles.goalControls}>
+            {([-1, 1] as const).map((step) => {
+              const target = summary.nextGoal + step;
+              const disabled = saving || target < 1 || target > maxWeeklyWorkoutGoal;
+              return (
+                <MotionPressable key={step} accessibilityRole="button"
+                  accessibilityLabel={step < 0 ? 'Decrease weekly workout goal' : 'Increase weekly workout goal'}
+                  accessibilityState={{ disabled }} disabled={disabled} onPress={() => void change(target)}
+                  style={[styles.option, styles.goalButton, disabled && styles.disabled]}>
+                  <MaterialCommunityIcons name={step < 0 ? 'minus' : 'plus'} size={20} color={colors.onSurface} accessible={false} aria-hidden />
+                </MotionPressable>
+              );
+            })}
+            <Text accessibilityLiveRegion="polite" style={styles.label}>{days(summary.nextGoal)} per week</Text>
+          </View>
+          <Text style={styles.description}>
+            {summary.nextGoal === summary.goal ? 'Changes start next Monday.'
+              : `${days(summary.goal)} this week. Your new goal starts next Monday.`}
+          </Text>
+          {error && <Text accessibilityRole="alert" style={styles.error}>Couldn’t save your weekly goal. Try again.</Text>}
+        </>
+      ) : <Text accessibilityLiveRegion="polite" style={styles.description}>Loading weekly workout goal…</Text>}
+    </View>
+  );
+}
+
+export function SettingsScreen({ app, profile, onProfileChange, onRetryProfile, trainingPlan, trainingPlanFailed, onRetryTrainingPlan, onGoal,
+  weeklyWorkouts, weeklyWorkoutsFailed, onRetryWeeklyWorkouts, onWeeklyWorkoutGoal }: {
   app: ReturnType<typeof useAppPreferences>;
   profile?: Profile;
   onProfileChange: (action: ProfileAction) => Promise<void>;
@@ -75,6 +272,10 @@ export function SettingsScreen({ app, profile, onProfileChange, onRetryProfile, 
   trainingPlanFailed: boolean;
   onRetryTrainingPlan: () => void;
   onGoal: (muscle: Muscle, target: number) => Promise<void>;
+  weeklyWorkouts?: WeeklyWorkouts;
+  weeklyWorkoutsFailed: boolean;
+  onRetryWeeklyWorkouts: () => void;
+  onWeeklyWorkoutGoal: (goal: number) => Promise<void>;
 }) {
   const styles = useStyles();
   const [savingHaptics, setSavingHaptics] = useState(false);
@@ -111,8 +312,7 @@ export function SettingsScreen({ app, profile, onProfileChange, onRetryProfile, 
         <>
           <View style={styles.card}>
             <Text accessibilityRole="header" style={styles.heading}>Appearance</Text>
-            <Text style={styles.label}>App theme</Text>
-            <Choices label="App theme" options={themeOptions} value={preferences.theme} disabled={disabled}
+            <ThemeDropdown value={preferences.theme} disabled={disabled}
               onChange={(theme) => void change({ theme })} />
             <PreferenceSwitch label="Reduce motion" description="Limit app animations. Your device’s setting also applies."
               checked={preferences.reduceMotion} disabled={disabled}
@@ -128,6 +328,7 @@ export function SettingsScreen({ app, profile, onProfileChange, onRetryProfile, 
         </>
       )}
 
+      <WeeklyWorkoutGoal summary={weeklyWorkouts} failed={weeklyWorkoutsFailed} onRetry={onRetryWeeklyWorkouts} onChange={onWeeklyWorkoutGoal} />
       <MuscleGoalSettings plan={trainingPlan} failed={trainingPlanFailed} onRetry={onRetryTrainingPlan} onGoal={onGoal} />
 
       <View style={styles.card}>
@@ -156,6 +357,25 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
     backgroundColor: colors.surfaceHigh, flexDirection: 'row', alignItems: 'center', gap: 8 },
   checked: { backgroundColor: colors.primaryContainer },
   checkedLabel: { color: colors.onPrimaryContainer },
+  themeField: { gap: 8 },
+  themeTrigger: { boxShadow: depth.recessed },
+  themeLabel: { flex: 1 },
+  themeValue: { color: colors.onSurfaceVariant, maxWidth: '54%' },
+  themeMenu: { borderRadius: 16, backgroundColor: colors.surfaceHigh, boxShadow: depth.recessed },
+  themeMenuContent: { padding: 4, gap: 2 },
+  themeOption: {
+    minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10,
+    paddingHorizontal: 10, paddingVertical: 8, borderRadius: 12,
+  },
+  themePressed: { opacity: 0.76 },
+  themeFocus: { outlineColor: colors.onSurfaceVariant, outlineStyle: 'solid', outlineWidth: 2, outlineOffset: -2 },
+  checkedThemeFocus: { outlineColor: colors.onPrimaryContainer },
+  swatch: { width: 20, height: 20, borderRadius: 10, borderWidth: 1, borderColor: colors.outline,
+    alignItems: 'center', justifyContent: 'center' },
+  swatchAccent: { width: 8, height: 8, borderRadius: 4 },
+  goalControls: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
+  goalButton: { width: 48, justifyContent: 'center' },
+  disabled: { opacity: 0.4 },
   switchRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
   copy: { flex: 1, gap: 4 },
   track: { width: 44, height: 26, padding: 3, borderRadius: 13, borderWidth: 1,

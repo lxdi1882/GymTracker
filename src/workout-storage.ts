@@ -75,8 +75,8 @@ export async function loadHistoryMonth(month: string) {
   return (await getWorkoutRepository()).getHistoryMonth(month);
 }
 
-export async function loadWorkingSetCounts(start: string, end: string) {
-  return (await getWorkoutRepository()).getWorkingSetCounts(start, end);
+export async function loadWorkingSetCounts(...range: [start: string, end: string] | []) {
+  return (await getWorkoutRepository()).getWorkingSetCounts(...range);
 }
 
 export async function loadHistoryDay(day: string) {
@@ -89,6 +89,14 @@ export async function loadHistoryWorkout(id: string) {
 
 export async function loadHomeTrainingHistory() {
   return (await getWorkoutRepository()).getHomeTrainingHistory();
+}
+
+export async function loadWeeklyWorkouts() {
+  return (await getWorkoutRepository()).getWeeklyWorkouts();
+}
+
+export async function saveWeeklyWorkoutGoal(goal: number) {
+  return (await getWorkoutRepository()).setWeeklyGoal(goal);
 }
 
 export async function loadLiftTrend(exerciseId: string) {

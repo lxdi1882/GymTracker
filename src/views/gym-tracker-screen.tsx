@@ -7,6 +7,7 @@ import {
   Animated,
   BackHandler,
   I18nManager,
+  Image,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -23,6 +24,7 @@ import { MotionPressable, ReducedMotion, motion, nativeMotion } from '../motion'
 import { BottomNavigation } from '../bottom-navigation';
 import { ExercisePicker } from '../exercise-picker';
 import { HomeScreen } from '../home-screen';
+import { GraphExerciseScreen } from './graph-exercise-screen';
 import { HistoryScreen } from './history-screen';
 import { MuscleSplitScreen } from './muscle-split-screen';
 import { ProfileScreen } from './profile-screen';
@@ -40,10 +42,11 @@ import { WeightUnitContext } from '../weight-unit-context';
 import { useAppPreferences } from '../view-models/use-app-preferences';
 import { useGymTrackerViewModel } from '../view-models/use-gym-tracker-view-model';
 
-const tabs = ['home', 'history', 'progress', 'profile'];
+const tabs = ['home', 'history', 'profile'];
 const titles = { home: 'Gym Tracker', workout: 'Workout', 'muscle-split': 'Muscle split', 'muscle-goals': 'Weekly muscle goals',
-  history: 'History', progress: 'Progress', profile: 'Profile', settings: 'Settings' };
+  history: 'History', 'graph-exercises': 'Choose exercise', progress: 'Graphs', profile: 'Profile', settings: 'Settings' };
 const hiddenScene = Platform.OS === 'web' ? { opacity: 0, visibility: 'hidden' as const } : { opacity: 0 };
+const paperGrain = require('../../assets/paper-grain.png');
 
 export function GymTrackerScreen() {
   const app = useAppPreferences();
@@ -60,13 +63,16 @@ export function GymTrackerScreen() {
 }
 
 function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> }) {
-  const { colors } = useTheme();
+  const theme = useTheme();
+  const { colors } = theme;
+  const isPaper = theme === themes.paper;
   const styles = useStyles();
   const {
     tab, draft, draftState, lastTimed, catalog, routes, activeRoute, backTab, goBack, historyRevision, onHistoryChanged, chooseProgressExercise, totalSets, recap, draftSummary,
     loaded, busy, error, progressFailed, trainingPlan, trainingPlanFailed, retryTrainingPlan, changeGoal,
     profile, trainingProfile, saveProfile, sessionResult, closeSessionResult,
-    selectTab, openSettings, openWorkout, openHistory, openProgress, openMuscleSplit, openMuscleGoals, removeSet, finishWorkout,
+    currentWeek, weeklyWorkouts, weeklyWorkoutsFailed, retryWeeklyWorkouts, changeWeeklyWorkoutGoal,
+    selectTab, openSettings, openWorkout, openHistory, openProgress, openGraphExercises, openMuscleSplit, openMuscleGoals, removeSet, finishWorkout,
     retryWorkoutLog, retryProgress,
     routines, activeRoutine, routinePicker, beginRoutine, saveRoutineTemplate, addRoutineLift, swapRoutineLift, addRoutineSlot, logRoutineSlot, discardWorkout,
     closeRoutinePicker, startEmptyWorkout,
@@ -199,7 +205,8 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                       color={colors.primary} accessible={false} />
                   </MotionPressable>
                 )}
-                <Text accessibilityRole="header" style={[styles.appTitle, showWorkout && compactHeader && styles.compactTitle]}>{titles[tab]}</Text>
+                <Text accessibilityRole="header" style={[styles.appTitle, isPaper && styles.paperTitle,
+                  showWorkout && compactHeader && styles.compactTitle]}>{titles[tab]}</Text>
                 {tab === 'home' && (
                   <MotionPressable accessibilityRole="button" accessibilityLabel="Settings" onPress={openSettings}
                     style={[styles.back, styles.settingsButton]}>
@@ -235,7 +242,15 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                       pointerEvents={visible ? 'auto' : 'none'}
                       aria-hidden={!visible} accessibilityElementsHidden={!visible}
                       importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}>
-                      <ScrollView ref={(view) => {
+                      {route.tab === 'graph-exercises' ? (
+                        <GraphExerciseScreen
+                          catalog={catalog}
+                          selected={route.selected}
+                          revision={historyRevision}
+                          app={app}
+                          onSelect={chooseProgressExercise}
+                        />
+                      ) : <ScrollView ref={(view) => {
                         if (view) scrollViews.current.set(route.key, view);
                         else scrollViews.current.delete(route.key);
                       }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={route.tab !== 'workout'}
@@ -250,6 +265,8 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                         {route.tab === 'settings' ? (
                           <SettingsScreen app={app} profile={profile} onProfileChange={saveProfile} onRetryProfile={retryProgress}
                             trainingPlan={trainingPlan} trainingPlanFailed={trainingPlanFailed}
+                            weeklyWorkouts={weeklyWorkouts} weeklyWorkoutsFailed={weeklyWorkoutsFailed}
+                            onRetryWeeklyWorkouts={retryWeeklyWorkouts} onWeeklyWorkoutGoal={changeWeeklyWorkoutGoal}
                             onRetryTrainingPlan={retryTrainingPlan} onGoal={changeGoal} />
                         ) : !loaded || (app.loading && !app.ready) ? (
                           error ? (
@@ -263,6 +280,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                             draft={draftSummary}
                             profile={profile}
                             trainingLevel={trainingProfile?.training}
+                            weeklyWorkouts={weeklyWorkouts}
                             onProfile={() => selectTab('profile')}
                             onProfileChange={saveProfile}
                             trainingPlan={trainingPlan}
@@ -273,6 +291,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                             historyRevision={historyRevision}
                             onWorkout={openWorkout}
                             onHistory={openHistory}
+                            onGraphs={openGraphExercises}
                             onMuscleGoals={openMuscleGoals}
                             onMuscleSplit={openMuscleSplit}
                             onRetry={retryProgress}
@@ -307,6 +326,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                         ) : route.tab === 'history' ? (
                           <HistoryScreen catalog={catalog} initialDay={route.day}
                             initialWorkoutId={route.workoutId} onProgress={openProgress}
+                            firstTrainingWeek={weeklyWorkouts?.firstWeek} currentWeek={currentWeek}
                             revision={historyRevision} onChanged={onHistoryChanged}
                             onWorkoutJump={(y) => scrollViews.current.get(route.key)?.scrollTo({ y, animated: !reduceMotion })} />
                         ) : (
@@ -316,11 +336,11 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                             liftHistory={trainingProfile?.lifts.find(({ exerciseId }) => exerciseId === route.exerciseId)}
                             target={route.target}
                             revision={historyRevision}
-                            onExercise={(id) => chooseProgressExercise(route.key, id)}
+                            onChooseExercise={() => openGraphExercises(route.exerciseId)}
                             onHistory={openHistory}
                           />
                         )}
-                      </ScrollView>
+                      </ScrollView>}
                     </Animated.View>
                   );
                 })}
@@ -329,7 +349,9 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
             {keypadOpen && <RoutineKeypad editor={editor} busy={busy} />}
             {!keyboardOpen && !keypadOpen && tab !== 'settings' && (
               <BottomNavigation
-                current={tab === 'workout' || tab === 'muscle-split' || tab === 'muscle-goals' ? 'home' : tab}
+                current={tab === 'progress' || tab === 'graph-exercises' || tab === 'workout' || tab === 'muscle-split' || tab === 'muscle-goals'
+                  ? routes[0].tab === 'history' ? 'history' : routes[0].tab === 'profile' ? 'profile' : 'home'
+                  : tab}
                 disabled={busy || !loaded || app.loading}
                 reduceMotion={reduceMotion}
                 onSelect={(next) => {
@@ -339,6 +361,11 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
               />
             )}
           </KeyboardAvoidingView>
+          {isPaper && (
+            <View pointerEvents="none" aria-hidden style={StyleSheet.absoluteFill}>
+              <Image source={paperGrain} resizeMode="repeat" fadeDuration={0} style={styles.paperGrain} />
+            </View>
+          )}
           {showLog && tab === 'workout' && (
             <SessionLogSheet draft={draftState} catalog={catalog} restSince={restSince}
               busy={busy} error={error} onRemove={removeSet} onClose={() => setShowLog(false)} />
@@ -379,6 +406,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
 
 const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.surface },
+  paperGrain: { width: '100%', height: '100%' },
   layout: { flex: 1 },
   shell: { flex: 1, width: '100%', maxWidth: 600, alignSelf: 'center' },
   finishWorkout: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 48, maxWidth: '52%', marginStart: 'auto', paddingHorizontal: 12, borderRadius: 16, backgroundColor: colors.primaryContainer },
@@ -396,6 +424,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   compactTopBar: { paddingHorizontal: 12, gap: 4 },
   compactTitle: { fontSize: 23 },
   appTitle: { minWidth: 0, flexShrink: 1, color: colors.onSurface, fontSize: 30, fontWeight: '700' },
+  paperTitle: { fontFamily: Platform.select({ ios: 'Georgia', android: 'serif', default: 'Georgia, serif' }) },
   content: { gap: 16, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 24 },
   workoutContent: { paddingTop: 12, paddingBottom: 22 },
   body: { color: colors.onSurface, fontSize: 16 },

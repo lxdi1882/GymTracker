@@ -8,6 +8,7 @@ import { calculateCoverage, calculateGoalSubTargets, checkFrequency, defaultFocu
 import { exercises } from './exercises.ts';
 import { assessWorkout, badgesFromHistory, legacyBenchmarkVersion, profileLiftHistory, type AssessmentWorkout, type SessionAssessment, type SessionResult } from './workout-results.ts';
 import { defaultProfile, profileContext, updateProfile, type Profile, type ProfileAction } from './training-profile.ts';
+import { countWorkoutWeeks, scheduleWorkoutGoal, summarizeWeeklyWorkouts, type WeeklyWorkoutGoals } from './weekly-workouts.ts';
 import { checkWorkoutExercises, checkWorkoutSet, sameWorkoutExercises, type Workout, type WorkoutCursor, type WorkoutDraft, type WorkoutExercise, type WorkoutSet } from './workout.ts';
 
 const key = 'gym-tracker.workout-log';
@@ -15,7 +16,7 @@ const pageSize = 30;
 const coverageCatalog = new Map(exercises.map(({ id, muscleGroup, subTarget }) => [id, { id, muscleGroup, subTarget }]));
 
 type LegacyWorkout = Pick<Workout, 'id' | 'completedAt' | 'exercises'> & Partial<Workout> & { rank?: RankedDetail; routineId?: string; assessment?: SessionAssessment; localTrainingDay?: string };
-type BrowserLog = { draft: WorkoutExercise[]; workouts: LegacyWorkout[]; startedAt?: number; focus?: TrainingFocus; goals?: SavedGoals; routines?: Routine[]; activeRoutine?: RoutineSession; profile?: Profile };
+type BrowserLog = { draft: WorkoutExercise[]; workouts: LegacyWorkout[]; startedAt?: number; focus?: TrainingFocus; goals?: SavedGoals; weeklyWorkoutGoals?: WeeklyWorkoutGoals; routines?: Routine[]; activeRoutine?: RoutineSession; profile?: Profile };
 
 function readLog(): BrowserLog {
   const saved = localStorage.getItem(key);
@@ -281,11 +282,13 @@ export async function loadHistoryMonth(month: string): Promise<HistoryDay[]> {
   return [...days.values()].sort((a, b) => a.day.localeCompare(b.day));
 }
 
-export async function loadWorkingSetCounts(start: string, end: string) {
+export async function loadWorkingSetCounts(...range: [start: string, end: string] | []) {
   const counts = new Map<string, number>();
   for (const workout of readLog().workouts) {
-    const day = workoutDay(workout);
-    if (day < start || day > end) continue;
+    if (range.length) {
+      const day = workoutDay(workout);
+      if (day < range[0] || day > range[1]) continue;
+    }
     for (const { exerciseId, sets } of workout.exercises) {
       const working = sets.filter((set) => !set.isWarmup).length;
       if (working) counts.set(exerciseId, (counts.get(exerciseId) ?? 0) + working);
@@ -313,6 +316,21 @@ export async function loadHistoryWorkout(id: string): Promise<HistoryWorkout | n
   if (!saved) return null;
   const workout = normalizeWorkout(saved);
   return { workout, rank: saved.rank ?? null, assessment: saved.assessment, reconstructed: false };
+}
+
+export async function loadWeeklyWorkouts() {
+  const now = new Date();
+  const through = now.toISOString();
+  const { workouts, weeklyWorkoutGoals = {} } = readLog();
+  const today = trainingDay(now);
+  const days = workouts.filter(({ completedAt }) => completedAt <= through).map(workoutDay).filter((day) => day <= today);
+  return summarizeWeeklyWorkouts(now, countWorkoutWeeks(days), weeklyWorkoutGoals);
+}
+
+export async function saveWeeklyWorkoutGoal(goal: number) {
+  const state = readLog();
+  const weeklyWorkoutGoals = scheduleWorkoutGoal(new Date(), state.weeklyWorkoutGoals ?? {}, goal);
+  writeLog({ ...state, weeklyWorkoutGoals });
 }
 
 export async function loadHomeTrainingHistory(): Promise<HomeTrainingHistory> {
@@ -353,23 +371,23 @@ export async function loadLiftTrend(exerciseId: string): Promise<LiftTrendPoint[
   return points.reverse();
 }
 
-function liftWorkouts(exerciseId: string, now: Date, start: string | null = null) {
+function liftWorkouts(exerciseId: string, now: Date, start: string | null = null, includeUnweighted = false) {
   const through = now.toISOString();
   return readLog().workouts.filter(({ completedAt }) => completedAt <= through && (!start || completedAt >= start))
     .map((workout) => ({
       workout,
       sets: workout.exercises.find((exercise) => exercise.exerciseId === exerciseId)?.sets
-        .filter(({ isWarmup, weightKg }) => !isWarmup && weightKg > 0) ?? [],
+        .filter(({ isWarmup, weightKg }) => !isWarmup && (includeUnweighted || weightKg > 0)) ?? [],
     }));
 }
 
 export async function loadLiftPerformance(exerciseId: string, metric: LiftMetric, range: LiftRange, focusId?: string): Promise<LiftPerformance> {
   const now = new Date();
   const points: LiftPerformancePoint[] = [];
-  for (const { workout, sets } of liftWorkouts(exerciseId, now, liftRangeStart(now, range)).reverse()) {
+  for (const { workout, sets } of liftWorkouts(exerciseId, now, liftRangeStart(now, range), metric === 'reps').reverse()) {
     let best: LiftPerformancePoint | undefined;
     for (const set of sets) {
-      const value = metric === 'strength' ? estimateStrength(set) : set.weightKg;
+      const value = metric === 'strength' ? estimateStrength(set) : metric === 'reps' ? set.reps : set.weightKg;
       if (value !== null && (!best || value > best.value)) {
         best = {
           id: workout.id, completedAt: workout.completedAt, day: workoutDay(workout),

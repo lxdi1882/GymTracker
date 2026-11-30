@@ -1,3 +1,4 @@
+import { exerciseLoad } from './exercises.ts';
 import { displayWeight, formatWeight, type WeightUnit } from './weight-units.ts';
 import type { WorkoutSet } from './workout.ts';
 
@@ -12,7 +13,7 @@ export type LiftTrendPoint = {
   estimate: number;
 };
 
-export type LiftMetric = 'strength' | 'weight';
+export type LiftMetric = 'strength' | 'weight' | 'reps';
 export type LiftRange = 'month' | 'quarter' | 'all';
 export type LiftChartTarget = { workoutId: string; completedAt: string; metric: LiftMetric };
 export type LiftPerformancePoint = Omit<LiftTrendPoint, 'estimate'> & { value: number };
@@ -21,6 +22,11 @@ export type LiftRecords = { bestEstimate: number | null; heaviestWeight: number 
 
 // Leave room for the two most recent sessions when sampling a long trend.
 export const liftPlotSlots = 71;
+
+export function supportsRepChart(exerciseId: string) {
+  const mode = exerciseLoad(exerciseId);
+  return mode === 'bodyweight-plus-added' || mode === 'reps-only';
+}
 
 export function liftRangeStart(now: Date, range: LiftRange) {
   if (range === 'all') return null;

@@ -12,6 +12,7 @@ import type { TrainingLevel } from './ranking';
 import { defaultProfile, type Profile, type ProfileAction } from './training-profile';
 import { WeeklyCheckIn } from './views/profile-screen';
 import { HomeProfile } from './views/home-profile';
+import type { WeeklyWorkouts } from './weekly-workouts';
 import { MuscleHeatmapCard } from './views/muscle-heatmap-card';
 import { TrainingCoverage } from './views/training-plan-ui';
 import type { PlanContext } from './training-plan';
@@ -21,8 +22,9 @@ const dateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'nu
 const weekdays = new Intl.DateTimeFormat(undefined, { weekday: 'narrow' });
 const spokenDay = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
 
-export function HomeScreen({ draft, profile, trainingLevel, onProfile, onProfileChange, trainingPlan, trainingPlanFailed, recap, progressFailed, catalog, historyRevision, onWorkout, onHistory, onMuscleGoals, onMuscleSplit, onRetry }: {
+export function HomeScreen({ draft, profile, trainingLevel, weeklyWorkouts, onProfile, onProfileChange, trainingPlan, trainingPlanFailed, recap, progressFailed, catalog, historyRevision, onWorkout, onHistory, onGraphs, onMuscleGoals, onMuscleSplit, onRetry }: {
   profile?: Profile;
+  weeklyWorkouts?: WeeklyWorkouts;
   trainingLevel?: TrainingLevel;
   onProfile: () => void;
   onProfileChange: (action: ProfileAction) => Promise<void>;
@@ -35,6 +37,7 @@ export function HomeScreen({ draft, profile, trainingLevel, onProfile, onProfile
   historyRevision: number;
   onWorkout: () => void;
   onHistory: (day: string) => void;
+  onGraphs: () => void;
   onMuscleGoals: () => void;
   onMuscleSplit: () => void;
   onRetry: () => void;
@@ -62,7 +65,7 @@ export function HomeScreen({ draft, profile, trainingLevel, onProfile, onProfile
 
   return (
     <View style={styles.grid}>
-      <HomeProfile profile={profile ?? defaultProfile} training={trainingLevel} onOpen={onProfile} />
+      <HomeProfile profile={profile ?? defaultProfile} training={trainingLevel} weeklyWorkouts={weeklyWorkouts} onOpen={onProfile} />
 
       <MotionPressable accessibilityRole="button" accessibilityLabel={draft ? `Resume workout, ${draft.name}` : 'Start workout'} onPress={onWorkout} style={styles.start}>
         <View style={styles.startIcon}>
@@ -77,6 +80,16 @@ export function HomeScreen({ draft, profile, trainingLevel, onProfile, onProfile
           )}
         </View>
         <MaterialCommunityIcons name="arrow-right" size={22} color={colors.onPrimary} accessible={false} />
+      </MotionPressable>
+      <MotionPressable accessibilityRole="button" accessibilityLabel="Graphs" onPress={onGraphs} style={styles.muscleLink}>
+        <View style={styles.muscleIcon}>
+          <MaterialCommunityIcons name="chart-line" size={22} color={colors.primary} accessible={false} />
+        </View>
+        <View style={styles.startCopy}>
+          <Text style={styles.muscleTitle}>Graphs</Text>
+          <Text style={styles.muscleSubtitle}>Track progress by exercise</Text>
+        </View>
+        <MaterialCommunityIcons name="chevron-right" size={22} color={colors.primary} accessible={false} />
       </MotionPressable>
       {profile && <WeeklyCheckIn profile={profile} onChange={onProfileChange} />}
 

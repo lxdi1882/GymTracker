@@ -49,7 +49,7 @@ test('app preferences persist separately from the existing profile and workout d
   const { sql, store } = await sandbox(t);
   assert.deepEqual(await store.getAppPreferences(), { theme: 'system', weightUnit: 'kg', reduceMotion: false });
 
-  const preferences = { theme: 'dark', weightUnit: 'lb', reduceMotion: true };
+  const preferences = { theme: 'catppuccin-mocha', weightUnit: 'lb', reduceMotion: true, pinnedGraphExerciseIds: [squat] };
   await store.changeProfile({ type: 'haptics', enabled: false });
   await store.addSet(squat, set(25));
   await store.saveAppPreferences(preferences);
@@ -200,12 +200,15 @@ test('history detail, date ranges, counts and keyset pagination return stable or
   assert.deepEqual(summary.exerciseNames, ['Deadlift', 'Barbell Squat']);
 });
 
-test('weekly goals and streaks count training days and tolerate the current incomplete week', async (t) => {
-  const { store, setNow } = await sandbox(t);
+test('weekly goals start next Monday and streaks use the goal for each week', async (t) => {
+  const { sql, store, setNow } = await sandbox(t);
+  setNow(at(2));
   assert.equal(await store.getWeeklyGoal(), 3);
   await assert.rejects(store.setWeeklyGoal(0), RangeError);
+  await assert.rejects(store.setWeeklyGoal(8), RangeError);
   await store.setWeeklyGoal(2);
-  for (const day of [2, 4, 9, 10, 16, 16]) {
+  assert.deepEqual(await store.getWeeklyWorkouts(), { goal: 3, nextGoal: 2, thisWeek: 0, streak: 0, firstWeek: undefined });
+  for (const day of [2, 4, 8, 9, 10, 16, 16]) {
     setNow(at(day));
     await store.addSet(squat, set(60));
     await store.finishDraft();
@@ -216,8 +219,11 @@ test('weekly goals and streaks count training days and tolerate the current inco
   await store.addSet(squat, set(60));
   await store.finishDraft();
   assert.deepEqual(await store.getWeeklyStreak(), { goal: 2, thisWeek: 2, streak: 3 });
+  await store.setWeeklyGoal(4);
   setNow(at(23));
-  assert.deepEqual(await store.getWeeklyStreak(), { goal: 2, thisWeek: 0, streak: 3 });
+  assert.deepEqual(await store.getWeeklyStreak(), { goal: 4, thisWeek: 0, streak: 3 });
+  const reopened = await createWorkoutRepository(sql, () => at(30));
+  assert.deepEqual(await reopened.getWeeklyWorkouts(), { goal: 4, nextGoal: 4, thisWeek: 0, streak: 0, firstWeek: '2026-11-02' });
 });
 
 test('recent PRs compare against older sessions, ignore ties, and follow set order', async (t) => {

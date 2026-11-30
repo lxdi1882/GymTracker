@@ -6,6 +6,7 @@ import { Disclosure, MotionPressable, Reveal } from '../motion';
 import { exerciseName, type Exercise } from '../exercises';
 import { dateForDay, muscleSetBreakdown, workoutChartTarget, type HistoryRankSummary, type HistorySession, type HistoryWorkout } from '../history';
 import type { LiftChartTarget } from '../progression';
+import { isRestDay } from '../weekly-workouts';
 import { recordsLabel } from '../ranking';
 import { describeHighlight, describeSessionGrade, describeWorkingSet, legacyBenchmarkVersion, personalEstimate } from '../workout-results';
 import { useWeightUnit } from '../weight-unit-context';
@@ -164,7 +165,7 @@ function WorkoutDetails({ detail, catalog, onProgress }: {
       {workout.exercises.map(({ exerciseId, sets }) => {
         const lift = legacyResults.get(exerciseId);
         const record = lift ? recordsLabel(lift) : null;
-        const target = workoutChartTarget(workout, sets);
+        const target = workoutChartTarget(workout, sets, exerciseId);
         const name = exerciseName(exerciseId, catalog);
         return (
           <View key={exerciseId} style={styles.detailLift}>
@@ -205,10 +206,12 @@ function WorkoutDetails({ detail, catalog, onProgress }: {
   );
 }
 
-export function HistoryScreen({ catalog, initialDay, initialWorkoutId, revision, onChanged, onProgress, onWorkoutJump }: {
+export function HistoryScreen({ catalog, initialDay, initialWorkoutId, firstTrainingWeek, currentWeek, revision, onChanged, onProgress, onWorkoutJump }: {
   catalog: Exercise[];
   initialDay?: string;
   initialWorkoutId?: string;
+  firstTrainingWeek?: string;
+  currentWeek: string;
   onProgress: (exerciseId: string, target?: LiftChartTarget) => void;
   onWorkoutJump: (offset: number) => void;
   revision: number;
@@ -224,6 +227,7 @@ export function HistoryScreen({ catalog, initialDay, initialWorkoutId, revision,
   const [notice, setNotice] = useState('');
   const markers = new Map(history.markedDays?.map((entry) => [entry.day, entry]));
   const hasRecords = history.markedDays?.some(({ recordCount }) => recordCount);
+  const rest = (day: string) => !!history.markedDays && isRestDay(day, firstTrainingWeek, currentWeek, markers.get(day)?.workoutCount ?? 0);
   const muscles = history.dayResult.data && muscleSetBreakdown(history.dayResult.data.flatMap(({ lifts }) => lifts), catalog);
   const dayHeading = history.selectedDay === history.today ? 'Today' : dayFormat.format(dateForDay(history.selectedDay));
 
@@ -268,6 +272,7 @@ export function HistoryScreen({ catalog, initialDay, initialWorkoutId, revision,
               const records = marker?.recordCount ?? 0;
               const routineName = marker?.routineName;
               const selected = day === history.selectedDay;
+              const resting = rest(day);
               const content = (
                 <>
                   <View style={styles.dayTop}>
@@ -277,13 +282,14 @@ export function HistoryScreen({ catalog, initialDay, initialWorkoutId, revision,
                   {routineName && <Text numberOfLines={1} maxFontSizeMultiplier={1.15}
                     style={[styles.routineLabel, selected && styles.selectedNumber]}>{routineName}</Text>}
                   {!routineName && count > 1 && <Text style={styles.routineLabel}>{count}×</Text>}
+                  {resting && <Text style={[styles.routineLabel, selected && styles.selectedNumber]}>Rest</Text>}
                 </>
               );
               return (
                 <MotionPressable
                   key={day}
                   accessibilityRole="button"
-                  accessibilityLabel={`${dayFormat.format(dateForDay(day))}${day === history.today ? ', today' : ''}${history.markedDays ? `, ${workoutLabel(count)}` : ''}${routineName ? `, ${routineName}` : ''}${records ? `, ${records} personal ${records === 1 ? 'record' : 'records'}` : ''}`}
+                  accessibilityLabel={`${dayFormat.format(dateForDay(day))}${day === history.today ? ', today' : ''}${resting ? ', rest day' : history.markedDays ? `, ${workoutLabel(count)}` : ''}${routineName ? `, ${routineName}` : ''}${records ? `, ${records} personal ${records === 1 ? 'record' : 'records'}` : ''}`}
                   accessibilityState={{ selected }}
                   onPress={() => { if (!selected) { setNotice(''); history.selectDay(day); } }}
                   style={[styles.dayCell]}
@@ -322,7 +328,9 @@ export function HistoryScreen({ catalog, initialDay, initialWorkoutId, revision,
           <Reveal change={history.selectedDay} style={styles.daily}>
             <View style={styles.dailyHeading}>
               <Text accessibilityRole="header" style={styles.dayHeading}>{dayHeading}</Text>
-              {history.dayResult.data && <Text style={styles.muted}>{workoutLabel(history.dayResult.data.length)}</Text>}
+              {history.dayResult.data && <Text style={styles.muted}>
+                {rest(history.selectedDay) ? 'Rest day' : workoutLabel(history.dayResult.data.length)}
+              </Text>}
             </View>
             {!!muscles?.total && <MuscleSplitCard key={history.selectedDay} split={muscles} />}
             {!!notice && (

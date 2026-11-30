@@ -4,10 +4,9 @@ import { ActivityIndicator, Animated, StyleSheet, Text, View } from 'react-nativ
 import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 
 import { MotionPressable, ReducedMotion, Reveal, motion, nativeMotion } from '../motion';
-import { ExercisePicker } from '../exercise-picker';
-import { exerciseName, type Exercise } from '../exercises';
+import { exerciseLoad, exerciseName, type Exercise } from '../exercises';
 import { dateForDay } from '../history';
-import { liftRangeStart, type LiftChartTarget, type LiftMetric, type LiftPerformancePoint, type LiftRange } from '../progression';
+import { liftRangeStart, supportsRepChart, type LiftChartTarget, type LiftMetric, type LiftPerformancePoint, type LiftRange } from '../progression';
 import { useWeightUnit } from '../weight-unit-context';
 import { displayWeight, formatWeight } from '../weight-units';
 import { createThemedStyles, useTheme } from '../theme';
@@ -24,15 +23,19 @@ const metrics = [
   { id: 'strength', label: 'Strength', description: 'Estimated strength' },
   { id: 'weight', label: 'Top weight', description: 'Heaviest working set' },
 ] as const;
+const repsMetric = { id: 'reps', label: 'Reps', description: 'Most reps in one set' } as const;
+const bodyweightMetrics = [repsMetric, ...metrics];
+const metricLabels: Record<LiftMetric, string> = { strength: 'Estimated strength', weight: 'Top weight', reps: 'Best reps per workout' };
 const ranges = [
   { id: 'month', label: '1M', description: 'Last 30 days' },
   { id: 'quarter', label: '3M', description: 'Last 90 days' },
   { id: 'all', label: 'All', description: 'All time' },
 ] as const;
 
-function StrengthChart({ points, selected, onSelect }: {
+function PerformanceChart({ points, selected, metric, onSelect }: {
   points: LiftPerformancePoint[];
   selected: LiftPerformancePoint;
+  metric: LiftMetric;
   onSelect: (id: string) => void;
 }) {
   const { colors } = useTheme();
@@ -45,7 +48,10 @@ function StrengthChart({ points, selected, onSelect }: {
   const high = Math.max(...values);
   const increment = Math.max(1, Math.ceil((high - low) / 2));
   const min = Math.floor(Math.max(0, low - increment * 0.15));
-  const max = Math.max(min + 2 * increment, Math.ceil(high + increment * 0.15));
+  const upper = Math.max(min + 2 * increment, Math.ceil(high + increment * 0.15));
+  const reps = metric === 'reps';
+  const max = reps ? upper + (upper - min) % 2 : upper;
+  const axisUnit = reps ? 'reps' : unit === 'lb' ? 'pounds' : 'kilograms';
   const first = new Date(points[0].completedAt).getTime();
   const last = new Date(points[points.length - 1].completedAt).getTime();
   const left = 43;
@@ -74,14 +80,14 @@ function StrengthChart({ points, selected, onSelect }: {
   return (
     <View style={styles.plot}>
       <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
-        <Svg width="100%" height={plotHeight} viewBox={`0 0 ${viewBoxWidth} ${viewBoxHeight}`} aria-label={`Lift performance in ${unit === 'lb' ? 'pounds' : 'kilograms'}, ordered by workout date`}>
+        <Svg width="100%" height={plotHeight} viewBox={`0 0 ${viewBoxWidth} ${viewBoxHeight}`} aria-label={`Lift performance in ${axisUnit}, ordered by workout date`}>
           {[max, (max + min) / 2, min].map((value, index) => {
             const y = top + index * (bottom - top) / 2;
             return (
               <G key={index}>
                 <Line x1={left} x2={right} y1={y} y2={y} stroke={colors.chartGrid} strokeWidth={1} />
                 <SvgText x={left - 8} y={y + 4} textAnchor="end" fontSize={12} fill={colors.chartInk}>
-                  {scoreFormat.format(displayWeight(value, unit))}
+                  {scoreFormat.format(reps ? value : displayWeight(value, unit))}
                 </SvgText>
               </G>
             );
@@ -187,20 +193,21 @@ function FilterGroup<T extends string>({ options, value, onChange, label }: {
   );
 }
 
-export function ProgressScreen({ catalog, exerciseId, liftHistory, target, revision, onExercise, onHistory }: {
+export function ProgressScreen({ catalog, exerciseId, liftHistory, target, revision, onChooseExercise, onHistory }: {
   catalog: Exercise[];
   exerciseId: string;
   liftHistory?: LiftHistory;
   target?: LiftChartTarget;
   revision: number;
-  onExercise: (id: string) => void;
+  onChooseExercise: () => void;
   onHistory: (day: string, workoutId: string) => void;
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
   const unit = useWeightUnit();
-  const [choosing, setChoosing] = useState(false);
-  const [metric, setMetric] = useState<LiftMetric>(target?.metric ?? 'strength');
+  const [metricChoice, setMetricChoice] = useState<{ exerciseId: string; metric: LiftMetric }>();
+  const metric = metricChoice?.exerciseId === exerciseId ? metricChoice.metric
+    : target?.metric ?? (supportsRepChart(exerciseId) ? 'reps' : 'strength');
   const [range, setRange] = useState<LiftRange>(() => {
     const start = liftRangeStart(new Date(), 'quarter');
     return start && target && target.completedAt < start ? 'all' : 'quarter';
@@ -213,7 +220,7 @@ export function ProgressScreen({ catalog, exerciseId, liftHistory, target, revis
         accessibilityRole="button"
         accessibilityLabel={`Choose exercise for graph, current exercise ${name}`}
         disabled={!catalog.length}
-        onPress={() => setChoosing(true)}
+        onPress={onChooseExercise}
         style={[styles.picker]}
       >
         <View style={styles.titleGroup}>
@@ -233,15 +240,7 @@ export function ProgressScreen({ catalog, exerciseId, liftHistory, target, revis
       )}
       {exerciseId && (
         <TrendPanel key={exerciseId} exerciseId={exerciseId} metric={metric} range={range} focusId={target?.workoutId} revision={revision}
-          onMetric={setMetric} onRange={setRange} onHistory={onHistory} />
-      )}
-      {choosing && (
-        <ExercisePicker
-          selected={exerciseId}
-          catalog={catalog}
-          onSelect={(id) => { onExercise(id); setChoosing(false); }}
-          onClose={() => setChoosing(false)}
-        />
+          onMetric={(metric) => setMetricChoice({ exerciseId, metric })} onRange={setRange} onHistory={onHistory} />
       )}
     </>
   );
@@ -262,9 +261,15 @@ function TrendPanel({ exerciseId, metric, range, focusId, revision, onMetric, on
   const unit = useWeightUnit();
   const trend = useLiftTrend(exerciseId, metric, range, focusId, revision);
   const { points, records, selected, displayMetric, displayRange } = trend;
+  const reps = displayMetric === 'reps';
+  const repsOnly = exerciseLoad(exerciseId) === 'reps-only';
+  const measures = supportsRepChart(exerciseId) ? bodyweightMetrics : metrics;
   const first = points?.[0];
   const last = points?.at(-1);
-  const delta = first && last ? Math.round(displayWeight(last.value - first.value, unit) * 10) / 10 : 0;
+  const change = first && last ? last.value - first.value : 0;
+  const delta = reps ? change : Math.round(displayWeight(change, unit) * 10) / 10;
+  const formatSet = (point: LiftPerformancePoint) => supportsRepChart(exerciseId)
+    ? describeWorkingSet(exerciseId, point, unit) : `${formatWeight(point.weightKg, unit)} × ${point.reps}`;
   const focus = selected ? points?.indexOf(selected) ?? -1 : -1;
   const choosePoint = (index: number) => {
     const point = points?.[index];
@@ -276,17 +281,18 @@ function TrendPanel({ exerciseId, metric, range, focusId, revision, onMetric, on
       <View style={styles.chartCard} accessibilityState={{ busy: trend.pending }}>
         <View style={styles.chartHeader}>
           <View style={styles.titleGroup} accessibilityLiveRegion="polite">
-            <Text style={styles.chartLabel}>{displayMetric === 'strength' ? 'Estimated strength' : 'Top weight'}</Text>
+            <Text style={styles.chartLabel}>{metricLabels[displayMetric]}</Text>
             {selected && (
               <Reveal change={`${displayMetric}:${selected.id}`} distance={5}>
-                <Text style={styles.value}>{formatWeight(selected.value, unit, scoreFormat)}</Text>
+                <Text style={styles.value}>{reps ? `${scoreFormat.format(selected.value)} ${selected.value === 1 ? 'rep' : 'reps'}`
+                  : formatWeight(selected.value, unit, scoreFormat)}</Text>
               </Reveal>
             )}
           </View>
           {points && points.length > 1 && (
             <View style={[styles.trendBadge, delta < 0 && styles.downBadge]}>
               <Text style={[styles.trendText, delta < 0 && styles.downText]}>
-                {delta > 0 ? '+' : ''}{scoreFormat.format(delta || 0)} {unit}
+                {delta > 0 ? '+' : ''}{scoreFormat.format(delta || 0)} {reps ? 'reps' : unit}
               </Text>
             </View>
           )}
@@ -300,13 +306,13 @@ function TrendPanel({ exerciseId, metric, range, focusId, revision, onMetric, on
         ) : selected ? (
           <>
             <Reveal change={`${displayMetric}:${displayRange}`}>
-              <StrengthChart key={`${displayMetric}:${displayRange}`} points={points} selected={selected} onSelect={trend.select} />
+              <PerformanceChart key={`${displayMetric}:${displayRange}`} points={points} selected={selected} metric={displayMetric} onSelect={trend.select} />
             </Reveal>
             <View style={styles.chartFoot}>
               <MotionPressable accessibilityRole="button"
                 accessibilityLabel={`Open workout from ${dateFormat.format(dateForDay(selected.day))} in History`}
                 onPress={() => onHistory(selected.day, selected.id)} style={styles.selectedSet}>
-                <Text style={styles.chartLabel}>{dateFormat.format(dateForDay(selected.day))} · {formatWeight(selected.weightKg, unit)} × {selected.reps}</Text>
+                <Text style={styles.chartLabel}>{dateFormat.format(dateForDay(selected.day))} · {formatSet(selected)}</Text>
                 <MaterialCommunityIcons name="arrow-top-right" size={15} color={colors.chartInk} accessible={false} />
               </MotionPressable>
               <View style={styles.pointSteps}>
@@ -335,18 +341,19 @@ function TrendPanel({ exerciseId, metric, range, focusId, revision, onMetric, on
         ) : (
           <View style={styles.chartStatus}>
             <Text style={styles.chartLabel}>
-              {displayMetric === 'strength' ? 'No weighted working sets of 1–10 reps in this range.' : 'No weighted working sets in this range.'}
+              {reps ? 'No working sets in this range.' : displayMetric === 'strength'
+                ? 'No weighted working sets of 1–10 reps in this range.' : 'No weighted working sets in this range.'}
             </Text>
           </View>
         )}
       </View>
 
       <View style={styles.controls}>
-        <FilterGroup options={metrics} value={metric} onChange={onMetric} label="Measure" />
+        {!repsOnly && <FilterGroup options={measures} value={metric} onChange={onMetric} label="Measure" />}
         <FilterGroup options={ranges} value={range} onChange={onRange} label="Date range" />
       </View>
 
-      {records ? (
+      {!reps && (records ? (
         <View style={styles.records}>
           <View style={[styles.record, styles.bestRecord]}>
             <Text style={[styles.recordLabel, styles.bestText]}>Best estimate</Text>
@@ -357,7 +364,7 @@ function TrendPanel({ exerciseId, metric, range, focusId, revision, onMetric, on
             <Text style={styles.recordValue}>{records.heaviestWeight === null ? '—' : formatWeight(records.heaviestWeight, unit, scoreFormat)}</Text>
           </View>
         </View>
-      ) : records === null && <Text style={styles.muted}>Records are temporarily unavailable.</Text>}
+      ) : records === null && <Text style={styles.muted}>Records are temporarily unavailable.</Text>)}
 
       {!!points?.length && (
         <View style={styles.recent}>
@@ -371,7 +378,7 @@ function TrendPanel({ exerciseId, metric, range, focusId, revision, onMetric, on
               style={[styles.recentRow, point.id === selected?.id && styles.recentSelected]}
             >
               <Text style={styles.muted}>{dateFormat.format(dateForDay(point.day))}</Text>
-              <Text style={styles.set}>{formatWeight(point.weightKg, unit)} × {point.reps}</Text>
+              <Text style={styles.set}>{formatSet(point)}</Text>
             </MotionPressable>
           ))}
         </View>

@@ -211,6 +211,28 @@ test('a long all-time chart samples display points and keeps the first and two l
   assert.equal(focused.points.length, result.points.length + 1);
 });
 
+test('bodyweight charts plot the best working rep count per session and link from History', async (t) => {
+  const { adapter } = temporaryDatabase(t);
+  let now = new Date(2026, 10, 18, 12);
+  const store = await createWorkoutRepository(adapter, () => now);
+  await store.addSet('dips', { weightKg: 0, reps: 18, isWarmup: true });
+  await store.addSet('dips', { weightKg: 0, reps: 12 });
+  await store.addSet('dips', { weightKg: 0, reps: 10 });
+  const unweighted = await store.finishDraft();
+  now = new Date(2026, 10, 21, 12);
+  await store.addSet('dips', { weightKg: 5, reps: 8 });
+  await store.addSet('close-grip-pull-ups', { weightKg: 0, reps: 7 });
+  await store.finishDraft();
+
+  assert.deepEqual(workoutChartTarget(unweighted, unweighted.exercises[0].sets, 'dips'), {
+    workoutId: unweighted.id, completedAt: unweighted.completedAt, metric: 'reps',
+  });
+  const dips = await store.getLiftPerformance('dips', 'reps', 'all');
+  assert.deepEqual(dips.points.map(({ value, weightKg }) => [value, weightKg]), [[12, 0], [8, 5]]);
+  assert.equal((await store.getLiftPerformance('dips', 'weight', 'all')).sessionCount, 1);
+  assert.equal((await store.getLiftPerformance('close-grip-pull-ups', 'reps', 'all')).points[0].value, 7);
+});
+
 test('History reads compact assessments and leaves sessions without saved grades ungraded', async (t) => {
   const { db, adapter, queries, plan } = temporaryDatabase(t);
   let now = new Date(2026, 10, 20, 10);
@@ -362,6 +384,14 @@ test('muscle filters use rolling local dates and include only completed working 
   ]);
   assert.equal(queries.length, 1);
   assert.match(plan(queries[0]), /SEARCH s USING INDEX workout_training_day_idx|SEARCH s USING COVERING INDEX workout_training_day_idx/);
+  const allTime = (await store.getWorkingSetCounts())
+    .map(({ exerciseId, workingSets }) => ({ exerciseId, workingSets }))
+    .sort((a, b) => a.exerciseId.localeCompare(b.exerciseId));
+  assert.deepEqual(allTime, [
+    { exerciseId: 'barbell-bench-press', workingSets: 1 },
+    { exerciseId: 'barbell-squat', workingSets: 1 },
+    { exerciseId: 'deadlift', workingSets: 1 },
+  ]);
 });
 
 test('muscle report groups arm heads and compares working-set shares over two equal periods', async (t) => {

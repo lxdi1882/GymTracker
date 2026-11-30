@@ -2,6 +2,7 @@ import { normalizePreferences, type AppPreferences } from '../app-preferences.ts
 import { checkOpenRoutineSlot, checkRoutine, comparableRoutineHistory, resolveRoutinePlan, routineProfile, completedRoutineExercises, createUnplannedWorkout, swapRoutineExercise, upsertRoutine, type Routine, type RoutineSession, type WorkoutFinishOptions } from '../routines.ts';
 import type { Exercise, ExerciseInput } from '../exercises.ts';
 import { shiftMonth, trainingDay as localDay, type HistoryDay, type HistoryLift, type HistorySession, type HistoryWorkout, type HomeTrainingHistory } from '../history.ts';
+import { defaultWeeklyWorkoutGoal, isWeeklyWorkoutGoal, scheduleWorkoutGoal, summarizeWeeklyWorkouts, type WeeklyWorkoutGoals } from '../weekly-workouts.ts';
 import {
   liftPlotSlots, liftRangeStart, liftTrendLimit, weekBoundaries, weeklyProgress,
   type ExerciseBaseline, type LiftMetric, type LiftPerformance, type LiftPerformancePoint,
@@ -35,7 +36,6 @@ type DraftRow = Omit<WorkoutDraft, 'exercises'> & { id: string; exercises: strin
 type HistoryRow = Session & { split: Split | null; exerciseId: string | null; reps: number | null; weightKg: number | null; isWarmup: number | null; loggedAtMs: number | null; bodyweightKg: number | null; routineSlot: number | null };
 type PageOptions = { from?: Date; until?: Date; cursor?: WorkoutCursor | null; limit?: number };
 
-const defaultGoal = 3;
 const exerciseColumns = 'id, name, muscle_group AS muscleGroup, sub_target AS subTarget, is_default AS isDefault';
 const sessionColumns = `s.id, s.completed_at AS completedAt, s.duration_seconds AS durationSeconds,
   s.program_id AS programId, s.training_day_id AS trainingDayId,
@@ -214,10 +214,28 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
     }));
   }
 
-  async function readGoal() {
-    const row = await db.first<{ value: string }>("SELECT value FROM settings WHERE key = 'weekly_goal'");
-    const goal = Number(row?.value);
-    return Number.isSafeInteger(goal) && goal > 0 ? goal : defaultGoal;
+  async function readWeeklyWorkoutGoals() {
+    const rows = await db.all<{ key: string; value: string }>(`
+      SELECT key, value FROM settings WHERE key IN ('weekly_goal', 'weekly_workout_goals')
+    `);
+    const settings = new Map(rows.map(({ key, value }) => [key, value]));
+    const legacy = Number(settings.get('weekly_goal'));
+    const initialGoal = isWeeklyWorkoutGoal(legacy) ? legacy : defaultWeeklyWorkoutGoal;
+    const goals: WeeklyWorkoutGoals = JSON.parse(settings.get('weekly_workout_goals') ?? '{}');
+    return { initialGoal, goals };
+  }
+
+  async function readWeeklyWorkouts() {
+    const now = clock();
+    const { initialGoal, goals } = await readWeeklyWorkoutGoals();
+    const weeks = await db.all<{ week: string; trainingDays: number }>(`
+      SELECT date(training_day, 'weekday 0', '-6 days') AS week,
+        COUNT(DISTINCT training_day) AS trainingDays
+      FROM workout_sessions
+      WHERE training_day <= ? AND completed_at <= ?
+      GROUP BY week
+    `, localDay(now), now.toISOString());
+    return summarizeWeeklyWorkouts(now, new Map(weeks.map(({ week, trainingDays }) => [week, trainingDays])), goals, initialGoal);
   }
 
   async function readWorkoutPage(options: PageOptions): Promise<WorkoutPage> {
@@ -531,13 +549,14 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       }));
     }),
 
-    getWorkingSetCounts: (start: string, end: string) => queued(() =>
+    getWorkingSetCounts: (...range: [start: string, end: string] | []) => queued(() =>
       db.all<Pick<HistoryLift, 'exerciseId' | 'workingSets'>>(`
         SELECT e.exercise_id AS exerciseId, COUNT(*) AS workingSets
-        FROM workout_sessions s JOIN set_entries e ON e.session_id = s.id
-        WHERE s.training_day BETWEEN ? AND ? AND e.is_warmup = 0
+        FROM set_entries e
+        ${range.length ? 'JOIN workout_sessions s ON s.id = e.session_id WHERE s.training_day BETWEEN ? AND ? AND' : 'WHERE'}
+        e.is_warmup = 0
         GROUP BY e.exercise_id
-      `, start, end)),
+      `, ...range)),
 
     getHistoryDay: (day: string) => queued(async (): Promise<HistorySession[]> => {
       const rows = await db.all<Omit<HistorySession, 'lifts' | 'rank'> & {
@@ -825,45 +844,24 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       return db.run('DELETE FROM exercises WHERE id = ?', id);
     })),
 
-    getWeeklyGoal: () => queued(readGoal),
+    getWeeklyGoal: () => queued(async () => (await readWeeklyWorkouts()).goal),
 
-    setWeeklyGoal: (goal: number) => queued(async () => {
-      if (!Number.isSafeInteger(goal) || goal < 1) throw new RangeError('Use a positive whole-number goal.');
-      await db.run(`
-        INSERT INTO settings (key, value) VALUES ('weekly_goal', ?)
-        ON CONFLICT (key) DO UPDATE SET value = excluded.value
-      `, String(goal));
-    }),
+    setWeeklyGoal: (goal: number) => queued(() => inTransaction(db, async () => {
+      const { initialGoal, goals } = await readWeeklyWorkoutGoals();
+      await writeTrainingSetting('weekly_workout_goals', scheduleWorkoutGoal(clock(), goals, goal, initialGoal));
+    })),
+
+    getWeeklyWorkouts: () => queued(readWeeklyWorkouts),
 
     getWeeklyStreak: () => queued(async () => {
-      const goal = await readGoal();
-      const now = clock();
-      const monday = dateAtOffset(now, -((now.getDay() + 6) % 7));
-      const weekStart = localDay(monday);
-      const result = await db.first<{ streak: number; thisWeek: number }>(`
-        WITH RECURSIVE weeks(week, trainingDays) AS (
-          SELECT ?, (
-            SELECT COUNT(DISTINCT training_day) FROM workout_sessions
-            WHERE training_day BETWEEN ? AND ?
-          )
-          UNION ALL
-          SELECT date(week, '-7 days'), (
-            SELECT COUNT(DISTINCT training_day) FROM workout_sessions
-            WHERE training_day BETWEEN date(week, '-7 days') AND date(week, '-1 day')
-          )
-          FROM weeks WHERE week = ? OR trainingDays >= ?
-        )
-        SELECT SUM(trainingDays >= ?) AS streak,
-               MAX(CASE WHEN week = ? THEN trainingDays END) AS thisWeek
-        FROM weeks
-      `, weekStart, weekStart, localDay(now), weekStart, goal, goal, weekStart);
-      return { goal, streak: result?.streak ?? 0, thisWeek: result?.thisWeek ?? 0 };
+      const { goal, streak, thisWeek } = await readWeeklyWorkouts();
+      return { goal, streak, thisWeek };
     }),
 
     getLiftPerformance: (exerciseId: string, metric: LiftMetric, range: LiftRange, focusId?: string) => queued(async (): Promise<LiftPerformance> => {
       const now = clock();
       const start = liftRangeStart(now, range);
-      const value = metric === 'strength' ? strengthScore : 'e.weight_kg';
+      const value = metric === 'strength' ? strengthScore : metric === 'reps' ? 'e.reps' : 'e.weight_kg';
       const rows = await db.all<LiftPerformancePoint & { sessionCount: number }>(`
         WITH ranked AS (
           SELECT s.id, s.completed_at AS completedAt, s.training_day AS day,
@@ -873,7 +871,8 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
           JOIN set_entries e ON e.session_id = l.session_id AND e.exercise_id = l.exercise_id
           WHERE l.exercise_id = ? AND s.completed_at <= ?
             ${start ? 'AND s.completed_at >= ?' : ''}
-            AND e.is_warmup = 0 AND e.weight_kg > 0
+            AND e.is_warmup = 0
+            ${metric !== 'reps' ? 'AND e.weight_kg > 0' : ''}
             ${metric === 'strength' ? 'AND e.reps <= 10' : ''}
         ), ordered AS (
           SELECT id, completedAt, day, weightKg, reps, value,

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { changeProfile, discardRoutine, loadProfile, addWorkoutSet, logTimedSet, removeDraftSet, loadWorkoutContext, deleteHistoryWorkout, updateHistoryWorkout, finishDraft, finishRankedWorkout, loadTrainingPlan, loadTrainingProfile, saveMuscleGoal, startRoutine, loadHistoryDay, loadHistoryMonth, loadHistoryWorkout, loadWorkoutLog, loadWorkoutPage, removeWorkoutSet } from '../src/workout-storage.web.ts';
+import { loadLiftPerformance, loadWeeklyWorkouts, loadWorkingSetCounts, saveWeeklyWorkoutGoal } from '../src/workout-storage.web.ts';
+import { isRestDay } from '../src/weekly-workouts.ts';
 
 test('browser preview preserves old local history and keeps logging after switching storage on Android', async () => {
   const key = 'gym-tracker.workout-log';
@@ -24,6 +26,7 @@ test('browser preview preserves old local history and keeps logging after switch
     assert.equal(initial.workouts[0].durationSeconds, 0);
     assert.equal((await loadWorkoutPage(initial.nextCursor)).workouts.length, 2);
     assert.ok(initial.catalog.length > 1);
+    assert.deepEqual(await loadWorkingSetCounts(), [{ exerciseId: 'barbell-squat', workingSets: 32 }]);
     await addWorkoutSet('barbell-squat', { weightKg: 65, reps: 4 });
     await removeWorkoutSet('barbell-squat', 0);
     const workout = await finishDraft();
@@ -32,6 +35,14 @@ test('browser preview preserves old local history and keeps logging after switch
     assert.equal(saved.workouts[0].id, workout.id);
     assert.deepEqual(saved.draft, []);
     await assert.rejects(finishDraft(), /no workout/);
+    await addWorkoutSet('close-grip-pull-ups', { weightKg: 0, reps: 15, isWarmup: true });
+    await addWorkoutSet('close-grip-pull-ups', { weightKg: 0, reps: 11 });
+    await addWorkoutSet('close-grip-pull-ups', { weightKg: 0, reps: 9 });
+    await finishDraft();
+    const reps = await loadLiftPerformance('close-grip-pull-ups', 'reps', 'all');
+    assert.equal(reps.sessionCount, 1);
+    assert.equal(reps.points[0].value, 11);
+    assert.equal((await loadLiftPerformance('close-grip-pull-ups', 'strength', 'all')).sessionCount, 0);
   } finally {
     if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
     else delete globalThis.localStorage;
@@ -94,6 +105,19 @@ test('web keeps freestyle ungraded and counts distinct training days', async (t)
       { muscle: 'hamstrings', before: 0, after: 1, target: 2 },
     ]);
     assert.deepEqual((await loadTrainingPlan()).goals, { lats: 1, 'upper-back': 3 });
+    assert.deepEqual(await loadWeeklyWorkouts(), { goal: 3, nextGoal: 3, thisWeek: 2, streak: 0, firstWeek: '2026-11-23' });
+    await saveWeeklyWorkoutGoal(4);
+    assert.equal((await loadWeeklyWorkouts()).nextGoal, 4);
+    await saveWeeklyWorkoutGoal(3);
+    assert.equal((await loadWeeklyWorkouts()).nextGoal, 3);
+    await saveWeeklyWorkoutGoal(2);
+    assert.equal(isRestDay('2026-11-23', '2026-11-23', '2026-11-23', 0), false);
+    t.mock.timers.setTime(new Date(2026, 10, 30).getTime());
+    const nextWeek = await loadWeeklyWorkouts();
+    assert.deepEqual(nextWeek, { goal: 2, nextGoal: 2, thisWeek: 0, streak: 0, firstWeek: '2026-11-23' });
+    assert.equal(isRestDay('2026-11-23', nextWeek.firstWeek, '2026-11-30', 0), true);
+    assert.equal(isRestDay('2026-11-24', nextWeek.firstWeek, '2026-11-30', 2), false);
+    assert.equal(isRestDay('2026-11-22', nextWeek.firstWeek, '2026-11-30', 0), false);
   } finally {
     if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
     else delete globalThis.localStorage;

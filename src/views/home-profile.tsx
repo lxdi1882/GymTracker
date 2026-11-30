@@ -7,6 +7,7 @@ import { MotionPressable, ReducedMotion, Reveal, motion } from '../motion';
 import { type TrainingLevel } from '../ranking';
 import { createThemedStyles, useTheme } from '../theme';
 import type { Profile } from '../training-profile';
+import type { WeeklyWorkouts } from '../weekly-workouts';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 const radius = 39;
@@ -54,26 +55,35 @@ function TrainingLevelRing({ training }: { training?: TrainingLevel }) {
   );
 }
 
-export function HomeProfile({ profile, training, onOpen, actionLabel }: {
+export function HomeProfile({ profile, training, weeklyWorkouts, onOpen, actionLabel }: {
   profile: Profile;
   training?: TrainingLevel;
+  weeklyWorkouts?: WeeklyWorkouts;
   onOpen: () => void;
   actionLabel?: string;
 }) {
+  const { colors } = useTheme();
   const styles = useStyles();
+  const streak = weeklyWorkouts && `${weeklyWorkouts.streak}-week streak`;
+  const progress = weeklyWorkouts && `${weeklyWorkouts.thisWeek} of ${weeklyWorkouts.goal} training days this week`;
+  const profileLabel = actionLabel ?? `Open profile for ${profile.name}`;
   return (
     <Reveal change="profile" distance={9} style={styles.card}>
       <View style={styles.header}>
-        <MotionPressable accessibilityRole="button" accessibilityLabel={actionLabel ?? `Open profile for ${profile.name}`}
+        <MotionPressable accessibilityRole="button" accessibilityLabel={streak ? `${profileLabel}. ${streak}. ${progress}.` : profileLabel}
           onPress={onOpen} style={styles.profile}>
           <View style={styles.identity}>
-            <View style={styles.avatar} aria-hidden>
-              {profile.photo ? <Image source={{ uri: profile.photo }} style={styles.photo} accessible={false} />
-                : <Text style={styles.initial} maxFontSizeMultiplier={1.4}>{profile.name.slice(0, 1).toUpperCase()}</Text>}
+            <View style={[styles.avatar, !actionLabel && styles.homeAvatar]} aria-hidden>
+              {profile.photo ? <Image source={{ uri: profile.photo }} style={[styles.photo, !actionLabel && styles.homePhoto]} accessible={false} />
+                : <Text style={[styles.initial, !actionLabel && styles.homeInitial]} maxFontSizeMultiplier={1.4}>{profile.name.slice(0, 1).toUpperCase()}</Text>}
             </View>
             <View style={styles.identityCopy}>
-              <Text accessibilityRole="header" style={styles.name}>{profile.name}</Text>
-              <Text style={styles.profileLink}>{actionLabel ?? 'Profile'} <MaterialCommunityIcons name="chevron-right" size={14} accessible={false} /></Text>
+              <View style={styles.nameRow}>
+                <Text accessibilityRole="header" style={styles.name}>{profile.name}</Text>
+                {!actionLabel && <MaterialCommunityIcons name="chevron-right" size={16} color={colors.chartInk} accessible={false} aria-hidden />}
+              </View>
+              {weeklyWorkouts && <Text style={styles.streak}>{streak} · {weeklyWorkouts.thisWeek}/{weeklyWorkouts.goal}</Text>}
+              {actionLabel && <Text style={styles.profileLink}>{actionLabel} <MaterialCommunityIcons name="chevron-right" size={14} accessible={false} /></Text>}
             </View>
           </View>
         </MotionPressable>
@@ -92,9 +102,14 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
     width: 52, height: 52, borderRadius: 26, borderWidth: 2, borderColor: colors.chartLine,
     backgroundColor: colors.primaryContainer, alignItems: 'center', justifyContent: 'center',
   },
+  homeAvatar: { width: 68, height: 68, borderRadius: 34 },
   initial: { color: colors.onPrimaryContainer, fontSize: 25, fontWeight: '900' },
+  homeInitial: { fontSize: 32 },
   identityCopy: { flexShrink: 1, gap: 3 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  streak: { color: colors.chartInk, fontSize: 13, fontWeight: '700' },
   photo: { width: 48, height: 48, borderRadius: 24 },
+  homePhoto: { width: 64, height: 64, borderRadius: 32 },
   profileLink: { color: colors.secondaryContainer, fontSize: 14, fontWeight: '700' },
   name: { color: colors.chartInk, fontSize: 25, fontWeight: '900', flexShrink: 1 },
   level: { width: 104, gap: 4, alignItems: 'center' },

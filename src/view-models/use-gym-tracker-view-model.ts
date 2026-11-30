@@ -1,20 +1,21 @@
 import { AndroidHaptics, ImpactFeedbackStyle, impactAsync, performAndroidHapticsAsync } from 'expo-haptics';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { exerciseName, exercises, type Exercise } from '../exercises';
-import { trainingDay, type HomeTrainingHistory } from '../history';
+import { dateForDay, trainingDay, type HomeTrainingHistory } from '../history';
 import type { LiftChartTarget, WeeklyProgress } from '../progression';
 import type { Muscle, PlanContext } from '../training-plan';
 import { plannedExerciseIds, type Routine, type RoutineSession, type WorkoutFinishOptions } from '../routines';
 import { type ProfileAction } from '../training-profile';
+import { shiftWorkoutWeek, workoutWeek, type WeeklyWorkouts } from '../weekly-workouts';
 import { emptyWorkoutDraft, lastTimedSet, type WorkoutDraft, type WorkoutSet } from '../workout';
 import {
-  discardRoutine, saveRoutine, startRoutine, startUnplannedWorkout, swapActiveRoutineExercise, updateActiveRoutine, finishRankedWorkout, logTimedSet, loadTrainingProfile, loadProfile, changeProfile, loadHomeTrainingHistory, loadWeeklyProgress, loadTrainingPlan, loadWorkoutContext, removeDraftSet, saveMuscleGoal,
+  discardRoutine, saveRoutine, startRoutine, startUnplannedWorkout, swapActiveRoutineExercise, updateActiveRoutine, finishRankedWorkout, logTimedSet, loadTrainingProfile, loadProfile, changeProfile, loadHomeTrainingHistory, loadWeeklyProgress, loadTrainingPlan, loadWorkoutContext, removeDraftSet, saveMuscleGoal, loadWeeklyWorkouts, saveWeeklyWorkoutGoal,
 } from '../workout-storage';
 
 
-export type NavigationTab = 'home' | 'history' | 'progress' | 'profile';
+export type NavigationTab = 'home' | 'history' | 'profile';
 
 type Destination =
   | { tab: 'home' }
@@ -23,6 +24,7 @@ type Destination =
   | { tab: 'settings' }
   | { tab: 'muscle-goals' }
   | { tab: 'muscle-split' }
+  | { tab: 'graph-exercises'; selected?: string }
   | { tab: 'history'; day?: string; workoutId?: string }
   | { tab: 'progress'; exerciseId: string; target?: LiftChartTarget };
 
@@ -46,7 +48,6 @@ export function useGymTrackerViewModel() {
   const draft = draftState.exercises;
   const [lastWorkoutId, setLastWorkoutId] = useState<string>();
   const [historyRevision, setHistoryRevision] = useState(0);
-  const [progressExercise, setProgressExercise] = useState<string>();
   const [catalog, setCatalog] = useState<Exercise[]>(exercises);
   const [trainingPlan, setTrainingPlan] = useState<PlanContext>();
   const [trainingPlanFailed, setTrainingPlanFailed] = useState(false);
@@ -60,17 +61,48 @@ export function useGymTrackerViewModel() {
   const [sessionResult, setSessionResult] = useState<Awaited<ReturnType<typeof finishRankedWorkout>> | null>(null);
   const [progressFailed, setProgressFailed] = useState(false);
   const [recapAttempt, setRecapAttempt] = useState(0);
+  const [currentWeek, setCurrentWeek] = useState(() => workoutWeek(new Date()));
+  const [weeklyWorkouts, setWeeklyWorkouts] = useState<WeeklyWorkouts>();
+  const [weeklyWorkoutsFailed, setWeeklyWorkoutsFailed] = useState(false);
+  const [weeklyAttempt, setWeeklyAttempt] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const pending = useRef(false);
   const totalSets = draft.reduce((count, exercise) => count + exercise.sets.length, 0);
 
-  const trendExerciseId = progressExercise
-    ?? recap?.progress.improvements[0]?.exerciseId
-    ?? recap?.progress.records[0]?.exerciseId
-    ?? recap?.training.latest?.exerciseId
-    ?? catalog[0]?.id ?? '';
+  useEffect(() => {
+    let timeout: ReturnType<typeof setTimeout>;
+    function refreshWeek() {
+      clearTimeout(timeout);
+      const now = new Date();
+      const week = workoutWeek(now);
+      setCurrentWeek(week);
+      const monday = dateForDay(shiftWorkoutWeek(week, 1));
+      monday.setHours(0, 0, 0, 0);
+      timeout = setTimeout(refreshWeek, monday.getTime() - now.getTime());
+    }
+    refreshWeek();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refreshWeek();
+    });
+    return () => {
+      clearTimeout(timeout);
+      subscription.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!loaded) return;
+    let active = true;
+    setWeeklyWorkoutsFailed(false);
+    void loadWeeklyWorkouts().then((value) => {
+      if (active) setWeeklyWorkouts(value);
+    }).catch(() => {
+      if (active) setWeeklyWorkoutsFailed(true);
+    });
+    return () => { active = false; };
+  }, [loaded, currentWeek, historyRevision, weeklyAttempt]);
 
   useEffect(() => {
     if (!loaded || tab !== 'home') return;
@@ -82,7 +114,7 @@ export function useGymTrackerViewModel() {
       if (active) setProgressFailed(true);
     });
     return () => { active = false; };
-  }, [loaded, tab, lastWorkoutId, recapAttempt, historyRevision]);
+  }, [loaded, tab, lastWorkoutId, recapAttempt, historyRevision, currentWeek]);
 
   useEffect(() => {
     if (!loaded) return;
@@ -160,8 +192,7 @@ export function useGymTrackerViewModel() {
     setError('');
     if (tab === next && routes.length === 1) return;
     if ((tab === 'workout' || tab === 'muscle-split') && next === 'home') { goBack(); return; }
-    const destination: Destination = next === 'progress' ? { tab: next, exerciseId: trendExerciseId } : { tab: next };
-    setRoutes([{ ...destination, key: nextRouteKey.current++ }]);
+    setRoutes([{ tab: next, key: nextRouteKey.current++ }]);
   }
 
   function followLink(destination: Destination) {
@@ -260,17 +291,21 @@ export function useGymTrackerViewModel() {
   }
 
   function openProgress(exerciseId: string, target?: LiftChartTarget) {
-    setProgressExercise(exerciseId);
     followLink({ tab: 'progress', exerciseId, target });
   }
 
-  function chooseProgressExercise(routeKey: number, exerciseId: string) {
-    setProgressExercise(exerciseId);
-    setRoutes((current) => current.map((route) => (
-      route.key === routeKey && route.tab === 'progress' && route.exerciseId !== exerciseId
-        ? { ...route, exerciseId, target: undefined }
-        : route
-    )));
+  function chooseProgressExercise(exerciseId: string) {
+    if (activeRoute.tab !== 'graph-exercises') return;
+    const previous = routes.at(-2);
+    if (previous?.tab !== 'progress') {
+      openProgress(exerciseId);
+      return;
+    }
+    setRoutes((current) => {
+      if (current.at(-1)?.key !== activeRoute.key) return current;
+      const chart = previous.exerciseId === exerciseId ? previous : { ...previous, exerciseId, target: undefined };
+      return [...current.slice(0, -2), chart];
+    });
   }
 
   function retryWorkoutLog() {
@@ -308,6 +343,16 @@ export function useGymTrackerViewModel() {
     setSessionResult(null);
   }
 
+  function retryWeeklyWorkouts() {
+    setWeeklyAttempt((attempt) => attempt + 1);
+  }
+
+  async function changeWeeklyWorkoutGoal(goal: number) {
+    await saveWeeklyWorkoutGoal(goal);
+    setWeeklyWorkouts((current) => current && { ...current, nextGoal: goal });
+    retryWeeklyWorkouts();
+  }
+
   return {
     tab, draft, draftState, lastTimed: lastTimedSet(draft), catalog,
     routes, activeRoute, backTab, goBack, historyRevision, chooseProgressExercise,
@@ -323,8 +368,10 @@ export function useGymTrackerViewModel() {
     loaded, busy, error, progressFailed, trainingPlan, trainingPlanFailed, changeGoal,
     retryTrainingPlan: () => setTrainingPlanAttempt((attempt) => attempt + 1),
     profile, trainingProfile, saveProfile, sessionResult, closeSessionResult,
+    currentWeek, weeklyWorkouts, weeklyWorkoutsFailed, retryWeeklyWorkouts, changeWeeklyWorkoutGoal,
     openMuscleSplit: () => followLink({ tab: 'muscle-split' }),
     openMuscleGoals: () => followLink({ tab: 'muscle-goals' }),
+    openGraphExercises: (selected?: string) => followLink({ tab: 'graph-exercises', selected }),
     selectTab, openSettings, openWorkout, openHistory, openProgress, removeSet, finishWorkout,
     retryWorkoutLog,
     retryProgress: () => setRecapAttempt((attempt) => attempt + 1),
