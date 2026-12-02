@@ -1,11 +1,11 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import Svg, { Circle, Polyline } from 'react-native-svg';
+import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import Svg, { Circle, Path, Polyline } from 'react-native-svg';
 
 import type { Exercise } from '../exercises';
-import { dateForDay, largestMuscleShareChange, muscleRanges, muscleRegionBreakdown, muscleSetBreakdown, type MuscleRange } from '../history';
-import { Disclosure, MotionPressable, Reveal } from '../motion';
+import { dateForDay, largestMuscleShareChange, muscleRanges, muscleSetBreakdown, type MuscleRange } from '../history';
+import { Disclosure, motion, MotionPressable, nativeMotion, ReducedMotion, Reveal } from '../motion';
 import { createThemedStyles, useTheme } from '../theme';
 import { useMuscleSplitViewModel } from '../view-models/use-history-view-model';
 
@@ -18,97 +18,116 @@ function setLabel(sets: number) {
   return `${sets.toLocaleString()} ${sets === 1 ? 'set' : 'sets'}`;
 }
 
-function MuscleDonut({ split }: { split: MuscleSplit }) {
-  const { colors } = useTheme();
-  const regionColors = {
-    Upper: colors.primary,
-    Lower: colors.onSecondaryContainer,
-    Core: colors.onTertiaryContainer,
-    Other: colors.onSurfaceVariant,
-  };
+function arcPath(cx: number, cy: number, radius: number, start: number, end: number) {
+  const point = (angle: number) => `${cx + radius * Math.cos(angle)} ${cy + radius * Math.sin(angle)}`;
+  return `M ${point(start)} A ${radius} ${radius} 0 ${end - start > Math.PI ? 1 : 0} 1 ${point(end)}`;
+}
+
+type ChartGroup = MuscleSplit['breakdown'][number] & { color: string };
+
+const muscleHues = new Map([
+  ['chest', 8], ['back', 212], ['shoulders', 280], ['arms', 41],
+  ['quads', 151], ['hamstrings', 335], ['glutes', 21], ['calves', 181],
+  ['adductors', 85], ['abductors', 245], ['posterior chain', 60], ['core', 109],
+]);
+
+function groupShare(percent: number, whole: boolean) {
+  if (percent === 0) return '<1%';
+  if (percent === 100 && !whole) return '>99%';
+  return `${percent}%`;
+}
+
+function MuscleDonut({ groups, total }: { groups: ChartGroup[]; total: number }) {
   const styles = useStyles();
   const [width, setWidth] = useState(0);
   const { fontScale } = useWindowDimensions();
   const scale = Math.min(fontScale, 2);
-  const band = Math.ceil(59 * scale) + 12;
-  const diameter = Math.max(0, width - 24);
-  const height = diameter + band * 2;
-  const cx = width / 2;
-  const cy = height / 2;
-  const strokeWidth = Math.min(38, diameter * 0.12);
-  const radius = (diameter - strokeWidth) / 2;
-  const circumference = 2 * Math.PI * radius;
-  const regions = muscleRegionBreakdown(split);
-  const wholeRing = regions.length === 1;
-  const gap = wholeRing ? 0 : Math.min(5, ...regions.map(({ sets }) => sets / split.total * circumference / 3));
-  let angle = 55;
-  const slices = regions.map(({ name, sets, percent }) => {
-    const sweep = sets / split.total * 360;
+  const diameter = Math.max(0, Math.min(320, width - 20));
+  const labelGap = 4;
+  const leaderGap = 14;
+  const columns = Math.max(1, Math.floor((width + labelGap) / (57 * scale + labelGap)));
+  const labelHeight = Math.ceil(46 * scale);
+  const centerX = width / 2;
+  const strokeWidth = diameter * 0.14;
+  const radius = (diameter - strokeWidth) / 2 - 2;
+  const outerRadius = Math.max(0, radius + strokeWidth / 2);
+  const wholeRing = groups.length === 1;
+  let angle = -Math.PI * 0.6;
+  const slices = groups.map((group) => {
+    const sweep = group.sets / total * 2 * Math.PI;
     const start = angle;
-    const midpoint = (start + sweep / 2) * Math.PI / 180;
     angle += sweep;
+    const midpoint = wholeRing ? -Math.PI / 2 : start + sweep / 2;
     return {
-      name,
-      sets,
-      start,
-      length: sweep / 360 * circumference,
-      share: percent === 0 ? '<1%' : percent === 100 && !wholeRing ? '>99%' : `${percent}%`,
-      x: cx + (diameter / 2 + 3) * Math.cos(midpoint),
-      y: cy + (diameter / 2 + 3) * Math.sin(midpoint),
+      ...group, start, end: angle, sweep,
+      anchorX: Math.cos(midpoint) * outerRadius,
+      anchorY: Math.sin(midpoint) * outerRadius,
+      share: groupShare(group.percent, wholeRing),
     };
   });
-  const callouts = [true, false].flatMap((above) => {
-    const side = slices.filter(({ y }) => (y < cy) === above).sort((a, b) => a.x - b.x);
-    if (!side.length) return [];
-    const labelWidth = Math.min(126 * scale, (width - 16 - 8 * (side.length - 1)) / side.length);
-    const lineY = above ? Math.ceil(19 * scale) : height - Math.ceil(38 * scale);
-    const elbowY = above ? band - 6 : height - band + 6;
-    const laneY = lineY + (above ? Math.ceil(36 * scale) + 4 : -Math.ceil(18 * scale) - 4);
-    let minX = 8 + labelWidth / 2;
-    return side.map((slice, index) => {
-      const spacing = labelWidth + 8;
-      const maxX = width - 8 - labelWidth / 2 - (side.length - index - 1) * spacing;
-      const labelX = Math.max(minX, Math.min(slice.x, maxX));
-      minX = labelX + spacing;
-      return { ...slice, labelX, labelWidth, lineY, elbowY, laneY };
+  const above = slices.filter((slice) => slice.anchorY < 0);
+  const below = slices.filter((slice) => slice.anchorY >= 0);
+  const topHeight = above.length ? Math.ceil(above.length / columns) * labelHeight + leaderGap : 0;
+  const bottomHeight = below.length ? Math.ceil(below.length / columns) * labelHeight + leaderGap : 0;
+  const height = topHeight + diameter + bottomHeight;
+  const centerY = topHeight + diameter / 2;
+  const labels = [above, below].flatMap((side, index) => {
+    const isAbove = index === 0;
+    const railY = isAbove ? topHeight - 2 : topHeight + diameter + 2;
+    const rows = Math.ceil(side.length / columns);
+    const labelCount = Math.ceil(side.length / Math.max(1, rows));
+    const labelWidth = Math.min(140 * scale, (width - labelGap * (labelCount - 1)) / Math.max(1, labelCount));
+    const slotWidth = labelWidth + labelGap;
+    const sorted = side.sort((a, b) => a.anchorX - b.anchorX);
+    return sorted.map((slice, i) => {
+      const column = Math.floor(i / rows);
+      const row = i % rows;
+      const x = centerX + (column - (labelCount - 1) / 2) * slotWidth;
+      const labelTop = isAbove ? topHeight - leaderGap - (row + 1) * labelHeight
+        : topHeight + diameter + leaderGap + row * labelHeight;
+      const edgeY = isAbove ? labelTop + labelHeight : labelTop;
+      const anchorX = centerX + slice.anchorX;
+      return {
+        ...slice, x, labelWidth, labelTop,
+        points: `${anchorX},${centerY + slice.anchorY} ${anchorX},${railY} ${x},${edgeY}`,
+      };
     });
   });
-  const shares = slices.map(({ name, share, sets }) => `${name} ${share}, ${setLabel(sets)}`).join('. ');
-  const dialLabel = `${split.total.toLocaleString()} working ${split.total === 1 ? 'set' : 'sets'}. ${shares}.`;
+  const shares = slices.map(({ name, share }) => `${name} ${share}`).join('. ');
 
   return (
-    <View style={styles.donut} accessible accessibilityRole="image" accessibilityLabel={dialLabel}
+    <View style={[styles.donut, { height }]} accessible accessibilityRole="image"
+      accessibilityLabel={`${setLabel(total)} total. ${shares}.`}
       onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}>
-      <View style={[styles.donutSpace, { marginVertical: band }]} aria-hidden />
-      {diameter > 0 && (
-        <View pointerEvents="none" style={StyleSheet.absoluteFill} aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <Svg width={width} height={height} style={StyleSheet.absoluteFill}>
-            {slices.map(({ name, start, length }) => (
-              <Circle key={name} cx={cx} cy={cy} r={radius} stroke={regionColors[name]} strokeWidth={strokeWidth}
-                strokeDasharray={wholeRing ? undefined : [length - gap, circumference]}
-                rotation={wholeRing ? 0 : start + gap / circumference * 180} origin={`${cx}, ${cy}`} fill="none" />
-            ))}
-            {callouts.map(({ name, x, y, labelX, labelWidth, elbowY, laneY, lineY }) => {
-              const edge = labelX + labelWidth / 2;
-              const lane = edge + 4;
-              return <Polyline key={name} points={`${x},${y} ${x},${elbowY} ${lane},${laneY} ${lane},${lineY} ${edge},${lineY}`}
-                stroke={colors.onPrimaryContainer} strokeWidth={1.5} strokeLinejoin="round" fill="none" />;
+      {radius > 0 && (
+        <View style={StyleSheet.absoluteFill} aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <Svg width={width} height={height}>
+            {slices.map(({ name, start, end, sweep, color }) => {
+              if (wholeRing) return <Circle key={name} cx={centerX} cy={centerY} r={radius} stroke={color}
+                strokeWidth={strokeWidth} fill="none" />;
+              const gap = Math.min(2 / radius, sweep / 6);
+              return <Path key={name} d={arcPath(centerX, centerY, radius, start + gap, end - gap)}
+                stroke={color} strokeWidth={strokeWidth} fill="none" />;
             })}
+            {labels.map(({ name, points, color }) =>
+              <Polyline key={name} points={points} stroke={color} strokeWidth={1.2} strokeLinejoin="round" fill="none" />)}
           </Svg>
-          <View style={[styles.donutCenter, { top: band, height: diameter, left: strokeWidth + 24, right: strokeWidth + 24 }]}>
-            <Text style={styles.donutValue} adjustsFontSizeToFit numberOfLines={1} maxFontSizeMultiplier={2}>
-              {split.total.toLocaleString()}
-            </Text>
-            <Text style={styles.donutLabel} maxFontSizeMultiplier={2}>{split.total === 1 ? 'Working set' : 'Working sets'}</Text>
+          <View style={[styles.donutCenter, {
+            left: centerX - radius + strokeWidth / 2,
+            right: centerX - radius + strokeWidth / 2,
+            top: centerY - radius, bottom: centerY - radius,
+          }]}>
+            <Text style={[styles.donutValue, { fontSize: Math.min(42, diameter * 0.23) }]}
+              adjustsFontSizeToFit numberOfLines={1} maxFontSizeMultiplier={1.5}>{total.toLocaleString()}</Text>
+            <Text style={styles.donutLabel} maxFontSizeMultiplier={1.5}>{total === 1 ? 'Working set' : 'Working sets'}</Text>
           </View>
-          {callouts.map(({ name, labelX, labelWidth, lineY, share, sets }) => (
-            <View key={name} style={[styles.donutCallout, { left: labelX - labelWidth / 2, width: labelWidth }]}>
-              <Text style={[styles.calloutName, { bottom: height - lineY + 3 }]} maxFontSizeMultiplier={2}>{name}</Text>
-              <View style={[styles.calloutRule, { top: lineY - 0.75 }]} />
-              <View style={[styles.calloutValues, { top: lineY + 3 }]}>
-                <Text style={styles.calloutShare} maxFontSizeMultiplier={2}>{share}</Text>
-                <Text style={styles.calloutCount} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={2}>{setLabel(sets)}</Text>
-              </View>
+          {labels.map(({ name, share, x, labelTop, labelWidth }) => (
+            <View key={name} style={[styles.sliceLabel, {
+              left: x - labelWidth / 2, top: labelTop, width: labelWidth, height: labelHeight,
+            }]}>
+              <Text style={[styles.sliceName, labelWidth < 68 && styles.sliceNameCompact]}
+                numberOfLines={2} maxFontSizeMultiplier={2}>{name}</Text>
+              <Text style={styles.sliceShare} maxFontSizeMultiplier={2}>{share}</Text>
             </View>
           ))}
         </View>
@@ -117,7 +136,44 @@ function MuscleDonut({ split }: { split: MuscleSplit }) {
   );
 }
 
-function MuscleBreakdown({ groups }: { groups: MuscleSplit['breakdown'] }) {
+function MuscleGroupToggle({ open, label, onPress, children }: {
+  open: boolean; label: string; onPress: () => void; children: ReactNode;
+}) {
+  const { colors } = useTheme();
+  const styles = useStyles();
+  const reduced = useContext(ReducedMotion);
+  const rotation = useRef(new Animated.Value(open ? 1 : 0)).current;
+  useLayoutEffect(() => {
+    if (reduced) {
+      rotation.setValue(open ? 1 : 0);
+      return;
+    }
+    const animation = Animated.spring(rotation, {
+      ...motion.press, toValue: open ? 1 : 0, overshootClamping: true,
+      useNativeDriver: nativeMotion, isInteraction: false,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [open, reduced, rotation]);
+
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} aria-expanded={open}
+      onPress={onPress} style={({ pressed }) => [
+        styles.muscleRow, styles.muscleGroup, open && styles.muscleGroupOpen, pressed && styles.muscleGroupPressed,
+      ]}>
+      {children}
+      <Animated.View aria-hidden style={{ transform: [{
+        rotate: rotation.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] }),
+      }] }}>
+        <MaterialCommunityIcons name="chevron-down" size={20} color={colors.primary} accessible={false} />
+      </Animated.View>
+    </Pressable>
+  );
+}
+
+function MuscleBreakdown({ groups, chartColors }: {
+  groups: MuscleSplit['breakdown']; chartColors: ReadonlyMap<string, string>;
+}) {
   const { colors } = useTheme();
   const styles = useStyles();
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -126,36 +182,55 @@ function MuscleBreakdown({ groups }: { groups: MuscleSplit['breakdown'] }) {
     <View style={styles.breakdown}>
       <Text accessibilityRole="header" style={styles.muscleTitle}>By muscle group</Text>
       {groups.map(({ name, sets, percent, subgroups }) => {
+        const color = chartColors.get(name.toLowerCase()) ?? colors.outline;
+        const hasDetails = subgroups.some((subgroup) => subgroup.name.toLowerCase() !== name.toLowerCase());
         const open = expanded === name;
+        const share = groupShare(percent, groups.length === 1);
+        const label = `${name}, ${setLabel(sets)}, ${share} of working sets`;
+        const row = (
+          <>
+            <View style={[styles.muscleDot, { backgroundColor: color }]} aria-hidden />
+            <Text style={[styles.muscleName, styles.surfaceText]}>{name}</Text>
+            <Text style={styles.muscleMeta}>{setLabel(sets)}</Text>
+            <Text style={[styles.musclePercent, styles.surfaceText]}>{share}</Text>
+          </>
+        );
         return (
           <View key={name} style={styles.muscleGroupCard}>
-            <MotionPressable accessibilityRole="button" accessibilityState={{ expanded: open }}
-              accessibilityLabel={`${name}, ${setLabel(sets)}, ${percent}% of working sets`}
-              style={[styles.muscleRow, styles.muscleGroup]}
-              pressCorners={[16, 8]}
-              pressFill={[colors.surface, colors.surfaceHigh]}
-              onPress={() => setExpanded((current) => current === name ? null : name)}>
-              <Text style={[styles.muscleName, styles.surfaceText]}>{name}</Text>
-              <Text style={styles.muscleMeta}>{setLabel(sets)}</Text>
-              <Text style={[styles.musclePercent, styles.surfaceText]}>{percent}%</Text>
-              <MaterialCommunityIcons name={open ? 'chevron-up' : 'chevron-down'} size={20} color={colors.primary} accessible={false} />
-            </MotionPressable>
-            <Disclosure open={open}>
-              <View style={styles.subgroupDisclosure}>
-                <View style={styles.subgroupDivider} aria-hidden />
-                <View style={styles.subgroups}>
-                  <Text style={styles.subgroupTitle}>Share of {name}</Text>
-                  {subgroups.map((subgroup) => (
-                    <View key={subgroup.name} style={styles.subgroup} accessible
-                      accessibilityLabel={`${subgroup.name}, ${setLabel(subgroup.sets)}, ${subgroup.percent}% of ${name}`}>
-                      <Text style={[styles.muscleMeta, styles.surfaceText, styles.subgroupName]}>{subgroup.name}</Text>
-                      <Text style={styles.muscleMeta}>{setLabel(subgroup.sets)}</Text>
-                      <Text style={[styles.muscleMeta, styles.surfaceText, styles.subgroupPercent]}>{subgroup.percent}%</Text>
+            <View style={styles.muscleGroupClip}>
+              {hasDetails ? (
+                <>
+                  <MuscleGroupToggle open={open} label={label} onPress={() => setExpanded(open ? null : name)}>
+                    {row}
+                  </MuscleGroupToggle>
+                  <Disclosure open={open} spring>
+                    <View style={styles.subgroupDisclosure}>
+                      <View style={styles.subgroups}>
+                        <Text style={styles.subgroupTitle}>Share of {name}</Text>
+                        {subgroups.map((subgroup) => (
+                          <View key={subgroup.name} style={styles.subgroup} accessible
+                            accessibilityLabel={`${subgroup.name}, ${setLabel(subgroup.sets)}, ${subgroup.percent}% of ${name}`}>
+                            {name.toLowerCase() === 'legs' && (
+                              <View style={[styles.muscleDot, {
+                                backgroundColor: chartColors.get(subgroup.name.toLowerCase()) ?? colors.outline,
+                              }]} aria-hidden />
+                            )}
+                            <Text style={[styles.muscleMeta, styles.surfaceText, styles.subgroupName]}>{subgroup.name}</Text>
+                            <Text style={styles.muscleMeta}>{setLabel(subgroup.sets)}</Text>
+                            <Text style={[styles.muscleMeta, styles.surfaceText, styles.subgroupPercent]}>{subgroup.percent}%</Text>
+                          </View>
+                        ))}
+                      </View>
                     </View>
-                  ))}
+                  </Disclosure>
+                </>
+              ) : (
+                <View style={[styles.muscleRow, styles.muscleGroup]} accessible accessibilityLabel={label}>
+                  {row}
+                  <View style={styles.noDisclosure} aria-hidden />
                 </View>
-              </View>
-            </Disclosure>
+              )}
+            </View>
           </View>
         );
       })}
@@ -163,7 +238,10 @@ function MuscleBreakdown({ groups }: { groups: MuscleSplit['breakdown'] }) {
   );
 }
 
-type Period = { start: string; today: string; range: MuscleRange; onRange: (range: MuscleRange) => void };
+type Period = {
+  start: string; today: string; range: MuscleRange; onRange: (range: MuscleRange) => void;
+  chart?: MuscleSplit;
+};
 
 export function MuscleSplitCard({ split, period, error = false, onRetry }: {
   split?: MuscleSplit;
@@ -183,6 +261,12 @@ export function MuscleSplitCard({ split, period, error = false, onRetry }: {
   const format = period && period.start.slice(0, 4) !== period.today.slice(0, 4) ? muscleYearFormat : muscleDateFormat;
   const setCount = split ? `${split.total} working ${split.total === 1 ? 'set' : 'sets'}` : 'Working sets';
   const visible = expanded ? split?.breakdown ?? [] : split?.breakdown.slice(0, 3) ?? [];
+  const darkTheme = colors.statusBar === 'light';
+  const chartGroups = period?.chart ? period.chart.breakdown.map((group, index) => {
+    const hue = muscleHues.get(group.name.toLowerCase()) ?? (260 + index * 137.5) % 360;
+    return { ...group, color: `hsl(${hue}, 72%, ${darkTheme ? 70 : 32}%)` };
+  }) : [];
+  const chartColors = new Map(chartGroups.map(({ name, color }) => [name.toLowerCase(), color]));
 
   return (
     <View style={styles.muscleCard}>
@@ -234,9 +318,9 @@ export function MuscleSplitCard({ split, period, error = false, onRetry }: {
           period ? (
             <View style={styles.muscleResults}>
               <Reveal change={period.range} distance={12} style={styles.chartReveal}>
-                <MuscleDonut split={split} />
+                <MuscleDonut groups={chartGroups} total={split.total} />
               </Reveal>
-              <MuscleBreakdown key={period.range} groups={split.breakdown} />
+              <MuscleBreakdown key={period.range} groups={split.breakdown} chartColors={chartColors} />
             </View>
           ) : (
             <Reveal change="day" distance={6} style={styles.muscleResults}>
@@ -313,8 +397,9 @@ function TrainingSummary({ split, comparison, range }: {
 export function MuscleSplitScreen({ catalog, revision }: { catalog: Exercise[]; revision: number }) {
   const { range, onRange, start, today, result, comparison } = useMuscleSplitViewModel(revision);
   const split = result.data && muscleSetBreakdown(result.data, catalog);
-  const baseline = comparison.data && muscleSetBreakdown(comparison.data, catalog);
-  const change = split && baseline && largestMuscleShareChange(split, baseline);
+  const chart = result.data && muscleSetBreakdown(result.data, catalog, { splitLegs: true });
+  const baseline = comparison.data && muscleSetBreakdown(comparison.data, catalog, { splitLegs: true });
+  const change = chart && baseline && largestMuscleShareChange(chart, baseline);
   let changeText: string | undefined;
   if (baseline && !baseline.total) changeText = 'No working sets in the preceding period.';
   else if (change) {
@@ -326,8 +411,8 @@ export function MuscleSplitScreen({ catalog, revision }: { catalog: Exercise[]; 
 
   return (
     <>
-      <MuscleSplitCard split={split} period={{ start, today, range, onRange }} error={result.error} onRetry={result.retry} />
-      {!!split?.total && <TrainingSummary split={split} comparison={{ ...comparison, data: changeText }} range={range} />}
+      <MuscleSplitCard split={split} period={{ start, today, range, onRange, chart }} error={result.error} onRetry={result.retry} />
+      {!!chart?.total && <TrainingSummary split={chart} comparison={{ ...comparison, data: changeText }} range={range} />}
     </>
   );
 }
@@ -350,27 +435,27 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   muscleTitle: { color: colors.onPrimaryContainer, fontSize: 17, fontWeight: '800' },
   muscleMeta: { color: colors.onSurfaceVariant, fontSize: 13 },
   chartReveal: { marginVertical: 8 },
-  donut: { width: '100%', maxWidth: 380, alignSelf: 'center', direction: 'ltr' },
-  donutSpace: { marginHorizontal: 12, aspectRatio: 1 },
-  donutCenter: { position: 'absolute', justifyContent: 'center', alignItems: 'center', gap: 4 },
-  donutValue: { color: colors.onPrimaryContainer, fontSize: 44, fontWeight: '900', fontVariant: ['tabular-nums'] },
-  donutLabel: { color: colors.onPrimaryContainer, fontSize: 14, fontWeight: '800', textAlign: 'center' },
-  donutCallout: { position: 'absolute', top: 0, bottom: 0 },
-  calloutRule: { position: 'absolute', width: '100%', height: 1.5, backgroundColor: colors.onPrimaryContainer },
-  calloutName: { position: 'absolute', width: '100%', color: colors.onPrimaryContainer, fontSize: 13, fontWeight: '700', textAlign: 'center', includeFontPadding: false },
-  calloutValues: { position: 'absolute', width: '100%', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'baseline', columnGap: 6, rowGap: 1 },
-  calloutShare: { color: colors.onPrimaryContainer, fontSize: 15, fontWeight: '900', includeFontPadding: false, fontVariant: ['tabular-nums'] },
-  calloutCount: { maxWidth: '100%', color: colors.onSurfaceVariant, fontSize: 12, fontWeight: '700', includeFontPadding: false, fontVariant: ['tabular-nums'] },
+  donut: { width: '100%', maxWidth: 480, alignSelf: 'center', direction: 'ltr' },
+  donutCenter: { position: 'absolute', justifyContent: 'center', alignItems: 'center', gap: 2 },
+  donutValue: { color: colors.onPrimaryContainer, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  donutLabel: { color: colors.onPrimaryContainer, fontSize: 13, fontWeight: '800', textAlign: 'center' },
+  sliceLabel: { position: 'absolute', justifyContent: 'center', alignItems: 'center', backgroundColor: colors.primaryContainer },
+  sliceName: { color: colors.onPrimaryContainer, fontSize: 12, fontWeight: '800', includeFontPadding: false, textAlign: 'center' },
+  sliceNameCompact: { fontSize: 11 },
+  sliceShare: { color: colors.onPrimaryContainer, fontSize: 12, fontWeight: '600', includeFontPadding: false, fontVariant: ['tabular-nums'] },
   muscleTrack: { height: 10, flexDirection: 'row', marginVertical: 3, borderRadius: 5, overflow: 'hidden' },
   breakdown: { gap: 8 },
   muscleGroupCard: { borderRadius: 16, backgroundColor: colors.surface, boxShadow: depth.compact },
+  muscleGroupClip: { borderRadius: 16, overflow: 'hidden' },
   muscleGroup: { minHeight: 48, paddingHorizontal: 12, paddingVertical: 8 },
+  muscleGroupOpen: { backgroundColor: colors.surfaceHigh },
+  muscleGroupPressed: { backgroundColor: colors.surfaceHigh, boxShadow: depth.recessed },
+  noDisclosure: { width: 20 },
   surfaceText: { color: colors.onSurface },
-  subgroupDisclosure: { gap: 8, paddingHorizontal: 8, paddingBottom: 8 },
-  subgroupDivider: { marginHorizontal: 4, height: StyleSheet.hairlineWidth, backgroundColor: colors.outlineVariant },
+  subgroupDisclosure: { paddingHorizontal: 12, paddingBottom: 12, backgroundColor: colors.surfaceHigh },
   subgroups: { gap: 8, padding: 12, borderRadius: 12, backgroundColor: colors.surfaceContainer, boxShadow: depth.recessed },
   subgroupTitle: { color: colors.onSurfaceVariant, fontSize: 13, fontWeight: '700' },
-  subgroup: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', gap: 8 },
+  subgroup: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
   subgroupName: { flexGrow: 1, flexShrink: 1 },
   subgroupPercent: { minWidth: 42, textAlign: 'right', fontVariant: ['tabular-nums'] },
   muscleRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 7 },

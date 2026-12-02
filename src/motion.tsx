@@ -105,7 +105,9 @@ export function Reveal({ change, children, distance = 8, style }: {
   return <Animated.View style={[style, { opacity, transform: [{ translateY: offset }] }]}>{children}</Animated.View>;
 }
 
-export function Disclosure({ open, children, onOpened }: { open: boolean; children: ReactNode; onOpened?: () => void }) {
+export function Disclosure({ open, children, onOpened, spring = false }: {
+  open: boolean; children: ReactNode; onOpened?: () => void; spring?: boolean;
+}) {
   const reduced = useContext(ReducedMotion);
   const [retained, setRetained] = useState(false);
   const [measured, setMeasured] = useState(0);
@@ -136,11 +138,12 @@ export function Disclosure({ open, children, onOpened }: { open: boolean; childr
       const frame = requestAnimationFrame(() => afterOpen.current?.());
       return () => cancelAnimationFrame(frame);
     }
+    const layout = { toValue: open ? measured : 0, useNativeDriver: false, isInteraction: false };
+    const resize = spring
+      ? Animated.spring(height, { ...layout, ...motion.spatial, overshootClamping: true })
+      : Animated.timing(height, { ...layout, duration: open ? 230 : 195, easing: open ? motion.enter : motion.exit });
     const animation = Animated.parallel([
-      Animated.timing(height, {
-        toValue: open ? measured : 0, duration: open ? 230 : 195,
-        easing: open ? motion.enter : motion.exit, useNativeDriver: false, isInteraction: false,
-      }),
+      resize,
       Animated.timing(opacity, {
         toValue: open ? 1 : 0, duration: open ? 180 : 135,
         easing: motion.enter, useNativeDriver: nativeMotion, isInteraction: false,
@@ -156,7 +159,7 @@ export function Disclosure({ open, children, onOpened }: { open: boolean; childr
       }
     });
     return () => animation.stop();
-  }, [height, measured, opacity, open, reduced, retained]);
+  }, [height, measured, opacity, open, reduced, retained, spring]);
 
   if (!open && !retained) return null;
 

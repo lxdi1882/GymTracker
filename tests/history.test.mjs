@@ -356,6 +356,8 @@ test('calendar shows routine names and working-set shares while session PP follo
 
 test('muscle filters use rolling local dates and include only completed working sets in the range', async (t) => {
   assert.equal(muscleRangeStart('2026-11-24', 'today'), '2026-11-24');
+  assert.equal(muscleRangeStart('2026-11-24', 'week'), '2026-11-18');
+  assert.equal(muscleRangeStart('2026-01-03', 'week'), '2025-12-28');
   assert.equal(muscleRangeStart('2026-11-24', 'month'), '2026-10-26');
   assert.equal(muscleRangeStart('2026-05-31', 'quarter'), '2026-02-28');
   assert.equal(muscleRangeStart('2024-02-29', 'year'), '2023-02-28');
@@ -395,6 +397,7 @@ test('muscle filters use rolling local dates and include only completed working 
 });
 
 test('muscle report groups arm heads and compares working-set shares over two equal periods', async (t) => {
+  assert.deepEqual(previousMusclePeriod('2026-11-18', '2026-11-24'), { start: '2026-11-11', end: '2026-11-17' });
   assert.deepEqual(previousMusclePeriod('2026-10-26', '2026-11-24'), { start: '2026-09-26', end: '2026-10-25' });
   assert.deepEqual(previousMusclePeriod('2024-03-01', '2024-03-01'), { start: '2024-02-29', end: '2024-02-29' });
   const { adapter } = temporaryDatabase(t);
@@ -412,4 +415,35 @@ test('muscle report groups arm heads and compares working-set shares over two eq
   });
   assert.deepEqual(largestMuscleShareChange(current, previous), { name: 'Arms', points: 60 });
   assert.deepEqual(largestMuscleShareChange(previous, current), { name: 'Chest', points: 60 });
+
+  const legSets = [
+    { exerciseId: 'barbell-squat', workingSets: 3 },
+    { exerciseId: 'hamstring-curls', workingSets: 2 },
+    { exerciseId: 'standing-calf-raise', workingSets: 1 },
+  ];
+  const detailed = muscleSetBreakdown(legSets, catalog, { splitLegs: true });
+  assert.equal(detailed.total, 6);
+  assert.deepEqual(detailed.breakdown.map(({ name, sets, percent }) => ({ name, sets, percent })), [
+    { name: 'Quads', sets: 3, percent: 50 },
+    { name: 'Hamstrings', sets: 2, percent: 33 },
+    { name: 'Calves', sets: 1, percent: 17 },
+  ]);
+  assert.equal(muscleSetBreakdown(legSets, catalog).breakdown[0].name, 'Legs');
+  assert.deepEqual(muscleSetBreakdown([], catalog), { total: 0, breakdown: [] });
+  const targetedSets = [
+    { exerciseId: 'reverse-curls', workingSets: 2 },
+    { exerciseId: 'machine-hip-abduction', workingSets: 2 },
+    { exerciseId: 'barbell-hip-thrust', workingSets: 1 },
+    { exerciseId: 'machine-hip-adduction', workingSets: 1 },
+    { exerciseId: 'standing-calf-raise', workingSets: 0 },
+  ];
+  const targeted = muscleSetBreakdown(targetedSets, catalog);
+  assert.equal(targeted.total, 6);
+  assert.deepEqual(targeted.breakdown.map(({ name, subgroups }) => [name, subgroups.map(({ name, sets }) => [name, sets])]), [
+    ['Legs', [['Abductors', 2], ['Adductors', 1], ['Glutes', 1]]],
+    ['Arms', [['Forearms', 2]]],
+  ]);
+  assert.deepEqual(muscleSetBreakdown(targetedSets, catalog, { splitLegs: true }).breakdown.map(({ name }) => name),
+    ['Abductors', 'Arms', 'Adductors', 'Glutes']);
+
 });

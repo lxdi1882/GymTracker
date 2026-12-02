@@ -48,6 +48,7 @@ export function shiftMonth(month: string, offset: number) {
 
 export const muscleRanges = [
   { id: 'today', label: 'Today' },
+  { id: 'week', label: 'Last 7 days' },
   { id: 'month', label: 'Last 30 days' },
   { id: 'quarter', label: 'Last 3 months' },
   { id: 'year', label: 'Last year' },
@@ -58,8 +59,8 @@ export type MuscleRange = (typeof muscleRanges)[number]['id'];
 export function muscleRangeStart(today: string, range: MuscleRange): string {
   const date = dateForDay(today);
   if (range === 'today') return today;
-  if (range === 'month') {
-    date.setDate(date.getDate() - 29);
+  if (range === 'week' || range === 'month') {
+    date.setDate(date.getDate() - (range === 'week' ? 6 : 29));
     return trainingDay(date);
   }
   const startMonth = dateForDay(shiftMonth(today.slice(0, 7), range === 'quarter' ? -3 : -12));
@@ -116,25 +117,34 @@ function withSetShares<T extends { sets: number }>(groups: T[], total: number) {
   return groups.map((group) => ({ ...group, percent: Math.round(group.sets / total * 100) }));
 }
 
-export function muscleSetBreakdown(lifts: readonly Pick<HistoryLift, 'exerciseId' | 'workingSets'>[], catalog: readonly Exercise[]) {
+function muscleSubgroup(group: string, target: string) {
+  const key = target.toLowerCase();
+  if (group === 'arms') {
+    if (key.startsWith('triceps')) return 'Triceps';
+    if (key.startsWith('biceps')) return 'Biceps';
+  }
+  if (group === 'chest' && ['upper', 'mid', 'lower'].includes(key)) return `${target} chest`;
+  return target;
+}
+
+export function muscleSetBreakdown(
+  lifts: readonly Pick<HistoryLift, 'exerciseId' | 'workingSets'>[],
+  catalog: readonly Exercise[],
+  { splitLegs = false } = {},
+) {
   const exercises = new Map(catalog.map((exercise) => [exercise.id, exercise]));
   const counts = new Map<string, { name: string; sets: number; subgroups: Map<string, { name: string; sets: number }> }>();
   let total = 0;
   for (const { exerciseId, workingSets } of lifts) {
     if (workingSets <= 0) continue;
     const exercise = exercises.get(exerciseId);
-    const name = exercise?.muscleGroup.trim() || 'Other';
+    const muscle = exercise?.muscleGroup.trim() || 'Other';
+    const subTarget = exerciseId === 'machine-hip-abduction' && muscle.toLowerCase() === 'legs'
+      ? 'Abductors' : exercise?.subTarget.trim();
+    const name = splitLegs && muscle.toLowerCase() === 'legs' && subTarget ? subTarget : muscle;
     const key = name.toLowerCase();
     const group = counts.get(key) ?? { name, sets: 0, subgroups: new Map() };
-    const target = exercise?.subTarget.trim() || 'Unspecified';
-    const targetKey = target.toLowerCase();
-    let subgroupName = target;
-    if (key === 'arms') {
-      if (targetKey.startsWith('triceps')) subgroupName = 'Triceps';
-      if (targetKey.startsWith('biceps')) subgroupName = 'Biceps';
-    }
-    if (key === 'chest' && ['upper', 'mid', 'lower'].includes(targetKey)) subgroupName = `${target} chest`;
-
+    const subgroupName = muscleSubgroup(key, subTarget || 'Unspecified');
     const subgroupKey = subgroupName.toLowerCase();
     const subgroup = group.subgroups.get(subgroupKey) ?? { name: subgroupName, sets: 0 };
     subgroup.sets += workingSets;
@@ -151,30 +161,6 @@ export function muscleSetBreakdown(lifts: readonly Pick<HistoryLift, 'exerciseId
     name, sets, percent, subgroups: withSetShares([...subgroups.values()].sort(bySets), sets),
   }));
   return { total, breakdown };
-}
-
-const muscleRegionGroups = {
-  Upper: ['upper', 'upper body', 'chest', 'back', 'shoulders', 'arms', 'biceps', 'triceps', 'forearms', 'delts', 'lats', 'traps'],
-  Lower: ['lower', 'lower body', 'legs', 'quads', 'hamstrings', 'glutes', 'calves', 'adductors', 'abductors'],
-  Core: ['core', 'abs', 'abdominals', 'obliques'],
-};
-type MuscleRegion = keyof typeof muscleRegionGroups | 'Other';
-const muscleRegions: MuscleRegion[] = ['Upper', 'Lower', 'Core', 'Other'];
-const regionByMuscle = new Map<string, MuscleRegion>();
-for (const [region, groups] of Object.entries(muscleRegionGroups)) {
-  for (const group of groups) regionByMuscle.set(group, region as MuscleRegion);
-}
-
-export function muscleRegionBreakdown({ breakdown, total }: ReturnType<typeof muscleSetBreakdown>) {
-  const counts = { Upper: 0, Lower: 0, Core: 0, Other: 0 };
-  for (const { name, sets } of breakdown) {
-    const group = name.trim().toLowerCase().replace(/[-_]+/g, ' ');
-    counts[regionByMuscle.get(group) ?? 'Other'] += sets;
-  }
-  return withSetShares(
-    muscleRegions.filter((name) => counts[name] > 0).map((name) => ({ name, sets: counts[name] })),
-    total,
-  );
 }
 
 export function largestMuscleShareChange(current: ReturnType<typeof muscleSetBreakdown>, previous: ReturnType<typeof muscleSetBreakdown>) {

@@ -19,6 +19,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import Svg, { Defs, Image as SvgImage, Pattern, Rect } from 'react-native-svg';
 
 import { MotionPressable, ReducedMotion, motion, nativeMotion } from '../motion';
 import { BottomNavigation } from '../bottom-navigation';
@@ -47,6 +48,30 @@ const titles = { home: 'Gym Tracker', workout: 'Workout', 'muscle-split': 'Muscl
   history: 'History', 'graph-exercises': 'Choose exercise', progress: 'Graphs', profile: 'Profile', settings: 'Settings' };
 const hiddenScene = Platform.OS === 'web' ? { opacity: 0, visibility: 'hidden' as const } : { opacity: 0 };
 const paperGrain = require('../../assets/paper-grain.png');
+const paperGrainTileSize = 192;
+
+function PaperGrain() {
+  return (
+    <View pointerEvents="none" aria-hidden style={StyleSheet.absoluteFill}>
+      {Platform.OS === 'android' ? (
+        <Svg width="100%" height="100%">
+          <Defs>
+            <Pattern id="paperGrain" width={paperGrainTileSize} height={paperGrainTileSize} patternUnits="userSpaceOnUse">
+              <SvgImage href={paperGrain} width={paperGrainTileSize} height={paperGrainTileSize} />
+            </Pattern>
+          </Defs>
+          <Rect width="100%" height="100%" fill="url(#paperGrain)" />
+        </Svg>
+      ) : (
+        <Image source={paperGrain} resizeMode="repeat" fadeDuration={0} style={paperGrainStyles.repeatedImage} />
+      )}
+    </View>
+  );
+}
+
+const paperGrainStyles = StyleSheet.create({
+  repeatedImage: { width: '100%', height: '100%' },
+});
 
 export function GymTrackerScreen() {
   const app = useAppPreferences();
@@ -363,11 +388,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
               />
             )}
           </KeyboardAvoidingView>
-          {isPaper && (
-            <View pointerEvents="none" aria-hidden style={StyleSheet.absoluteFill}>
-              <Image source={paperGrain} resizeMode="repeat" fadeDuration={0} style={styles.paperGrain} />
-            </View>
-          )}
+          {isPaper && <PaperGrain />}
           {showLog && tab === 'workout' && (
             <SessionLogSheet draft={draftState} catalog={catalog} restSince={restSince}
               busy={busy} error={error} onRemove={removeSet} onClose={() => setShowLog(false)} />
@@ -409,7 +430,6 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
 
 const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.surface },
-  paperGrain: { width: '100%', height: '100%' },
   layout: { flex: 1 },
   shell: { flex: 1, width: '100%', maxWidth: 600, alignSelf: 'center' },
   finishWorkout: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 48, maxWidth: '52%', marginStart: 'auto', paddingHorizontal: 12, borderRadius: 16, backgroundColor: colors.primaryContainer },

@@ -320,6 +320,22 @@ const trainingRoutine = (exerciseId, weightKg, minReps, setCount = 1) => ({
   lifts: [{ exerciseId, setCount, targets: Array.from({ length: setCount }, () => ({ weightKg, minReps })) }],
 });
 
+test('loads the profile and saves a workout without Array.prototype.toSorted', async (t) => {
+  const { store } = await sandbox(t);
+  const toSorted = Object.getOwnPropertyDescriptor(Array.prototype, 'toSorted');
+  delete Array.prototype.toSorted;
+
+  try {
+    assert.equal((await store.getTrainingProfile()).training.days, 0);
+    await store.addSet(squat, set(60));
+    const { workout } = await store.finishRankedWorkout();
+    assert.deepEqual((await store.getWorkout(workout.id))?.exercises, [{ exerciseId: squat, sets: [set(60)] }]);
+    assert.equal((await store.getTrainingProfile()).training.days, 1);
+  } finally {
+    if (toSorted) Object.defineProperty(Array.prototype, 'toSorted', toSorted);
+  }
+});
+
 test('the fifth distinct day rolls over, repeated finishes save once, and both same-day sessions reveal volume', async (t) => {
   const { store, setNow } = await sandbox(t);
   for (const day of [17, 18, 19, 20]) {

@@ -143,7 +143,7 @@ function bestBadge(exerciseId: string, sets: WorkoutSet[], context: StrengthCont
 
 export function badgesFromHistory(history: AssessmentWorkout[], version = benchmarkVersion) {
   const best = new Map<string, Badge>();
-  for (const workout of history.toSorted(compareWorkoutOrder)) {
+  for (const workout of [...history].sort(compareWorkoutOrder)) {
     const assessment = workout.assessment;
     if (assessment?.benchmarkVersion !== version || !assessment.context) continue;
     for (const { exerciseId, sets } of workout.exercises) {
