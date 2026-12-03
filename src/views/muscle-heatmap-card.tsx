@@ -47,7 +47,6 @@ const bodyViews = {
 const bodySides = ['Front', 'Back'] as const;
 type BodySide = (typeof bodySides)[number];
 
-const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 });
 const setNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 
 function setLabel(sets: number) {
@@ -123,6 +122,8 @@ export function MuscleHeatmapCard({ title, counts, catalog, compact = false, wee
   const [selected, setSelected] = useState<HeatmapRegion | null>(null);
   const [side, setSide] = useState<BodySide>('Front');
   const detail = map?.regions.find(({ region }) => region === selected);
+  const selectedSets = detail?.sets ?? 0;
+  const showColorThreshold = weekly && selected !== null && selected !== 'unmapped';
 
   function select(region: HeatmapRegion) {
     const other = side === 'Front' ? 'Back' : 'Front';
@@ -162,12 +163,16 @@ export function MuscleHeatmapCard({ title, counts, catalog, compact = false, wee
           {selected && (
             <View style={styles.detail}>
               <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.regionLabel}>
-                {heatmapRegions[selected]} · {setLabel(detail?.sets ?? 0)}
+                {heatmapRegions[selected]}{!showColorThreshold && ` · ${setLabel(selectedSets)}`}
               </Text>
-              {weekly && selected !== 'unmapped' && detail && (
-                <Text style={styles.caption}>{percent.format(heatmapProgress(detail.sets, colorLimit))} of weekly target</Text>
+              {showColorThreshold && (
+                <Text accessibilityLiveRegion="polite" style={styles.caption}>
+                  {selectedSets <= colorLimit
+                    ? `${setNumber.format(selectedSets)} of ${setNumber.format(colorLimit)} credited sets for full color`
+                    : `${setNumber.format(selectedSets)} credited sets · full color at ${setNumber.format(colorLimit)}`}
+                </Text>
               )}
-              {!detail && <Text style={styles.caption}>No working sets credited in this view.</Text>}
+              {!showColorThreshold && !detail && <Text style={styles.caption}>No working sets credited in this view.</Text>}
               {selected === 'unmapped' && detail && <Text style={styles.caption}>These exercises have no recognized muscle target.</Text>}
               {detail?.lifts.map(({ id, name, sets }) => (
                 <Text key={id} style={styles.caption}>{name} · {setLabel(sets)}</Text>

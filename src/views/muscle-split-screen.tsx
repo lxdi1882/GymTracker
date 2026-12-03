@@ -271,7 +271,7 @@ export function MuscleSplitCard({ split, period, error = false, onRetry }: {
   return (
     <View style={styles.muscleCard}>
       <View style={styles.heading}>
-        <Text accessibilityRole="header" style={styles.muscleTitle}>{period ? 'Set distribution' : 'Muscle split'}</Text>
+        <Text accessibilityRole="header" style={styles.muscleTitle}>{period ? 'Share of working sets' : 'Muscle split'}</Text>
         {period ? (
           <MotionPressable accessibilityRole="button" accessibilityLabel={`Muscle split range, ${rangeLabel}`}
             accessibilityState={{ expanded: choosing }} style={styles.muscleFilter}
