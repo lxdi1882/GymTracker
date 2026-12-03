@@ -136,8 +136,14 @@ export function HomeScreen({ draft, profile, trainingLevel, weeklyWorkouts, onPr
           <View style={styles.days} accessible={false} aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
             {week.map(({ key, date, trained }) => (
               <View key={key} style={styles.day}>
-                <View style={[styles.dayMarker, trained && styles.dayTrained]} />
-                <Text style={styles.dayLabel}>{weekdays.format(date)}</Text>
+                <View style={styles.dayMarker}>
+                  {trained ? (
+                    <View style={styles.dayTrained}>
+                      <MaterialCommunityIcons name="check" size={13} color={colors.onPrimary} accessible={false} />
+                    </View>
+                  ) : <View style={styles.dayUntrained} />}
+                </View>
+                <Text style={[styles.dayLabel, trained && styles.dayLabelTrained]}>{weekdays.format(date)}</Text>
               </View>
             ))}
           </View>
@@ -224,9 +230,12 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   calendarRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   days: { flexDirection: 'row', gap: 4, paddingStart: 34, paddingEnd: 34 },
   day: { flex: 1, minWidth: 0, alignItems: 'center', gap: 3 },
-  dayMarker: { width: '100%', height: 5, borderRadius: 3, backgroundColor: colors.surfaceContainer, boxShadow: depth.recessed },
-  dayTrained: { backgroundColor: colors.primary, boxShadow: undefined },
-  dayLabel: { color: colors.onSurfaceVariant, fontSize: 11, fontWeight: '600' },
+  dayMarker: { height: 18, alignItems: 'center', justifyContent: 'center' },
+  dayTrained: { width: 18, height: 18, borderRadius: 9, backgroundColor: colors.primary,
+    alignItems: 'center', justifyContent: 'center' },
+  dayUntrained: { width: 8, height: 8, borderRadius: 4, borderWidth: 1, borderColor: colors.outline },
+  dayLabel: { color: colors.onSurfaceVariant, fontSize: 12, fontWeight: '600' },
+  dayLabelTrained: { color: colors.onSurface, fontWeight: '800' },
   shortcuts: { borderRadius: 24, backgroundColor: colors.surfaceContainer, boxShadow: depth.recessed, paddingVertical: 3 },
   shortcut: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 9 },
   rowTitle: { color: colors.onSurface, fontSize: 16, fontWeight: '700' },
