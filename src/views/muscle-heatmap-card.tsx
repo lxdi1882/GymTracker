@@ -1,6 +1,6 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { Fragment, useMemo, useState, type ReactNode } from 'react';
-import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { G, Path } from 'react-native-svg';
 
 import type { WorkoutHeatmapFullColorSets } from '../app-preferences';
@@ -9,7 +9,7 @@ import { Disclosure, MotionPressable, Reveal } from '../motion';
 import { heatmapOpacity, heatmapProgress, heatmapRegions, muscleHeatmap, weeklyHeatmapSetTarget, type HeatmapCounts, type HeatmapRegion } from '../muscle-heatmap';
 import { createThemedStyles, useTheme } from '../theme';
 
-import { bodyDetails, bodyOutline, bodyViews } from './muscle-heatmap-anatomy';
+import { bodyViews } from './muscle-heatmap-anatomy';
 
 const bodySides = ['Front', 'Back'] as const;
 type BodySide = (typeof bodySides)[number];
@@ -45,7 +45,6 @@ function setLabel(sets: number) {
 }
 
 function heatmapFill(sets: number, colorLimit: number, colors: ReturnType<typeof useTheme>['colors']) {
-  if (sets === 0) return { color: colors.surfaceContainer, opacity: 1 };
   const intensity = Math.sqrt(heatmapProgress(sets, colorLimit));
   const hue = 42 * (1 - intensity);
   return {
@@ -65,26 +64,29 @@ function BodyDiagram({ side, creditedSets, colorLimit, selected, onSelect, heigh
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
+  const drawing = bodyViews[side];
   return (
     <View style={[styles.figure, single && styles.singleFigure]} aria-hidden importantForAccessibility="no-hide-descendants">
-      <Svg width="100%" height={height} viewBox="0 0 100 208" accessible={false}>
+      <Svg width="100%" height={height} viewBox="0 0 110 208" accessible={false}>
+        <Path d={drawing.neutral} fill={colors.outline} fillOpacity={0.78} />
         {[false, true].map((mirrored) => (
-          <G key={String(mirrored)} transform={mirrored ? 'translate(100 0) scale(-1 1)' : undefined}>
-            <Path d={bodyOutline} fill={colors.surfaceHigh} stroke={colors.onSurfaceVariant} strokeOpacity={0.88} strokeWidth={0.9} strokeLinejoin="round" />
-            {bodyViews[side].map(([region, path]) => {
-              const fill = heatmapFill(creditedSets.get(region) ?? 0, colorLimit, colors);
+          <G key={String(mirrored)} transform={mirrored ? 'translate(110 0) scale(-1 1)' : undefined}>
+            <Path d={drawing.neutralPaired} fill={colors.outline} fillOpacity={0.78} />
+            {drawing.regions.map(([region, path, paired]) => {
+              if (mirrored && !paired) return null;
+              const sets = creditedSets.get(region) ?? 0;
+              const fill = heatmapFill(sets, colorLimit, colors);
+              const active = selected === region;
               return (
-                <G key={region}>
-                  {fill.opacity < 1 && <Path d={path} fill={colors.surfaceContainer} />}
-                  <Path d={path} fill={fill.color}
-                    fillOpacity={fill.opacity} stroke={selected === region ? colors.onSurface : colors.onSurfaceVariant} strokeOpacity={selected === region ? 1 : 0.76}
-                    strokeWidth={selected === region ? 1.8 : 0.85} strokeLinejoin="round"
-                    onPress={() => onSelect(region)} />
+                <G key={`${region}-${paired}`}>
+                  <Path d={path} fill={colors.outline} fillOpacity={0.78} />
+                  <Path d={path} fill={sets ? fill.color : 'transparent'} fillOpacity={fill.opacity}
+                    stroke={active ? colors.onSurface : 'transparent'}
+                    strokeWidth={active ? 0.9 : region === 'sideDelts' ? 2 : 0}
+                    strokeLinejoin="round" onPress={() => onSelect(region)} />
                 </G>
               );
             })}
-            <Path d={bodyDetails[side]} fill="none" stroke={colors.onSurfaceVariant} strokeOpacity={0.6}
-              strokeWidth={0.65} strokeLinecap="round" pointerEvents="none" />
           </G>
         ))}
       </Svg>
@@ -122,14 +124,14 @@ export function MuscleHeatmapCard({ title, counts, catalog, compact = false, wee
 
   function select(region: HeatmapRegion) {
     const other = side === 'Front' ? 'Back' : 'Front';
-    if (single && !bodyViews[side].some(([key]) => key === region) && bodyViews[other].some(([key]) => key === region)) {
+    if (single && !bodyViews[side].regions.some(([key]) => key === region) && bodyViews[other].regions.some(([key]) => key === region)) {
       setSide(other);
     }
     setSelected((current) => current === region ? null : region);
   }
 
   const detailCard = selected && (
-    <Reveal change={selected} distance={4} style={styles.detail}>
+    <Reveal change={selected} distance={0} style={styles.detail}>
       <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.detailTitle}>
         {heatmapRegions[selected]}{!showColorThreshold && ` · ${setLabel(selectedSets)}`}
       </Text>
@@ -166,7 +168,7 @@ export function MuscleHeatmapCard({ title, counts, catalog, compact = false, wee
               <View style={[styles.sideControls, overlayControls && styles.sideControlsOverlay]}>
                 <HeatmapToggle label="Body view" options={sideOptions} value={side} onChange={(option) => {
                   setSide(option);
-                  if (selected && !bodyViews[option].some(([region]) => region === selected)) setSelected(null);
+                  if (selected && !bodyViews[option].regions.some(([region]) => region === selected)) setSelected(null);
                 }} />
               </View>
             )}
@@ -177,7 +179,7 @@ export function MuscleHeatmapCard({ title, counts, catalog, compact = false, wee
               ))}
             </Reveal>
           </View>
-          {(!breakdownOpen || !detail) && detailCard}
+          {!breakdownOpen && detailCard}
           <View style={styles.breakdown}>
             <MotionPressable accessibilityRole="button" accessibilityState={{ expanded: breakdownOpen }} style={styles.row}
               onPress={() => setBreakdownOpen((open) => !open)} pressCorners={[16, 12]}>
@@ -188,20 +190,19 @@ export function MuscleHeatmapCard({ title, counts, catalog, compact = false, wee
             <Disclosure open={breakdownOpen} spring>
               <View style={styles.regions}>
                 {map.regions.map(({ region, sets }) => (
-                  <Fragment key={region}>
-                    <MotionPressable accessibilityRole="button"
-                      accessibilityLabel={`${heatmapRegions[region]}, ${setLabel(sets)} credited`}
-                      accessibilityState={{ expanded: selected === region }}
-                      onPress={() => select(region)} style={[styles.row, selected === region && styles.rowSelected]}>
-                      <Text style={[styles.regionLabel, styles.rowCopy]}>{heatmapRegions[region]}</Text>
-                      <Text style={styles.caption}>{setLabel(sets)}</Text>
-                    </MotionPressable>
-                    {breakdownOpen && selected === region && detailCard}
-                  </Fragment>
+                  <Pressable key={region} accessibilityRole="button"
+                    accessibilityLabel={`${heatmapRegions[region]}, ${setLabel(sets)} credited`}
+                    aria-pressed={selected === region}
+                    onPress={() => select(region)}
+                    style={({ pressed }) => [styles.row, (pressed || selected === region) && styles.rowSelected]}>
+                    <Text style={[styles.regionLabel, styles.rowCopy]}>{heatmapRegions[region]}</Text>
+                    <Text style={styles.caption}>{setLabel(sets)}</Text>
+                  </Pressable>
                 ))}
               </View>
             </Disclosure>
           </View>
+          {breakdownOpen && detailCard}
         </>
       )}
     </View>
