@@ -12,7 +12,7 @@ import type { TrainingLevel } from '../ranking';
 import { describeBadgeTarget, describeHighlight, describeSessionGrade, describeWorkingSet, type SessionResult } from '../workout-results';
 import { useWeightUnit } from '../weight-unit-context';
 import { formatWeight } from '../weight-units';
-import { createThemedStyles, useTheme } from '../theme';
+import { createThemedStyles, newspaperSerif, themes, useTheme } from '../theme';
 import { formatSessionMinutes, workingVolume } from '../workout';
 import { MuscleGoalReveal } from './muscle-goal-reveal';
 import { MuscleHeatmapCard } from './muscle-heatmap-card';
@@ -111,6 +111,7 @@ function ResultMedal({ children, label, bigWin }: {
   bigWin: boolean;
 }) {
   const styles = useStyles();
+  const newspaper = useTheme() === themes['training-times'];
   const reduced = useContext(ReducedMotion);
   const value = useRef(new Animated.Value(reduced ? 1 : 0)).current;
   useLayoutEffect(() => {
@@ -130,7 +131,7 @@ function ResultMedal({ children, label, bigWin }: {
   }, [bigWin, reduced, value]);
 
   return (
-    <Animated.View style={[styles.medal, bigWin && styles.medalWin, {
+    <Animated.View style={[styles.medal, bigWin && styles.medalWin, newspaper && styles.printMedal, {
       opacity: value.interpolate({ inputRange: [0, 1], outputRange: [0.62, 1], extrapolate: 'clamp' }),
       transform: [
         { scale: value.interpolate({ inputRange: [0, 1], outputRange: [bigWin ? 0.58 : 0.78, 1] }) },
@@ -201,7 +202,9 @@ export function SessionResults({ result, catalog, workoutHeatmapFullColorSets, o
   onClose: () => void;
   onHistory: () => void;
 }) {
-  const { colors } = useTheme();
+  const theme = useTheme();
+  const { colors } = theme;
+  const newspaper = theme === themes['training-times'];
   const styles = useStyles();
   const unit = useWeightUnit();
   const reduced = useContext(ReducedMotion);
@@ -247,6 +250,14 @@ export function SessionResults({ result, catalog, workoutHeatmapFullColorSets, o
     : featuredRecord ? describeHighlight(featuredRecord, name, unit)
       : firstWorking ? `${name(firstWorking.exerciseId)} · ${firstLiftSets} working ${firstLiftSets === 1 ? 'set' : 'sets'} logged`
         : 'Warm-up saved';
+  const boxScore = (
+    <View style={[styles.statGrid, newspaper && styles.boxScore]}>
+      <Stat label="Duration" value={time} />
+      <Stat label={lifts === 1 ? 'Lift' : 'Lifts'} value={String(lifts)} />
+      <Stat label={result.plannedSets ? 'Planned sets completed' : 'Working sets'} value={result.plannedSets
+        ? `${result.completedSets}/${result.plannedSets}` : String(result.workingSets)} />
+    </View>
+  );
 
   return (
     <MotionSheet expanded onClose={onClose}>
@@ -254,18 +265,21 @@ export function SessionResults({ result, catalog, workoutHeatmapFullColorSets, o
         <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.sheet}>
           <ReducedMotion.Provider value={reduced || settled}>
             <ScrollView ref={scrollView} showsVerticalScrollIndicator={false} contentContainerStyle={styles.resultBody}>
-              <View style={styles.sessionHero}>
+              <View style={[styles.sessionHero, newspaper && styles.printHero]}>
+                {newspaper && <Text style={styles.sportsDesk}>Workout recap</Text>}
                 <View style={styles.sessionHeading}>
                   <View style={styles.sessionHeadingText}>
-                    <Text accessibilityRole="header" style={styles.sessionTitle}>Workout complete</Text>
-                    {result.recordCount > 0 && (
-                      <Text style={styles.sessionRecord}>{result.recordCount === 1 ? 'New PR' : `PRs on ${result.recordCount} lifts`}</Text>
+                    <Text accessibilityRole="header" style={[styles.sessionTitle, newspaper && styles.printHeadline]}>
+                      {newspaper && featuredRecord ? `${name(featuredRecord.exerciseId)} sets a PR` : 'Workout complete'}
+                    </Text>
+                    {result.recordCount > 0 && !(newspaper && featuredRecord && result.recordCount === 1) && (
+                      <Text style={[styles.sessionRecord, newspaper && styles.printRecord]}>{result.recordCount === 1 ? 'New PR' : `PRs on ${result.recordCount} lifts`}</Text>
                     )}
                     <Text style={styles.sessionCaption}>{describeSessionGrade(result)}</Text>
                   </View>
                   {result.grade && (
                     <ResultMedal bigWin={bigWin} label={`Session grade ${result.grade}`}>
-                      <Text style={[styles.grade, bigWin && styles.gradeWin]}>{result.grade}</Text>
+                      <Text style={[styles.grade, bigWin && styles.gradeWin, newspaper && styles.printGrade]}>{result.grade}</Text>
                     </ResultMedal>
                   )}
                 </View>
@@ -286,14 +300,10 @@ export function SessionResults({ result, catalog, workoutHeatmapFullColorSets, o
                   )}
                 </View>
               </View>
+              {newspaper && boxScore}
               <WorkoutSetReplay exercises={result.workout.exercises} catalog={catalog} pinKgPerLevel={recapPinKgPerLevel}
                 delay={replayDelay} onComplete={setSetsRevealed} onVolumeChange={setVolumeProgress} />
-              <View style={styles.statGrid}>
-                <Stat label="Duration" value={time} />
-                <Stat label={lifts === 1 ? 'Lift' : 'Lifts'} value={String(lifts)} />
-                <Stat label={result.plannedSets ? 'Planned sets completed' : 'Working sets'} value={result.plannedSets
-                  ? `${result.completedSets}/${result.plannedSets}` : String(result.workingSets)} />
-              </View>
+              {!newspaper && boxScore}
               {result.plannedSets > 0 && result.workingSets > result.completedSets && (
                 <Text style={styles.meta}>{result.workingSets} working sets logged, including extras</Text>
               )}
@@ -345,9 +355,10 @@ export function SessionResults({ result, catalog, workoutHeatmapFullColorSets, o
 
 function Stat({ label, value }: { label: string; value: string }) {
   const styles = useStyles();
+  const newspaper = useTheme() === themes['training-times'];
   return (
     <View style={styles.stat}>
-      <Text style={styles.statValue}>{value}</Text>
+      <Text style={[styles.statValue, newspaper && styles.boxScoreValue]}>{value}</Text>
       {label && <Text style={[styles.meta, styles.statLabel]}>{label}</Text>}
     </View>
   );
@@ -357,10 +368,15 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   sheet: { flex: 1, paddingTop: 14, paddingHorizontal: 16 },
   resultBody: { gap: 12, paddingBottom: 10 },
   sessionHero: { borderRadius: 32, backgroundColor: colors.chartSurface, padding: 17, gap: 12, boxShadow: depth.compact },
+  printHero: { borderRadius: 0, borderTopWidth: 3, borderBottomWidth: 1, borderColor: colors.chartInk,
+    backgroundColor: colors.surface, paddingHorizontal: 4, boxShadow: 'none' },
+  sportsDesk: { color: colors.chartLine, fontSize: 12, fontWeight: '800', letterSpacing: 1.4, textTransform: 'uppercase' },
   sessionHeading: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 12 },
   sessionHeadingText: { flexGrow: 1, flexBasis: '54%', gap: 5 },
   sessionTitle: { color: colors.chartInk, fontSize: 29, fontWeight: '900' },
+  printHeadline: { fontFamily: newspaperSerif, fontSize: 30, letterSpacing: -0.65 },
   sessionRecord: { color: colors.chartInk, fontSize: 16, fontWeight: '800' },
+  printRecord: { color: colors.chartLine },
   sessionCaption: { color: colors.chartInk, fontSize: 14 },
   volumeRow: { flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: 1, borderTopColor: colors.chartGrid, paddingTop: 13 },
   resultText: { flex: 1, gap: 3 },
@@ -370,9 +386,13 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   winList: { paddingHorizontal: 6, paddingVertical: 3, gap: 10 },
   medal: { minWidth: 86, minHeight: 86, borderRadius: 100, borderWidth: 2, borderColor: colors.chartLine, backgroundColor: colors.primaryContainer, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
   medalWin: { backgroundColor: colors.tertiaryContainer },
+  printMedal: { borderRadius: 2, borderWidth: 3, backgroundColor: colors.surface },
   grade: { color: colors.onPrimaryContainer, fontSize: 50, fontWeight: '900', textAlign: 'center' },
   gradeWin: { color: colors.onTertiaryContainer },
+  printGrade: { color: colors.chartLine, fontFamily: newspaperSerif },
   statGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  boxScore: { borderTopWidth: 2, borderBottomWidth: 1, borderColor: colors.outline, backgroundColor: colors.surfaceContainer },
+  boxScoreValue: { fontFamily: newspaperSerif, fontSize: 23 },
   stat: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'flex-start', gap: 3, paddingVertical: 10, paddingHorizontal: 4 },
   statLabel: { textAlign: 'center' },
   statValue: { color: colors.onSurface, fontSize: 18, fontWeight: '800', fontVariant: ['tabular-nums'] },

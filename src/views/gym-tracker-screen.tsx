@@ -41,7 +41,7 @@ import { WorkoutDiscardSheet, WorkoutFinishSheet } from './workout-finish-sheet'
 import { SessionLogSheet, WorkoutTimers } from './session-clock';
 import { SessionResults } from './rank-results';
 import { plannedExerciseIds } from '../routines';
-import { createThemedStyles, ThemeContext, themes, useTheme } from '../theme';
+import { createThemedStyles, newspaperSerif, ThemeContext, themes, useTheme } from '../theme';
 import { WeightUnitContext } from '../weight-unit-context';
 import { useAppPreferences } from '../view-models/use-app-preferences';
 import { useGymTrackerViewModel } from '../view-models/use-gym-tracker-view-model';
@@ -94,6 +94,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
   const theme = useTheme();
   const { colors } = theme;
   const isPaper = theme === themes.paper;
+  const isNewspaper = theme === themes['training-times'];
   const styles = useStyles();
   const {
     tab, draft, draftState, lastTimed, catalog, routes, activeRoute, backTab, goBack, historyRevision, onHistoryChanged, chooseProgressExercise, chooseProgressMachine, totalSets, recap, draftSummary,
@@ -105,6 +106,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
     routines, activeRoutine, routinePicker, beginRoutine, saveRoutineTemplate, addRoutineLift, swapRoutineLift, addNamedMachine, addRoutineSlot, logRoutineSlot, discardWorkout,
     closeRoutinePicker, startEmptyWorkout,
   } = useGymTrackerViewModel();
+  const frontPage = isNewspaper && tab === 'home';
   const { width, fontScale } = useWindowDimensions();
   const compactHeader = width < 370 || fontScale >= 1.5;
   const editor = useRoutineSetInput(activeRoutine?.startedAt, draft, activeRoutine?.bodyweightKg);
@@ -243,7 +245,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
           {Platform.OS === 'android' && <NavigationBar style={colors.statusBar} />}
           <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.layout}>
             <View style={styles.shell}>
-              <View style={[styles.topBar, showWorkout && compactHeader && styles.compactTopBar]}>
+              <View style={[styles.topBar, frontPage && styles.masthead, showWorkout && compactHeader && styles.compactTopBar]}>
                 {backTab && (
                   <MotionPressable accessibilityRole="button" accessibilityLabel={`Back to ${backTab === 'home' ? 'Home' : titles[backTab]}`}
                     onPress={closeRoute} style={styles.back}>
@@ -251,8 +253,10 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                       color={colors.primary} accessible={false} />
                   </MotionPressable>
                 )}
-                <Text accessibilityRole="header" style={[styles.appTitle, isPaper && styles.paperTitle,
-                  showWorkout && compactHeader && styles.compactTitle]}>{titles[tab]}</Text>
+                <Text accessibilityRole="header" style={[styles.appTitle, (isPaper || isNewspaper) && styles.serifTitle,
+                  frontPage && styles.newspaperTitle, showWorkout && compactHeader && styles.compactTitle]}>
+                  {frontPage ? 'The Training Times' : titles[tab]}
+                </Text>
                 {tab === 'home' && (
                   <MotionPressable accessibilityRole="button" accessibilityLabel="Settings" onPress={openSettings}
                     style={[styles.back, styles.settingsButton]}>
@@ -474,7 +478,9 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   compactTopBar: { paddingHorizontal: 12, gap: 4 },
   compactTitle: { fontSize: 23 },
   appTitle: { minWidth: 0, flexShrink: 1, color: colors.onSurface, fontSize: 30, fontWeight: '700' },
-  paperTitle: { fontFamily: Platform.select({ ios: 'Georgia', android: 'serif', default: 'Georgia, serif' }) },
+  serifTitle: { fontFamily: newspaperSerif },
+  masthead: { borderTopWidth: 3, borderColor: colors.onSurface, marginHorizontal: 20, paddingHorizontal: 0 },
+  newspaperTitle: { fontSize: 33, fontWeight: '900', letterSpacing: -1.2, flexGrow: 1, textAlign: 'center' },
   content: { gap: 16, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 24 },
   workoutContent: { paddingTop: 12, paddingBottom: 22 },
   body: { color: colors.onSurface, fontSize: 16 },

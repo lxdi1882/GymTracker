@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react';
+import { Platform } from 'react-native';
 
 import type { ThemeChoice } from './app-preferences';
 import { cyberpunkPalette } from './noctalia-palettes.ts';
@@ -96,13 +97,15 @@ const dark: Palette = {
   highlight: '#46516A38',
 };
 
-function makeTheme(colors: Palette, raisedDepth?: { raised: string; compact: string }) {
+export const newspaperSerif = Platform.select({ ios: 'Georgia', android: 'serif', default: 'Georgia, serif' });
+
+function makeTheme(colors: Palette, customDepth?: { raised: string; compact: string; recessed?: string }) {
   return {
     colors,
     depth: {
-      raised: raisedDepth?.raised ?? `5px 5px 12px ${colors.shadow}, -5px -5px 12px ${colors.highlight}`,
-      compact: raisedDepth?.compact ?? `3px 3px 7px ${colors.shadow}, -3px -3px 7px ${colors.highlight}`,
-      recessed: `inset 2px 2px 5px ${colors.shadow}, inset -2px -2px 5px ${colors.highlight}`,
+      raised: customDepth?.raised ?? `5px 5px 12px ${colors.shadow}, -5px -5px 12px ${colors.highlight}`,
+      compact: customDepth?.compact ?? `3px 3px 7px ${colors.shadow}, -3px -3px 7px ${colors.highlight}`,
+      recessed: customDepth?.recessed ?? `inset 2px 2px 5px ${colors.shadow}, inset -2px -2px 5px ${colors.highlight}`,
     },
   };
 }
@@ -334,6 +337,40 @@ export const themes = {
     scrim: '#352A2099',
     shadow: '#CFC1A5',
     highlight: '#FFF9ED',
+  }),
+  'training-times': makeTheme({
+    statusBar: 'dark',
+    surface: '#F6F2E8',
+    surfaceContainer: '#F0EADD',
+    navigationSurface: '#FBF7EE',
+    surfaceHigh: '#EAE2D1',
+    onSurface: '#211E1A',
+    onSurfaceVariant: '#564D42',
+    outline: '#807261',
+    outlineVariant: '#B9AA94',
+    primary: '#28231E',
+    onPrimary: '#FFFAF0',
+    primaryContainer: '#E5DBCA',
+    onPrimaryContainer: '#342A20',
+    secondaryContainer: '#DDE3D5',
+    onSecondaryContainer: '#344934',
+    tertiaryContainer: '#F0DDD4',
+    onTertiaryContainer: '#8F2C24',
+    chartSurface: '#EBE3D3',
+    chartInk: '#211E1A',
+    chartLine: '#8F2C24',
+    chartAccent: '#38554D',
+    chartGrid: '#9C8C76',
+    heatmapSaturation: 65,
+    heatmapLightness: 38,
+    error: '#8F2C24',
+    scrim: '#211E1A99',
+    shadow: '#44322124',
+    highlight: '#FFFAF0',
+  }, {
+    raised: '0px 2px 0px #B9AA94',
+    compact: '0px 0px 0px 1px #B9AA94',
+    recessed: 'inset 0px 0px 0px 1px #B9AA94',
   }),
 } satisfies Record<Exclude<ThemeChoice, 'system'>, Theme>;
 export const ThemeContext = createContext(themes.light);

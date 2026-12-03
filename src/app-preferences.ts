@@ -13,6 +13,7 @@ export const themeChoices = [
   { value: 'solarized-dark', label: 'Solarized Dark' },
   { value: 'cyberpunk', label: 'Cyberpunk' },
   { value: 'paper', label: 'Paper' },
+  { value: 'training-times', label: 'The Training Times' },
 ] as const;
 
 export type ThemeChoice = (typeof themeChoices)[number]['value'];
