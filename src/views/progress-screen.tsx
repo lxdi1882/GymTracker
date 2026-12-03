@@ -26,8 +26,8 @@ const metrics = [
 ] as const;
 const repsMetric = { id: 'reps', label: 'Reps', description: 'Most reps in one set' } as const;
 const bodyweightMetrics = [repsMetric, ...metrics];
-const pinMetric = { id: 'pin', label: 'Pin level', description: 'Highest pin per workout' } as const;
-const metricLabels: Record<LiftMetric, string> = { strength: 'Estimated strength', weight: 'Top weight', reps: 'Best reps per workout', pin: 'Highest pin per workout' };
+const pinMetric = { id: 'pin', label: 'Pin score', description: 'Pin level adjusted for reps' } as const;
+const metricLabels: Record<LiftMetric, string> = { strength: 'Estimated strength', weight: 'Top weight', reps: 'Best reps per workout', pin: 'Rep-adjusted pin score' };
 const ranges = [
   { id: 'month', label: '1M', description: 'Last 30 days' },
   { id: 'quarter', label: '3M', description: 'Last 90 days' },
@@ -51,9 +51,10 @@ function PerformanceChart({ points, selected, metric, onSelect }: {
   const increment = Math.max(1, Math.ceil((high - low) / 2));
   const min = Math.floor(Math.max(0, low - increment * 0.15));
   const upper = Math.max(min + 2 * increment, Math.ceil(high + increment * 0.15));
-  const count = metric === 'reps' || metric === 'pin';
+  const count = metric === 'reps';
   const max = count ? upper + (upper - min) % 2 : upper;
-  const axisUnit = metric === 'pin' ? 'pin levels' : metric === 'reps' ? 'reps' : unit === 'lb' ? 'pounds' : 'kilograms';
+  const axisUnit = metric === 'reps' ? 'reps' : unit === 'lb' ? 'pounds' : 'kilograms';
+  const chartLabel = metric === 'pin' ? 'Pin score by workout date' : `Lift performance in ${axisUnit}, ordered by workout date`;
   const first = new Date(points[0].completedAt).getTime();
   const last = new Date(points[points.length - 1].completedAt).getTime();
   const left = 43;
@@ -82,14 +83,14 @@ function PerformanceChart({ points, selected, metric, onSelect }: {
   return (
     <View style={styles.plot}>
       <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
-        <Svg width="100%" height={plotHeight} viewBox={`0 0 ${viewBoxWidth} ${viewBoxHeight}`} aria-label={`Lift performance in ${axisUnit}, ordered by workout date`}>
+        <Svg width="100%" height={plotHeight} viewBox={`0 0 ${viewBoxWidth} ${viewBoxHeight}`} aria-label={chartLabel}>
           {[max, (max + min) / 2, min].map((value, index) => {
             const y = top + index * (bottom - top) / 2;
             return (
               <G key={index}>
                 <Line x1={left} x2={right} y1={y} y2={y} stroke={colors.chartGrid} strokeWidth={1} />
                 <SvgText x={left - 8} y={y + 4} textAnchor="end" fontSize={12} fill={colors.chartInk}>
-                  {scoreFormat.format(count ? value : displayWeight(value, unit))}
+                  {scoreFormat.format(count || metric === 'pin' ? value : displayWeight(value, unit))}
                 </SvgText>
               </G>
             );
@@ -310,7 +311,7 @@ function TrendPanel({ exerciseId, supportsPins, metric, range, focusId, revision
   const first = points?.[0];
   const last = points?.at(-1);
   const change = first && last ? last.value - first.value : 0;
-  const delta = reps || pin ? change : Math.round(displayWeight(change, unit) * 10) / 10;
+  const delta = reps ? change : Math.round((pin ? change : displayWeight(change, unit)) * 10) / 10;
   const formatSet = (point: LiftPerformancePoint) => (pin || supportsRepChart(exerciseId))
     ? describeWorkingSet(exerciseId, point, unit) : `${formatWeight(point.weightKg, unit)} × ${point.reps}`;
   const focus = selected ? points?.indexOf(selected) ?? -1 : -1;
@@ -328,14 +329,14 @@ function TrendPanel({ exerciseId, supportsPins, metric, range, focusId, revision
             {selected && (
               <Reveal change={`${displayMetric}:${selected.id}`} distance={5}>
                 <Text style={styles.value}>{reps ? `${scoreFormat.format(selected.value)} ${selected.value === 1 ? 'rep' : 'reps'}`
-                  : pin ? `Pin ${selected.value}` : formatWeight(selected.value, unit, scoreFormat)}</Text>
+                  : pin ? scoreFormat.format(selected.value) : formatWeight(selected.value, unit, scoreFormat)}</Text>
               </Reveal>
             )}
           </View>
           {points && points.length > 1 && (
             <View style={[styles.trendBadge, delta < 0 && styles.downBadge]}>
               <Text style={[styles.trendText, delta < 0 && styles.downText]}>
-                {delta > 0 ? '+' : ''}{scoreFormat.format(delta || 0)} {pin ? (Math.abs(delta) === 1 ? 'level' : 'levels') : reps ? 'reps' : unit}
+                {delta > 0 ? '+' : ''}{scoreFormat.format(delta || 0)} {pin ? (Math.abs(delta) === 1 ? 'point' : 'points') : reps ? 'reps' : unit}
               </Text>
             </View>
           )}

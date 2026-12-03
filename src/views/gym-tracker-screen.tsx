@@ -26,6 +26,7 @@ import { BottomNavigation } from '../bottom-navigation';
 import { baseExerciseId, supportsPinLevel } from '../exercises';
 import { ExercisePicker } from '../exercise-picker';
 import { HomeScreen } from '../home-screen';
+import { ComicHalftone } from './comic-art';
 import { GraphExerciseScreen } from './graph-exercise-screen';
 import { HistoryScreen } from './history-screen';
 import { MuscleSplitScreen } from './muscle-split-screen';
@@ -107,6 +108,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
     closeRoutinePicker, startEmptyWorkout,
   } = useGymTrackerViewModel();
   const frontPage = isNewspaper && tab === 'home';
+  const comicCover = theme === themes['last-rep'] && tab === 'home';
   const { width, fontScale } = useWindowDimensions();
   const compactHeader = width < 370 || fontScale >= 1.5;
   const editor = useRoutineSetInput(activeRoutine?.startedAt, draft, activeRoutine?.bodyweightKg);
@@ -245,7 +247,9 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
           {Platform.OS === 'android' && <NavigationBar style={colors.statusBar} />}
           <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.layout}>
             <View style={styles.shell}>
-              <View style={[styles.topBar, frontPage && styles.masthead, showWorkout && compactHeader && styles.compactTopBar]}>
+              <View style={[styles.topBar, frontPage && styles.masthead, comicCover && styles.comicMasthead,
+                showWorkout && compactHeader && styles.compactTopBar]}>
+                {comicCover && <ComicHalftone style={styles.comicMastheadDots} color={colors.onSurface} />}
                 {backTab && (
                   <MotionPressable accessibilityRole="button" accessibilityLabel={`Back to ${backTab === 'home' ? 'Home' : titles[backTab]}`}
                     onPress={closeRoute} style={styles.back}>
@@ -254,12 +258,12 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                   </MotionPressable>
                 )}
                 <Text accessibilityRole="header" style={[styles.appTitle, (isPaper || isNewspaper) && styles.serifTitle,
-                  frontPage && styles.newspaperTitle, showWorkout && compactHeader && styles.compactTitle]}>
-                  {frontPage ? 'The Training Times' : titles[tab]}
+                  frontPage && styles.newspaperTitle, comicCover && styles.comicTitle, showWorkout && compactHeader && styles.compactTitle]}>
+                  {frontPage ? 'The Training Times' : comicCover ? 'Last Rep!' : titles[tab]}
                 </Text>
                 {tab === 'home' && (
                   <MotionPressable accessibilityRole="button" accessibilityLabel="Settings" onPress={openSettings}
-                    style={[styles.back, styles.settingsButton]}>
+                    style={[styles.back, styles.settingsButton, comicCover && styles.comicSettings]}>
                     <MaterialCommunityIcons name="cog-outline" size={23} color={colors.primary} accessible={false} aria-hidden />
                   </MotionPressable>
                 )}
@@ -481,6 +485,12 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   serifTitle: { fontFamily: newspaperSerif },
   masthead: { borderTopWidth: 3, borderColor: colors.onSurface, marginHorizontal: 20, paddingHorizontal: 0 },
   newspaperTitle: { fontSize: 33, fontWeight: '900', letterSpacing: -1.2, flexGrow: 1, textAlign: 'center' },
+  comicMasthead: { backgroundColor: colors.tertiaryContainer, borderWidth: 2, borderColor: colors.onSurface,
+    marginHorizontal: 20, marginTop: 6, paddingHorizontal: 12, overflow: 'hidden' },
+  comicMastheadDots: { position: 'absolute', top: -40, end: -12, width: 175, height: 175, opacity: 0.4 },
+  comicTitle: { color: colors.error, fontSize: 39, fontWeight: '900', fontStyle: 'italic', letterSpacing: -1,
+    textTransform: 'uppercase', textShadowColor: colors.onSurface, textShadowOffset: { width: 2, height: 2 }, textShadowRadius: 0 },
+  comicSettings: { borderWidth: 2, borderColor: colors.onSurface, borderRadius: 2, backgroundColor: colors.surfaceContainer, boxShadow: 'none' },
   content: { gap: 16, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 24 },
   workoutContent: { paddingTop: 12, paddingBottom: 22 },
   body: { color: colors.onSurface, fontSize: 16 },

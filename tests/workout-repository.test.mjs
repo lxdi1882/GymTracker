@@ -851,7 +851,7 @@ test('v10 upgrades keep weights and preserve machine-specific pins through resta
   assert.deepEqual((await reopened.getWorkout(weighted.id)).exercises, weighted.exercises);
   assert.equal((await reopened.getHistoryDay('2026-11-23'))[0].lifts[0].highlight.pinLevel, 5);
   assert.deepEqual((await reopened.getLiftRecords(named.id)).bestRepsByPin, { 5: 10 });
-  assert.equal((await reopened.getLiftPerformance(named.id, 'pin', 'all')).points[0].value, 5);
+  assert.equal((await reopened.getLiftPerformance(named.id, 'pin', 'all')).points[0].value, 20 / 3);
   assert.equal((await reopened.getLiftPerformance(named.id, 'weight', 'all')).sessionCount, 0);
   assert.equal((await reopened.getLiftPerformance(machine, 'pin', 'all')).sessionCount, 0);
   assert.equal((await reopened.getLiftPerformance(machine, 'weight', 'all')).points[0].value, 40);
@@ -872,4 +872,18 @@ test('v10 upgrades keep weights and preserve machine-specific pins through resta
   assert.equal(switched.grade, 'A');
   assert.equal(workingVolume(switched.workout.exercises), 350);
   assert.deepEqual((await reopened.getLiftRecords(named.id)).bestRepsByPin, { 5: 12 });
+
+  now = at(26);
+  await reopened.addSet(named.id, { weightKg: 0, pinLevel: 15, reps: 7 });
+  await reopened.finishRankedWorkout();
+  now = at(27);
+  await reopened.addSet(named.id, { weightKg: 0, pinLevel: 17, reps: 9, isWarmup: true });
+  await reopened.addSet(named.id, { weightKg: 0, pinLevel: 15, reps: 9 });
+  await reopened.addSet(named.id, { weightKg: 0, pinLevel: 16, reps: 4 });
+  await reopened.finishRankedWorkout();
+  const { points } = await reopened.getLiftPerformance(named.id, 'pin', 'all');
+  assert.deepEqual(points.slice(-2).map(({ pinLevel, reps, value }) => ({ pinLevel, reps, value })), [
+    { pinLevel: 15, reps: 7, value: 18.5 },
+    { pinLevel: 15, reps: 9, value: 19.5 },
+  ]);
 });

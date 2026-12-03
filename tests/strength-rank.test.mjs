@@ -1,8 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { leagueRank, muscleStrengthProgress, rankedSetEstimate } from '../src/strength-rank.ts';
+import { leagueRank, liftStrengthRank, muscleStrengthProgress, rankedSetEstimate, workoutMuscleProgress } from '../src/strength-rank.ts';
 import { calculateCoverage } from '../src/training-plan.ts';
+import { rankedLifts } from '../src/workout-results.ts';
+
+test('only deadlift, barbell bench press, and barbell squat earn strength ranks', () => {
+  const ranked = ['deadlift', 'barbell-bench-press', 'barbell-squat'];
+  assert.deepEqual(rankedLifts, ranked);
+  const lifts = [...ranked, 'incline-dumbbell-press', 'leg-press-machine', 'romanian-deadlift'];
+  const rows = lifts.map((exerciseId) => ({ day: '2026-11-01', exerciseId, estimateKg: 150 }));
+  assert.deepEqual(lifts.filter((id) => liftStrengthRank(id, 150)), ranked);
+  assert.deepEqual(workoutMuscleProgress([], rows).promotions.map(({ exerciseId }) => exerciseId), ranked);
+});
 
 test('same-day chest variants share a slot and only the best three days contribute', () => {
   const scores = [90, 81, 72, 63].map((estimateKg, index) => ({

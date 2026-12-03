@@ -259,8 +259,22 @@ test('browser keeps named machine targets, pin records, and weighted history ind
   assert.ok((await loadWorkoutContext()).catalog.some(({ id }) => id === machine.id));
   assert.equal((await loadHistoryWorkout(result.workout.id)).workout.exercises[0].sets[0].pinLevel, 4);
   assert.deepEqual((await loadLiftRecords(machine.id)).bestRepsByPin, { 4: 8 });
-  assert.equal((await loadLiftPerformance(machine.id, 'pin', 'all')).points[0].value, 4);
+  assert.equal((await loadLiftPerformance(machine.id, 'pin', 'all')).points[0].value, 76 / 15);
   assert.equal((await loadLiftPerformance(machine.id, 'strength', 'all')).sessionCount, 0);
   assert.equal((await loadLiftPerformance(baseId, 'pin', 'all')).sessionCount, 0);
   assert.equal((await loadLiftPerformance(baseId, 'weight', 'all')).points[0].value, 40);
+
+  t.mock.timers.setTime(new Date(2026, 10, 27, 12).getTime());
+  await addWorkoutSet(machine.id, { weightKg: 0, pinLevel: 15, reps: 7 });
+  await finishRankedWorkout();
+  t.mock.timers.setTime(new Date(2026, 10, 28, 12).getTime());
+  await addWorkoutSet(machine.id, { weightKg: 0, pinLevel: 17, reps: 9, isWarmup: true });
+  await addWorkoutSet(machine.id, { weightKg: 0, pinLevel: 15, reps: 9 });
+  await addWorkoutSet(machine.id, { weightKg: 0, pinLevel: 16, reps: 4 });
+  await finishRankedWorkout();
+  const { points } = await loadLiftPerformance(machine.id, 'pin', 'all');
+  assert.deepEqual(points.slice(-2).map(({ pinLevel, reps, value }) => ({ pinLevel, reps, value })), [
+    { pinLevel: 15, reps: 7, value: 18.5 },
+    { pinLevel: 15, reps: 9, value: 19.5 },
+  ]);
 });

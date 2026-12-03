@@ -8,7 +8,7 @@ import { dateForDay, muscleSetBreakdown, workoutChartTarget, type HistoryRankSum
 import type { LiftChartTarget } from '../progression';
 import { isRestDay } from '../weekly-workouts';
 import { recordsLabel } from '../ranking';
-import { describeHighlight, describeSessionGrade, describeWorkingSet, legacyBenchmarkVersion, personalEstimate } from '../workout-results';
+import { benchmarkVersion, describeHighlight, describeSessionGrade, describeWorkingSet, hasStrengthRank, personalEstimate } from '../workout-results';
 import { useWeightUnit } from '../weight-unit-context';
 import { formatWeight } from '../weight-units';
 import { createThemedStyles, useTheme } from '../theme';
@@ -151,10 +151,11 @@ function WorkoutDetails({ detail, catalog, onProgress }: {
       {assessment ? <>
         <Text style={styles.muted}>{describeSessionGrade(assessment)}</Text>
         {!!assessment.plannedSets && <Text style={styles.muted}>{assessment.completedSets}/{assessment.plannedSets} planned sets completed</Text>}
-        {assessment.context && <Text style={styles.muted}>Badge comparison at {formatWeight(assessment.context.bodyweightKg, unit)}</Text>}
-        {assessment.badgeChanges.map((badge) => (
+        {assessment.context && assessment.badgeChanges.some(({ exerciseId }) => hasStrengthRank(exerciseId)) &&
+          <Text style={styles.muted}>Strength rank comparison at {formatWeight(assessment.context.bodyweightKg, unit)}</Text>}
+        {assessment.badgeChanges.filter(({ exerciseId }) => hasStrengthRank(exerciseId)).map((badge) => (
           <Text key={badge.exerciseId} style={styles.metaStrong}>
-            {assessment.benchmarkVersion === legacyBenchmarkVersion ? 'Legacy badge' : 'Badge'} · {badge.group} {badge.name} · {exerciseName(badge.exerciseId, catalog)}
+            {exerciseName(badge.exerciseId, catalog)} · {assessment.benchmarkVersion === benchmarkVersion ? '' : 'Legacy '}{badge.name}
             {badge.set ? ` · ${describeWorkingSet(badge.exerciseId, badge.set, unit)}` : ''}
           </Text>
         ))}

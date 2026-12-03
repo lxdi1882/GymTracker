@@ -22,6 +22,12 @@ export type LiftRecords = { bestEstimate: number | null; heaviestWeight: number 
 
 // Leave room for the two most recent sessions when sampling a long trend.
 export const liftPlotSlots = 71;
+export const pinScoreRepScale = 30;
+
+// Pin scores compare sets on the same machine without estimating kilograms.
+export function pinPerformanceScore(pinLevel: number, reps: number) {
+  return pinLevel * (pinScoreRepScale + reps) / pinScoreRepScale;
+}
 
 export function supportsRepChart(exerciseId: string) {
   const mode = exerciseLoad(exerciseId);

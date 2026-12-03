@@ -1,6 +1,6 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import type { ComponentProps, ComponentRef } from 'react';
-import { I18nManager, StyleSheet, Text, View, type ScrollView } from 'react-native';
+import { I18nManager, Image, StyleSheet, Text, useWindowDimensions, View, type ScrollView } from 'react-native';
 
 import { MotionPressable, Reveal } from './motion';
 import type { WorkoutHeatmapFullColorSets } from './app-preferences';
@@ -13,6 +13,7 @@ import { createThemedStyles, newspaperSerif, themes, useTheme } from './theme';
 import type { TrainingLevel } from './ranking';
 import { defaultProfile, type Profile, type ProfileAction } from './training-profile';
 import { WeeklyCheckIn } from './views/profile-screen';
+import { ComicPanelGutter, ComicSpread } from './views/comic-art';
 import { HomeProfile } from './views/home-profile';
 import type { WeeklyWorkouts } from './weekly-workouts';
 import { HeatmapToggle, MuscleHeatmapCard } from './views/muscle-heatmap-card';
@@ -25,6 +26,7 @@ const editionDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'full' });
 const weekdays = new Intl.DateTimeFormat(undefined, { weekday: 'narrow' });
 const spokenDay = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
 const heatmapRanges = [{ value: 'week', label: 'This week' }, { value: 'today', label: 'Today' }] as const;
+const comicWorkoutArtwork = require('../assets/last-rep-clank.png');
 
 export function HomeScreen({ draft, profile, trainingLevel, weeklyWorkouts, onProfile, onProfileChange, trainingPlan, trainingPlanFailed, recap, progressFailed, catalog, historyRevision, workoutHeatmapFullColorSets, onWorkout, onHistory, onGraphs, onMuscleGoals, onMuscleSplit, onRetry, getScrollView }: {
   profile?: Profile;
@@ -51,6 +53,9 @@ export function HomeScreen({ draft, profile, trainingLevel, weeklyWorkouts, onPr
   const theme = useTheme();
   const { colors } = theme;
   const newspaper = theme === themes['training-times'];
+  const comic = theme === themes['last-rep'];
+  const { width, fontScale } = useWindowDimensions();
+  const splitComicPage = comic && width >= 355 && fontScale <= 1.25;
   const unit = useWeightUnit();
   const styles = useStyles();
   const heatmap = useHomeMuscleHeatmap(historyRevision);
@@ -74,39 +79,18 @@ export function HomeScreen({ draft, profile, trainingLevel, weeklyWorkouts, onPr
   }) : [];
   const trainedLabels = week.filter(({ trained }) => trained).map(({ date }) => spokenDay.format(date));
 
-  return (
-    <View style={styles.grid}>
-      {newspaper && <View style={styles.dateline}>
-        <Text style={styles.editionDate}>{editionDate.format(dateForDay(today))}</Text>
-      </View>}
-      <HomeProfile profile={profile ?? defaultProfile} training={trainingLevel}
-        streak={weeklyWorkouts?.streak} onOpen={onProfile} compact />
-
-      <Reveal change={draft ? 'resume' : 'start'} distance={16}>
-        <MotionPressable accessibilityRole="button" accessibilityLabel={draft ? `Resume workout, ${draft.name}` : 'Start workout'}
-          accessibilityHint={draft ? `${draft.setCount} ${draft.setCount === 1 ? 'set' : 'sets'} logged` : undefined}
-          onPress={onWorkout} style={[styles.start, newspaper && styles.printStart]} pressCorners={newspaper ? undefined : [28, 16]}>
-          <MaterialCommunityIcons name="dumbbell" size={25} color={colors.onPrimary} accessible={false} />
-          <View style={styles.copy}>
-            <Text style={styles.startText}>{draft ? 'Resume workout' : 'Start workout'}</Text>
-            {draft && (
-              <Text style={styles.startContext}>
-                {draft.name} · {draft.setCount} {draft.setCount === 1 ? 'set' : 'sets'} logged
-              </Text>
-            )}
-          </View>
-          <MaterialCommunityIcons name={I18nManager.isRTL ? 'arrow-left' : 'arrow-right'} size={22}
-            color={colors.onPrimary} accessible={false} />
-        </MotionPressable>
-      </Reveal>
-
-      <View style={[styles.lastWorkout, newspaper && styles.printColumn]}>
+  const storyPanels = (
+    <>
+      <View style={[styles.lastWorkout, newspaper && styles.printColumn, comic && styles.comicStoryPanel,
+        splitComicPage && styles.spreadWorkout]}>
         <MotionPressable accessibilityRole={last || canRetry ? 'button' : undefined}
           accessibilityLabel={last ? `View last workout in History. ${lastName}, ${dateFormat.format(dateForDay(last.day))}, ${last.totalSets} ${last.totalSets === 1 ? 'set' : 'sets'}`
             : canRetry ? 'Retry workout history' : undefined}
-          disabled={!last && !canRetry} onPress={last ? () => onHistory(last.day) : onRetry} style={styles.lastRow}>
+          disabled={!last && !canRetry} onPress={last ? () => onHistory(last.day) : onRetry}
+          style={[styles.lastRow, splitComicPage && styles.spreadLastRow]}>
           <View style={styles.copy}>
-            <Text accessibilityRole="header" style={[styles.sectionTitle, newspaper && styles.kicker]}>Last workout</Text>
+            <Text accessibilityRole="header" style={[styles.sectionTitle, newspaper && styles.kicker, comic && styles.comicHeading,
+              splitComicPage && styles.spreadHeading]}>Last workout</Text>
             {last ? (
               <>
                 <Text style={[styles.lastName, newspaper && styles.headline]}>{lastName}</Text>
@@ -118,39 +102,48 @@ export function HomeScreen({ draft, profile, trainingLevel, weeklyWorkouts, onPr
               <Text style={styles.detail}>{canRetry ? 'Couldn’t load workouts. Tap to retry.' : recap ? 'Your first workout will show here.' : 'Loading…'}</Text>
             )}
           </View>
-          {(last || canRetry) && <RowChevron />}
+          {(last || canRetry) && !splitComicPage && <RowChevron />}
         </MotionPressable>
         {record && recordDay && (
           <>
-            <View style={styles.divider} />
-            <HomeShortcut icon="trophy-outline" title="Recent PR" featured={newspaper}
+            <View style={[styles.divider, splitComicPage && styles.spreadDivider]} />
+            <HomeShortcut icon="trophy-outline" title="Recent PR" featured={newspaper} compact={splitComicPage}
               description={`${exerciseName(record.exerciseId, catalog)} · ${formatWeight(record.weightKg, unit)} × ${record.reps} · ${record.kind === 'strength' ? 'Strength PR' : 'Weight PR'}`}
               onPress={() => onHistory(recordDay)} />
           </>
         )}
       </View>
 
+      {comic && !splitComicPage && <ComicPanelGutter />}
+
       <MotionPressable accessibilityRole="button"
-        accessibilityLabel={`Open workout calendar. ${calendarSummary}${newspaper && goalMet ? '. Weekly goal met' : ''}${trainedLabels.length ? `. Trained on ${trainedLabels.join(', ')}` : ''}`}
+        accessibilityLabel={`Open workout calendar. ${calendarSummary}${(newspaper || comic) && goalMet ? '. Weekly goal met' : ''}${trainedLabels.length ? `. Trained on ${trainedLabels.join(', ')}` : ''}`}
         onPress={() => onHistory(training?.trainingDays.at(-1) ?? today)}
-        style={[styles.calendar, newspaper && styles.printCalendar]}>
+        style={[styles.calendar, newspaper && styles.printCalendar, comic && styles.comicCalendar,
+          splitComicPage && styles.spreadCalendar]}>
         <View style={styles.calendarRow}>
-          <MaterialCommunityIcons name="calendar-week-outline" size={22} color={colors.primary} accessible={false} />
+          {!splitComicPage && <MaterialCommunityIcons name="calendar-week-outline" size={22} color={colors.primary} accessible={false} />}
           <View style={styles.copy}>
-            <Text style={[styles.rowTitle, newspaper && styles.newspaperRowTitle]}>{newspaper ? 'The training week' : 'Calendar'}</Text>
-            <Text style={styles.detail}>{calendarSummary}</Text>
+            <Text style={[styles.rowTitle, newspaper && styles.newspaperRowTitle, comic && styles.comicHeading]}>
+              {newspaper || comic ? 'The training week' : 'Calendar'}
+            </Text>
+            <Text style={styles.detail}>{splitComicPage && weeklyWorkouts
+              ? `${weeklyWorkouts.thisWeek} of ${weeklyWorkouts.goal} training days`
+              : calendarSummary}</Text>
             {newspaper && goalMet && <Text style={styles.goalStamp}>Weekly goal met</Text>}
+            {comic && goalMet && <Text style={styles.comicGoal}>Goal met!</Text>}
           </View>
-          <RowChevron />
+          {!splitComicPage && <RowChevron />}
         </View>
         {!!week.length && (
-          <View style={styles.days} accessible={false} aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <View style={[styles.days, splitComicPage && styles.spreadDays]} accessible={false} aria-hidden
+            accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
             {week.map(({ key, date, trained }) => (
               <View key={key} style={styles.day}>
                 <View style={styles.dayMarker}>
                   {trained ? (
-                    <View style={styles.dayTrained}>
-                      <MaterialCommunityIcons name="check" size={13} color={colors.onPrimary} accessible={false} />
+                    <View style={[styles.dayTrained, splitComicPage && styles.spreadDayTrained]}>
+                      <MaterialCommunityIcons name="check" size={splitComicPage ? 10 : 13} color={colors.onPrimary} accessible={false} />
                     </View>
                   ) : <View style={styles.dayUntrained} />}
                 </View>
@@ -160,16 +153,60 @@ export function HomeScreen({ draft, profile, trainingLevel, weeklyWorkouts, onPr
           </View>
         )}
       </MotionPressable>
+    </>
+  );
+  const profilePanel = <HomeProfile profile={profile ?? defaultProfile} training={trainingLevel}
+    streak={weeklyWorkouts?.streak} onOpen={onProfile} compact />;
+
+  return (
+    <View style={[styles.grid, comic && styles.comicPage]}>
+      {newspaper && <View style={styles.dateline}>
+        <Text style={styles.editionDate}>{editionDate.format(dateForDay(today))}</Text>
+      </View>}
+      {comic ? <View style={[styles.comicPanel, styles.comicProfile]}>{profilePanel}</View> : profilePanel}
+
+      <Reveal change={draft ? 'resume' : 'start'} distance={16}>
+        <MotionPressable accessibilityRole="button" accessibilityLabel={draft ? `Resume workout, ${draft.name}` : 'Start workout'}
+          accessibilityHint={draft ? `${draft.setCount} ${draft.setCount === 1 ? 'set' : 'sets'} logged` : undefined}
+          onPress={onWorkout} style={[styles.start, newspaper && styles.printStart, comic && styles.comicStart]}
+          pressCorners={newspaper || comic ? undefined : [28, 16]}>
+          {!comic && <MaterialCommunityIcons name="dumbbell" size={25} color={colors.onPrimary} accessible={false} />}
+          <View style={styles.copy}>
+            <Text style={[styles.startText, comic && styles.comicAction]}>{draft ? 'Resume workout' : 'Start workout'}</Text>
+            {draft && (
+              <Text style={styles.startContext}>
+                {draft.name} · {draft.setCount} {draft.setCount === 1 ? 'set' : 'sets'} logged
+              </Text>
+            )}
+            {comic && <MaterialCommunityIcons name={I18nManager.isRTL ? 'arrow-left' : 'arrow-right'} size={24}
+              color={colors.chartAccent} accessible={false} aria-hidden />}
+          </View>
+          {comic ? (
+            <View style={styles.comicWorkoutArt} pointerEvents="none" aria-hidden>
+              <Image source={comicWorkoutArtwork} resizeMode="contain" accessible={false} style={styles.comicWorkoutImage} />
+            </View>
+          ) : (
+            <MaterialCommunityIcons name={I18nManager.isRTL ? 'arrow-left' : 'arrow-right'} size={22}
+              color={colors.onPrimary} accessible={false} />
+          )}
+        </MotionPressable>
+      </Reveal>
+
+      {comic ? <View style={[styles.comicPanel, splitComicPage && styles.comicSpread]}>
+        {splitComicPage && <ComicSpread />}
+        {storyPanels}
+      </View> : storyPanels}
 
       {profile && <WeeklyCheckIn profile={profile} onChange={onProfileChange} />}
 
-      <View style={[styles.shortcuts, newspaper && styles.printColumn]}>
-        <HomeShortcut icon="chart-line" title="Graphs" onPress={onGraphs} />
-        <View style={styles.divider} />
-        <HomeShortcut icon="target" title="Weekly muscle goals"
+      <View style={[styles.shortcuts, newspaper && styles.printColumn, comic && styles.comicPanel,
+        splitComicPage && styles.comicShortcutStrip]}>
+        <HomeShortcut icon="chart-line" title="Graphs" onPress={onGraphs} tile={splitComicPage ? 'blue' : undefined} />
+        {!splitComicPage && <View style={styles.divider} />}
+        <HomeShortcut icon="target" title="Weekly muscle goals" tile={splitComicPage ? 'yellow' : undefined}
           description={trainingCoverageStatus(trainingPlan, trainingPlanFailed)} onPress={onMuscleGoals} />
-        <View style={styles.divider} />
-        <HomeShortcut icon="chart-donut" title="Muscle split" onPress={onMuscleSplit} />
+        {!splitComicPage && <View style={styles.divider} />}
+        <HomeShortcut icon="chart-donut" title="Muscle split" onPress={onMuscleSplit} tile={splitComicPage ? 'paper' : undefined} />
       </View>
 
       <MuscleHeatmapCard title="Muscle heatmap" getScrollView={getScrollView} compact catalog={catalog} counts={heatmap.result.data}
@@ -189,30 +226,34 @@ function RowChevron() {
     color={colors.onSurfaceVariant} accessible={false} />;
 }
 
-function HomeShortcut({ icon, title, description, featured, onPress }: {
+function HomeShortcut({ icon, title, description, featured, compact, tile, onPress }: {
   icon: ComponentProps<typeof MaterialCommunityIcons>['name'];
   title: string;
   description?: string;
   featured?: boolean;
+  compact?: boolean;
+  tile?: 'blue' | 'yellow' | 'paper';
   onPress: () => void;
 }) {
   const styles = useStyles();
   const { colors } = useTheme();
   return (
     <MotionPressable accessibilityRole="button" accessibilityLabel={description ? `${title}. ${description}` : title}
-      onPress={onPress} style={styles.shortcut}>
-      <MaterialCommunityIcons name={icon} size={22} color={featured ? colors.chartLine : colors.primary} accessible={false} />
+      onPress={onPress} style={[styles.shortcut, compact && styles.spreadShortcut, tile && styles.comicTile,
+        tile && { backgroundColor: tile === 'blue' ? colors.surfaceHigh : tile === 'yellow' ? colors.tertiaryContainer : colors.surfaceContainer }]}>
+      {!compact && <MaterialCommunityIcons name={icon} size={22} color={featured ? colors.chartLine : colors.primary} accessible={false} />}
       <View style={styles.copy}>
-        <Text style={[styles.rowTitle, featured && styles.kicker]}>{title}</Text>
+        <Text style={[styles.rowTitle, featured && styles.kicker, !!tile && styles.comicTileTitle]}>{title}</Text>
         {description && <Text style={styles.detail}>{description}</Text>}
       </View>
-      <RowChevron />
+      {!compact && !tile && <RowChevron />}
     </MotionPressable>
   );
 }
 
 const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   grid: { gap: 14, paddingTop: 5, paddingBottom: 4 },
+  comicPage: { gap: 9, paddingTop: 0 },
   dateline: { borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.onSurface, paddingVertical: 5, marginTop: -10 },
   editionDate: { color: colors.onSurfaceVariant, textAlign: 'center', fontSize: 12, fontWeight: '700', letterSpacing: 1, textTransform: 'uppercase' },
   start: { minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16,
@@ -221,6 +262,30 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   startText: { color: colors.onPrimary, fontSize: 18, fontWeight: '800' },
   startContext: { color: colors.onPrimary, fontSize: 13 },
   printStart: { borderRadius: 2 },
+  comicStart: { borderRadius: 0, borderWidth: 2, borderColor: colors.onSurface, minHeight: 148,
+    gap: 8, paddingEnd: 10, boxShadow: 'none', overflow: 'hidden' },
+  comicAction: { fontSize: 27, fontStyle: 'italic', fontWeight: '900', textTransform: 'uppercase' },
+  comicWorkoutArt: { width: '48%', aspectRatio: 16 / 9 },
+  comicWorkoutImage: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
+  comicPanel: { borderRadius: 2, borderWidth: 2, borderColor: colors.onSurface,
+    backgroundColor: colors.surfaceContainer, boxShadow: 'none' },
+  comicStoryPanel: { borderRadius: 0, boxShadow: 'none' },
+  comicSpread: { flexDirection: 'row', backgroundColor: colors.surface },
+  spreadWorkout: { flex: 1, minWidth: 0, paddingEnd: 21, backgroundColor: 'transparent' },
+  spreadHeading: { fontSize: 16 },
+  spreadLastRow: { paddingHorizontal: 10, paddingVertical: 10, minHeight: 60 },
+  spreadDivider: { marginHorizontal: 10 },
+  spreadShortcut: { paddingHorizontal: 10, paddingVertical: 8 },
+  spreadCalendar: { flex: 1, minWidth: 0, paddingStart: 25, paddingEnd: 8, paddingTop: 16,
+    justifyContent: 'center', backgroundColor: 'transparent' },
+  spreadDays: { paddingStart: 0, paddingEnd: 0, gap: 1, marginTop: 5 },
+  spreadDayTrained: { width: 13, height: 13, borderRadius: 7 },
+  comicProfile: { backgroundColor: colors.secondaryContainer, paddingVertical: 6, paddingHorizontal: 10 },
+  comicHeading: { fontStyle: 'italic', fontWeight: '900', textTransform: 'uppercase' },
+  comicCalendar: { paddingVertical: 12, backgroundColor: colors.surfaceHigh },
+  comicGoal: { alignSelf: 'flex-start', color: colors.onTertiaryContainer, backgroundColor: colors.tertiaryContainer,
+    borderWidth: 1.5, borderColor: colors.onSurface, marginTop: 4, paddingHorizontal: 7, paddingVertical: 2,
+    fontSize: 12, fontWeight: '900', fontStyle: 'italic', textTransform: 'uppercase' },
   lastWorkout: { borderRadius: 24, backgroundColor: colors.surfaceContainer, boxShadow: depth.compact },
   printColumn: { borderRadius: 0, borderTopWidth: 2, borderBottomWidth: 1, borderColor: colors.outline, boxShadow: 'none', backgroundColor: colors.surface },
   lastRow: { minHeight: 76, flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16 },
@@ -244,6 +309,9 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   dayLabel: { color: colors.onSurfaceVariant, fontSize: 12, fontWeight: '600' },
   dayLabelTrained: { color: colors.onSurface, fontWeight: '800' },
   shortcuts: { borderRadius: 24, backgroundColor: colors.surfaceContainer, boxShadow: depth.recessed, paddingVertical: 3 },
+  comicShortcutStrip: { flexDirection: 'row', gap: 2, paddingVertical: 0, backgroundColor: colors.onSurface },
+  comicTile: { flex: 1, minWidth: 0, alignItems: 'flex-start', flexDirection: 'column', gap: 5, padding: 8, minHeight: 90 },
+  comicTileTitle: { fontSize: 14, fontWeight: '900', fontStyle: 'italic' },
   shortcut: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 9 },
   rowTitle: { color: colors.onSurface, fontSize: 16, fontWeight: '700' },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.outlineVariant, marginHorizontal: 16 },

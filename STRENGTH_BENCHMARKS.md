@@ -2,18 +2,22 @@
 
 ## Current gym strength ranks
 
-GymTracker bundles the bench press, squat, and deadlift bodyweight brackets from the [GymStreak training data study](https://www.gymstreak.com/research/strength-standards) as `gymstreak-2026-v1`. Source: GymStreak (2026), `b5_strength_standards.csv`, data through September 29, 2026, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). GymTracker transcribes the estimated-max cutoffs in kg and maps them to its own divisions.
+GymTracker bundles the bench press, squat, and deadlift bodyweight brackets from the [GymStreak training data study](https://www.gymstreak.com/research/strength-standards) as `gymstreak-2026-v2`. Source: GymStreak (2026), `b5_strength_standards.csv`, data through September 29, 2026, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). GymTracker transcribes the estimated-max cutoffs in kg and maps them to its own divisions.
 
 The reference group is adult GymStreak app users who logged the lift. Each weight-and-sex bracket represents at least 100 lifters. GymTracker uses the published 10 kg bodyweight brackets without extrapolating missing rows. Age establishes adult eligibility. The source's age breakdowns are separate from its weight brackets. The source estimates each lifter's best working set of 1–10 reps with Epley, including singles. GymTracker uses that same formula for these ranks. The study's 20 kg minimum logged bar weight can bias some lower cutoffs upward, and its bodyweight comes from the user's latest profile. GymTracker scores using the lifter's bodyweight captured for the workout.
 
-| Published anchor | First division |
+| Reference point | First division |
 | --- | --- |
 | 25th percentile | Silver IV |
 | 50th percentile | Gold IV |
-| 75th percentile | Emerald IV |
-| 90th percentile | Challenger |
+| 75th percentile | Platinum II |
+| 90th percentile | Emerald II |
+| 1.15 × the 90th-percentile load | Diamond IV |
+| 1.50 × the 90th-percentile load | Master |
+| 1.85 × the 90th-percentile load | Grandmaster |
+| 2.25 × the 90th-percentile load | Challenger |
 
-Between anchors, GymTracker interpolates division thresholds in kilograms. Divisions below the 25th-percentile anchor are game milestones. The next target is an eligible set at the same load when it can be reached in up to 10 reps, or a rounded-up load at the same rep count. Each group shows the highest earned current division on a qualifying lift. For lifts outside the benchmark set, Progress offers a personal target based on the user's working sets. All calculations run offline.
+Between anchors, GymTracker interpolates division thresholds in kilograms. Divisions below the 25th percentile and above the 90th percentile use game milestones. The next target is an eligible set at the same load when it can be reached in up to 10 reps, or a rounded-up load at the same rep count. The profile shows the highest current division earned for each lift. It recalculates qualifying `gymstreak-2026-v1` sets from the saved comparison details. History displays the original workout result with a legacy label. For lifts outside the benchmark set, Progress offers a personal target based on the user's working sets. All calculations run offline.
 
 ## Legacy competition strength ranks
 

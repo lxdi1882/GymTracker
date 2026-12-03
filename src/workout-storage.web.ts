@@ -2,7 +2,7 @@ import { normalizePreferences, type AppPreferences } from './app-preferences.ts'
 import { checkOpenRoutineSlot, checkRoutine, comparableRoutineHistory, resolveRoutinePlan, sessionPlan, routineProfile, completedRoutineExercises, createUnplannedWorkout, swapRoutineExercise, upsertRoutine, type Routine, type RoutineSession, type WorkoutFinishOptions } from './routines.ts';
 import { muscleStrengthProgress, workoutMuscleProgress, workoutStrengthRows } from './strength-rank.ts';
 import { highlightSet, trainingDay, type HistoryDay, type HistorySession, type HistoryWorkout, type HomeTrainingHistory } from './history.ts';
-import { estimateStrength, liftPlotSlots, liftRangeStart, liftTrendLimit, type LiftMetric, type LiftPerformance, type LiftPerformancePoint, type LiftRange, type LiftRecords, type LiftTrendPoint, weekBoundaries, weeklyProgress, type StrengthChange, type StrengthRecord } from './progression.ts';
+import { estimateStrength, liftPlotSlots, liftRangeStart, liftTrendLimit, pinPerformanceScore, type LiftMetric, type LiftPerformance, type LiftPerformancePoint, type LiftRange, type LiftRecords, type LiftTrendPoint, weekBoundaries, weeklyProgress, type StrengthChange, type StrengthRecord } from './progression.ts';
 import { careerRank, compareWorkoutOrder, rankedSummary, rankHistoryFromWorkouts, rankLift, trainingLevel, type RankedDetail } from './ranking.ts';
 import { checkFrequency, defaultFocus, isSplit, muscleGoalGains, normalizeMuscleGoals, weeklyMuscleProgress, type CoverageRow, type Muscle, type PlanContext, type SavedGoals, type Split, type TrainingFocus } from './training-plan.ts';
 import { exercises, namedMachine, type Exercise } from './exercises.ts';
@@ -407,7 +407,8 @@ export async function loadLiftPerformance(exerciseId: string, metric: LiftMetric
     let best: LiftPerformancePoint | undefined;
     for (const set of sets) {
       if (metric === 'pin' ? set.pinLevel === undefined : set.pinLevel !== undefined) continue;
-      const value = metric === 'pin' ? set.pinLevel! : metric === 'strength' ? estimateStrength(set) : metric === 'reps' ? set.reps : set.weightKg;
+      const value = metric === 'pin' ? pinPerformanceScore(set.pinLevel!, set.reps)
+        : metric === 'strength' ? estimateStrength(set) : metric === 'reps' ? set.reps : set.weightKg;
       if (value !== null && (!best || value > best.value || (metric === 'pin' && value === best.value && set.reps > best.reps))) {
         best = {
           id: workout.id, completedAt: workout.completedAt, day: workoutDay(workout),

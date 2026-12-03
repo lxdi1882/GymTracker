@@ -7,7 +7,7 @@ import type { WorkoutHeatmapFullColorSets } from '../app-preferences';
 import type { Exercise } from '../exercises';
 import { Disclosure, MotionPressable, ReducedMotion, Reveal } from '../motion';
 import { heatmapOpacity, heatmapProgress, heatmapRegions, muscleHeatmap, weeklyHeatmapSetTarget, type HeatmapCounts, type HeatmapRegion } from '../muscle-heatmap';
-import { createThemedStyles, useTheme } from '../theme';
+import { createThemedStyles, themes, useTheme } from '../theme';
 
 import { bodyViews } from './muscle-heatmap-anatomy';
 import { revealScrollAnchor } from './scroll-view-anchor';
@@ -123,7 +123,9 @@ export function MuscleHeatmapCard({ title, counts, catalog, compact = false, wee
   onRetry?: () => void;
   getScrollView: () => ComponentRef<typeof ScrollView> | null | undefined;
 }) {
-  const { colors } = useTheme();
+  const theme = useTheme();
+  const { colors } = theme;
+  const comicHomePanel = compact && theme === themes['last-rep'];
   const styles = useStyles();
   const { width, height, fontScale } = useWindowDimensions();
   const single = width < 480;
@@ -192,9 +194,9 @@ export function MuscleHeatmapCard({ title, counts, catalog, compact = false, wee
   );
 
   return (
-    <View style={styles.card}>
+    <View style={[styles.card, comicHomePanel && styles.comicPanel]}>
       <View style={styles.header}>
-        <Text accessibilityRole="header" style={styles.title}>{title}</Text>
+        <Text accessibilityRole="header" style={[styles.title, comicHomePanel && styles.comicTitle]}>{title}</Text>
         {controls}
       </View>
       {onRetry && (
@@ -255,6 +257,8 @@ export function MuscleHeatmapCard({ title, counts, catalog, compact = false, wee
 
 const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   card: { borderRadius: 24, padding: 14, gap: 7, backgroundColor: colors.surfaceContainer, boxShadow: depth.compact },
+  comicPanel: { borderRadius: 2, borderWidth: 2, borderColor: colors.onSurface, boxShadow: 'none' },
+  comicTitle: { fontStyle: 'italic', fontWeight: '900', textTransform: 'uppercase' },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', columnGap: 8 },
   title: { color: colors.onSurface, fontSize: 18, fontWeight: '800', flexShrink: 1 },
   caption: { color: colors.onSurfaceVariant, fontSize: 13, fontWeight: '600' },

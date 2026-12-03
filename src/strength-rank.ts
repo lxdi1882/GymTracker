@@ -1,4 +1,5 @@
 import { estimateStrength } from './progression.ts';
+import { hasStrengthRank } from './workout-results.ts';
 import type { WorkoutSet } from './workout.ts';
 
 const groups = {
@@ -71,8 +72,8 @@ export function rankedSetEstimate(exerciseId: string, set: WorkoutSet) {
 }
 
 export function liftStrengthRank(exerciseId: string, estimateKg: number) {
+  if (!hasStrengthRank(exerciseId) || !Number.isFinite(estimateKg) || estimateKg <= 0) return null;
   const benchmark = benchmarks[exerciseId];
-  if (!benchmark || !Number.isFinite(estimateKg) || estimateKg <= 0) return null;
   const score = estimateKg / benchmark.referenceKg * 100;
   const rank = leagueRank(score);
   return { score, ...rank, nextEstimateKg: rank.next ? rank.next.score / 100 * benchmark.referenceKg : null };
@@ -90,12 +91,14 @@ export function muscleStrengthProgress(rows: readonly ExerciseDayStrength[], inc
   const dayScores = new Map<string, Map<Subgroup, number>>();
   const liftBests = new Map<string, number>();
   for (const { day, exerciseId, estimateKg } of rows) {
-    const rank = liftStrengthRank(exerciseId, estimateKg);
-    if (!rank) continue;
-    liftBests.set(exerciseId, Math.max(liftBests.get(exerciseId) ?? 0, estimateKg));
-    const { subgroup } = benchmarks[exerciseId];
+    const benchmark = Object.hasOwn(benchmarks, exerciseId) ? benchmarks[exerciseId] : undefined;
+    if (!benchmark || !Number.isFinite(estimateKg) || estimateKg <= 0) continue;
+    if (hasStrengthRank(exerciseId)) {
+      liftBests.set(exerciseId, Math.max(liftBests.get(exerciseId) ?? 0, estimateKg));
+    }
+    const { subgroup, referenceKg } = benchmark;
     const scores = dayScores.get(day) ?? new Map<Subgroup, number>();
-    scores.set(subgroup, Math.max(scores.get(subgroup) ?? 0, rank.score));
+    scores.set(subgroup, Math.max(scores.get(subgroup) ?? 0, estimateKg / referenceKg * 100));
     dayScores.set(day, scores);
   }
 

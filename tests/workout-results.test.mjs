@@ -193,6 +193,24 @@ test('Gold uses the published median, and the displayed next set reaches a highe
   assert.equal(performanceBadge(bench, { ...set(50, 8), isWarmup: true }, context), null);
 });
 
+test('the recalibrated bench ladder makes 100 kg Emerald and reuses saved gym performances', () => {
+  const comparison = { ...context, bodyweightKg: 75 };
+  const workout = session(exercise(bench, [set(100, 1)]));
+  const assessment = assessWorkout(workout, [], [], comparison, 1, true, 'gymstreak-2026-v1');
+  const saved = { ...workout, assessment };
+
+  assert.equal(assessment.badgeChanges[0].name, 'Challenger');
+  const [rank] = badgesFromHistory([saved]);
+  assert.equal(rank.name, 'Emerald I');
+  assert.equal(rank.next.name, 'Diamond IV');
+  assert.equal(performanceBadge(bench, rank.next, comparison).name, rank.next.name);
+  assert.equal(performanceBadge(bench, set(209, 1), comparison).name, 'Grandmaster');
+  assert.equal(performanceBadge(bench, set(209.5, 1), comparison).name, 'Challenger');
+
+  const following = { ...workout, completedAt: new Date(Date.parse(workout.completedAt) + 86_400_000).toISOString() };
+  assert.deepEqual(assessWorkout(following, [saved], [], comparison, 2, true).badgeChanges, []);
+});
+
 test('legacy ranks stay separate and unbenchmarked lifts still get personal targets', () => {
   const workout = session(exercise(bench, [set(98, 1)]),
     exercise('incline-dumbbell-press', [set(25, 8), set(20, 10)]),

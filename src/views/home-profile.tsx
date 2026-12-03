@@ -20,7 +20,7 @@ function TrainingLevelRing({ training, compact }: { training?: TrainingLevel; co
   const days = training?.days ?? 0;
   const total = training ? days + training.daysToNext : 5;
   const fraction = days / total;
-  const size = compact ? 68 : 92;
+  const size = compact ? 68 : 76;
 
   useLayoutEffect(() => {
     if (reduced) {
@@ -39,18 +39,20 @@ function TrainingLevelRing({ training, compact }: { training?: TrainingLevel; co
       accessibilityLabel={training ? `Training level ${training.level}` : 'Training level'}
       aria-valuemin={training ? 0 : undefined} aria-valuemax={training ? total : undefined} aria-valuenow={training?.days}
       aria-valuetext={training ? `${days} of ${total} training days toward level ${training.level + 1}` : undefined}>
-      <View style={[styles.ring, { width: size, height: size }, compact && styles.compactRing]}>
+      <View style={[styles.ring, { width: size, height: size, borderRadius: size / 2 }]}>
         <Svg width={size} height={size} viewBox="0 0 92 92" style={StyleSheet.absoluteFill} aria-hidden>
-          <Circle cx={46} cy={46} r={radius} stroke={compact ? colors.outlineVariant : colors.chartGrid} strokeWidth={6} fill="none" />
+          <Circle cx={46} cy={46} r={radius} stroke={colors.outlineVariant} strokeWidth={6} fill="none" />
           <AnimatedCircle cx={46} cy={46} r={radius} origin="46, 46" rotation={-90}
-            stroke={compact ? colors.primary : colors.chartAccent} strokeWidth={6} strokeLinecap="round" fill="none"
+            stroke={colors.primary} strokeWidth={6} strokeLinecap="round" fill="none"
             strokeDasharray={[circumference, circumference]}
             strokeDashoffset={progress.interpolate({ inputRange: [0, 1], outputRange: [circumference, 0] })} />
         </Svg>
         <Text style={[styles.levelLabel, compact && styles.compactLevelLabel]} maxFontSizeMultiplier={1.4}>Level</Text>
         <Text style={[styles.levelValue, compact && styles.compactLevelValue]} maxFontSizeMultiplier={1.4}>{training?.level ?? '—'}</Text>
       </View>
-      {training && !compact && <Text style={styles.levelHint}>{training.daysToNext} {training.daysToNext === 1 ? 'day' : 'days'} to Level {training.level + 1}</Text>}
+      {training && !compact && <Text style={styles.levelHint}>
+        {training.daysToNext} {training.daysToNext === 1 ? 'day' : 'days'} to Level{'\u00a0'}{training.level + 1}
+      </Text>}
     </View>
   );
 }
@@ -71,7 +73,7 @@ export function HomeProfile({ profile, training, streak, onOpen, actionLabel, co
     <Reveal change="profile" distance={9} style={compact ? undefined : styles.card}>
       <View style={styles.header}>
         <MotionPressable accessibilityRole="button" accessibilityLabel={streakLabel ? `${profileLabel}. ${streakLabel}` : profileLabel}
-          onPress={onOpen} style={compact ? styles.compactProfile : styles.profile}>
+          onPress={onOpen} pressCorners={compact ? undefined : [24, 16]} style={compact ? styles.compactProfile : styles.profile}>
           <View style={styles.identity}>
             <View style={[styles.avatar, compact && styles.compactAvatar]} aria-hidden>
               {profile.photo ? <Image source={{ uri: profile.photo }} style={[styles.photo, compact && styles.compactPhoto]} accessible={false} />
@@ -94,34 +96,32 @@ export function HomeProfile({ profile, training, streak, onOpen, actionLabel, co
 }
 
 const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
-  card: { borderRadius: 30, backgroundColor: colors.chartSurface, padding: 16, boxShadow: depth.raised },
+  card: { borderRadius: 30, backgroundColor: colors.surfaceContainer, padding: 16, boxShadow: depth.raised },
   header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   profile: { flexGrow: 1, flexBasis: '54%', minWidth: 120, gap: 8 },
   identity: { flexDirection: 'row', alignItems: 'center', gap: 11 },
   avatar: {
-    width: 52, height: 52, borderRadius: 26, borderWidth: 2, borderColor: colors.chartLine,
-    backgroundColor: colors.primaryContainer, alignItems: 'center', justifyContent: 'center',
+    width: 76, height: 76, borderRadius: 38, borderWidth: 2, borderColor: colors.outlineVariant,
+    backgroundColor: colors.surfaceContainer, boxShadow: depth.compact, alignItems: 'center', justifyContent: 'center',
   },
   compactProfile: { flex: 1, minWidth: 104, minHeight: 48, justifyContent: 'center' },
-  compactAvatar: { width: 68, height: 68, borderRadius: 34, borderColor: colors.outlineVariant,
-    backgroundColor: colors.surfaceContainer, boxShadow: depth.compact },
-  initial: { color: colors.onPrimaryContainer, fontSize: 25, fontWeight: '900' },
-  compactInitial: { color: colors.onSurface, fontSize: 30 },
+  compactAvatar: { width: 68, height: 68, borderRadius: 34 },
+  initial: { color: colors.onSurface, fontSize: 34, fontWeight: '900' },
+  compactInitial: { fontSize: 30 },
   identityCopy: { flexShrink: 1, gap: 3 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  photo: { width: 48, height: 48, borderRadius: 24 },
+  photo: { width: 72, height: 72, borderRadius: 36 },
   compactPhoto: { width: 64, height: 64, borderRadius: 32 },
-  profileLink: { color: colors.chartAccent, fontSize: 14, fontWeight: '700' },
-  name: { color: colors.chartInk, fontSize: 25, fontWeight: '900', flexShrink: 1 },
+  profileLink: { color: colors.primary, fontSize: 14, fontWeight: '700' },
+  name: { color: colors.onSurface, fontSize: 25, fontWeight: '900', flexShrink: 1 },
   streak: { color: colors.onSurfaceVariant, fontSize: 13, fontWeight: '600' },
   compactName: { color: colors.onSurface, fontSize: 18 },
-  level: { width: 104, gap: 4, alignItems: 'center' },
+  level: { width: 88, gap: 4, alignItems: 'center' },
   compactLevel: { width: 68 },
-  ring: { alignItems: 'center', justifyContent: 'center' },
-  compactRing: { borderRadius: 34, backgroundColor: colors.surfaceContainer, boxShadow: depth.recessed },
-  levelLabel: { color: colors.chartLine, fontSize: 11, fontWeight: '700' },
-  levelValue: { color: colors.chartInk, fontSize: 28, fontWeight: '900', fontVariant: ['tabular-nums'] },
-  compactLevelLabel: { color: colors.onSurfaceVariant, fontSize: 10 },
-  compactLevelValue: { color: colors.onSurface, fontSize: 22, lineHeight: 24 },
-  levelHint: { color: colors.chartInk, fontSize: 12, fontWeight: '600', textAlign: 'center' },
+  ring: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceContainer, boxShadow: depth.recessed },
+  levelLabel: { color: colors.onSurfaceVariant, fontSize: 11, fontWeight: '700' },
+  levelValue: { color: colors.onSurface, fontSize: 24, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  compactLevelLabel: { fontSize: 10 },
+  compactLevelValue: { fontSize: 22, lineHeight: 24 },
+  levelHint: { color: colors.onSurfaceVariant, fontSize: 12, fontWeight: '600', textAlign: 'center' },
 }));

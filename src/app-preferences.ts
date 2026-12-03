@@ -14,6 +14,7 @@ export const themeChoices = [
   { value: 'cyberpunk', label: 'Cyberpunk' },
   { value: 'paper', label: 'Paper' },
   { value: 'training-times', label: 'The Training Times' },
+  { value: 'last-rep', label: 'Last Rep!' },
 ] as const;
 
 export type ThemeChoice = (typeof themeChoices)[number]['value'];

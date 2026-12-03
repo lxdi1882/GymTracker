@@ -4,7 +4,7 @@ import { namedMachine, type Exercise, type ExerciseInput } from '../exercises.ts
 import { shiftMonth, trainingDay as localDay, type HistoryDay, type HistoryLift, type HistorySession, type HistoryWorkout, type HomeTrainingHistory } from '../history.ts';
 import { defaultWeeklyWorkoutGoal, isWeeklyWorkoutGoal, scheduleWorkoutGoal, summarizeWeeklyWorkouts, type WeeklyWorkoutGoals } from '../weekly-workouts.ts';
 import {
-  liftPlotSlots, liftRangeStart, liftTrendLimit, weekBoundaries, weeklyProgress,
+  liftPlotSlots, liftRangeStart, liftTrendLimit, pinScoreRepScale, weekBoundaries, weeklyProgress,
   type ExerciseBaseline, type LiftMetric, type LiftPerformance, type LiftPerformancePoint,
   type LiftRange, type LiftRecords, type LiftTrendPoint, type StrengthChange, type StrengthRecord,
 } from '../progression.ts';
@@ -883,7 +883,8 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
     getLiftPerformance: (exerciseId: string, metric: LiftMetric, range: LiftRange, focusId?: string) => queued(async (): Promise<LiftPerformance> => {
       const now = clock();
       const start = liftRangeStart(now, range);
-      const value = metric === 'strength' ? strengthScore : metric === 'reps' ? 'e.reps' : metric === 'pin' ? 'e.pin_level' : 'e.weight_kg';
+      const value = metric === 'pin' ? `e.pin_level * (${pinScoreRepScale}.0 + e.reps) / ${pinScoreRepScale}`
+        : metric === 'strength' ? strengthScore : metric === 'reps' ? 'e.reps' : 'e.weight_kg';
       const rows = await db.all<Omit<LiftPerformancePoint, 'pinLevel'> & { sessionCount: number; pinLevel: number | null }>(`
         WITH ranked AS (
           SELECT s.id, s.completed_at AS completedAt, s.training_day AS day,

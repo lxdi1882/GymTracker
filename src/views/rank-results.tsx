@@ -6,7 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type { WorkoutHeatmapFullColorSets } from '../app-preferences';
 import { exerciseName, type Exercise } from '../exercises';
 import { MotionSheet } from '../motion-sheet';
-import { MotionPressable, ReducedMotion, motion, nativeMotion } from '../motion';
+import { MotionPressable, ReducedMotion, Reveal, motion, nativeMotion } from '../motion';
 import { workoutHeatmapCounts } from '../muscle-heatmap';
 import type { TrainingLevel } from '../ranking';
 import { describeBadgeTarget, describeHighlight, describeSessionGrade, describeWorkingSet, type SessionResult } from '../workout-results';
@@ -14,6 +14,7 @@ import { useWeightUnit } from '../weight-unit-context';
 import { formatWeight } from '../weight-units';
 import { createThemedStyles, newspaperSerif, themes, useTheme } from '../theme';
 import { formatSessionMinutes, workingVolume } from '../workout';
+import { ComicBurst, ComicHalftone } from './comic-art';
 import { MuscleGoalReveal } from './muscle-goal-reveal';
 import { MuscleHeatmapCard } from './muscle-heatmap-card';
 import { WorkoutSetReplay, type ReplayVolume } from './workout-set-replay';
@@ -205,6 +206,7 @@ export function SessionResults({ result, catalog, workoutHeatmapFullColorSets, o
   const theme = useTheme();
   const { colors } = theme;
   const newspaper = theme === themes['training-times'];
+  const comic = theme === themes['last-rep'];
   const styles = useStyles();
   const unit = useWeightUnit();
   const reduced = useContext(ReducedMotion);
@@ -239,6 +241,9 @@ export function SessionResults({ result, catalog, workoutHeatmapFullColorSets, o
   const badgeTarget = featuredBadge && describeBadgeTarget(featuredBadge, unit);
   const highlights = [...result.highlights].sort((a, b) => Number(a.kind === 'weight') - Number(b.kind === 'weight'));
   const featuredRecord = highlights[0];
+  const comicRecord = comic
+    ? highlights.find(({ kind }) => kind === 'weight' || kind === 'pin') ?? featuredRecord
+    : undefined;
   const firstWorking = result.workout.exercises.find(({ sets }) => sets.some((set) => !set.isWarmup));
   const firstLiftSets = firstWorking?.sets.filter((set) => !set.isWarmup).length ?? 0;
   const name = (id: string) => exerciseName(id, catalog);
@@ -250,6 +255,9 @@ export function SessionResults({ result, catalog, workoutHeatmapFullColorSets, o
     : featuredRecord ? describeHighlight(featuredRecord, name, unit)
       : firstWorking ? `${name(firstWorking.exerciseId)} · ${firstLiftSets} working ${firstLiftSets === 1 ? 'set' : 'sets'} logged`
         : 'Warm-up saved';
+  const supportingHeadline = (!comicRecord || featuredBadge) && headline;
+  const supportingHighlights = highlights.filter((highlight) => highlight !== comicRecord
+    && (comicRecord || featuredBadge || highlight !== featuredRecord));
   const boxScore = (
     <View style={[styles.statGrid, newspaper && styles.boxScore]}>
       <Stat label="Duration" value={time} />
@@ -265,14 +273,30 @@ export function SessionResults({ result, catalog, workoutHeatmapFullColorSets, o
         <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.sheet}>
           <ReducedMotion.Provider value={reduced || settled}>
             <ScrollView ref={scrollView} showsVerticalScrollIndicator={false} contentContainerStyle={styles.resultBody}>
-              <View style={[styles.sessionHero, newspaper && styles.printHero]}>
+              {comicRecord && (
+                <View style={styles.comicSplash}>
+                  <View style={styles.splashArt}>
+                    <ComicHalftone style={styles.splashDots} color={colors.primary} />
+                    <Reveal change="personal record" distance={8}>
+                      <ComicBurst style={styles.recordBurst}>
+                        <Text style={styles.kapow} maxFontSizeMultiplier={1.2}>KAPOW!</Text>
+                      </ComicBurst>
+                    </Reveal>
+                  </View>
+                  <Text accessibilityRole="header" style={styles.comicRecordTitle}>
+                    {result.recordCount === 1 ? 'New personal record' : `PRs on ${result.recordCount} lifts`}
+                  </Text>
+                  <Text style={styles.comicRecordDetail}>{describeHighlight(comicRecord, name, unit)}</Text>
+                </View>
+              )}
+              <View style={[styles.sessionHero, newspaper && styles.printHero, comic && styles.comicHero]}>
                 {newspaper && <Text style={styles.sportsDesk}>Workout recap</Text>}
                 <View style={styles.sessionHeading}>
                   <View style={styles.sessionHeadingText}>
                     <Text accessibilityRole="header" style={[styles.sessionTitle, newspaper && styles.printHeadline]}>
                       {newspaper && featuredRecord ? `${name(featuredRecord.exerciseId)} sets a PR` : 'Workout complete'}
                     </Text>
-                    {result.recordCount > 0 && !(newspaper && featuredRecord && result.recordCount === 1) && (
+                    {result.recordCount > 0 && !comicRecord && !(newspaper && featuredRecord && result.recordCount === 1) && (
                       <Text style={[styles.sessionRecord, newspaper && styles.printRecord]}>{result.recordCount === 1 ? 'New PR' : `PRs on ${result.recordCount} lifts`}</Text>
                     )}
                     <Text style={styles.sessionCaption}>{describeSessionGrade(result)}</Text>
@@ -313,20 +337,20 @@ export function SessionResults({ result, catalog, workoutHeatmapFullColorSets, o
               )}
               <MuscleHeatmapCard title="Muscles worked" counts={heatmapCounts} catalog={catalog} getScrollView={getScrollView}
                 fullColorSets={workoutHeatmapFullColorSets} empty="No working sets in this workout." />
-              <AfterVolume>
-                <Text accessibilityRole="header" style={styles.strong}>{headline}</Text>
+              {(supportingHeadline || supportingHighlights.length > 0 || result.baselines.length > 0) && <AfterVolume>
+                {supportingHeadline && <Text accessibilityRole="header" style={styles.strong}>{supportingHeadline}</Text>}
                 {featuredBadge && <Text style={styles.meta}>{name(featuredBadge.exerciseId)}
                   {featuredBadge.set ? ` · ${describeWorkingSet(featuredBadge.exerciseId, featuredBadge.set, unit)}` : ''}
                 </Text>}
                 {badgeTarget && <Text style={styles.meta}>{badgeTarget}</Text>}
-                {highlights.filter((highlight) => featuredBadge || highlight !== featuredRecord).map((highlight) => (
+                {supportingHighlights.map((highlight) => (
                   <Text key={`${highlight.exerciseId}:${highlight.kind}`} style={styles.meta}>{describeHighlight(highlight, name, unit)}</Text>
                 ))}
                 {result.badgeChanges.filter((badge) => badge !== featuredBadge).map((badge) => (
                   <Text key={badge.exerciseId} style={styles.meta}>{name(badge.exerciseId)} · {badge.previous ? `${badge.previous} → ` : 'First placement · '}{badge.name}</Text>
                 ))}
                 {!!result.baselines.length && <Text style={styles.meta}>Baseline work · {result.baselines.map(name).join(', ')}</Text>}
-              </AfterVolume>
+              </AfterVolume>}
               <View style={styles.levelCard}>
                 <LevelProgress training={result.training} newTrainingDay={result.newTrainingDay} />
               </View>
@@ -370,6 +394,17 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   sessionHero: { borderRadius: 32, backgroundColor: colors.chartSurface, padding: 17, gap: 12, boxShadow: depth.compact },
   printHero: { borderRadius: 0, borderTopWidth: 3, borderBottomWidth: 1, borderColor: colors.chartInk,
     backgroundColor: colors.surface, paddingHorizontal: 4, boxShadow: 'none' },
+  comicHero: { borderRadius: 2, borderWidth: 2, borderColor: colors.onSurface },
+  comicSplash: { borderWidth: 2, borderColor: colors.onSurface, borderRadius: 2, paddingHorizontal: 12, paddingBottom: 13,
+    alignItems: 'center', backgroundColor: colors.surfaceHigh, boxShadow: depth.compact, overflow: 'hidden' },
+  splashArt: { width: '100%', minHeight: 124, justifyContent: 'center', alignItems: 'center' },
+  splashDots: { width: 182, height: 182, position: 'absolute', top: -23, opacity: 0.72 },
+  recordBurst: { width: 212, height: 104, transform: [{ rotate: '-7deg' }] },
+  kapow: { color: colors.onTertiaryContainer, fontSize: 33, fontWeight: '900', fontStyle: 'italic', letterSpacing: -1.5 },
+  comicRecordTitle: { color: colors.onSurface, backgroundColor: colors.surfaceHigh,
+    fontSize: 20, fontWeight: '900', fontStyle: 'italic', textAlign: 'center' },
+  comicRecordDetail: { color: colors.onSurfaceVariant, backgroundColor: colors.surfaceHigh,
+    fontSize: 14, fontWeight: '700', textAlign: 'center', marginTop: 2 },
   sportsDesk: { color: colors.chartLine, fontSize: 12, fontWeight: '800', letterSpacing: 1.4, textTransform: 'uppercase' },
   sessionHeading: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 12 },
   sessionHeadingText: { flexGrow: 1, flexBasis: '54%', gap: 5 },

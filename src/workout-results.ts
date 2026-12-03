@@ -9,22 +9,32 @@ import { ageBands, type StrengthContext } from './training-profile.ts';
 import { displayWeight, formatWeight, type WeightUnit } from './weight-units.ts';
 import { bodyweightVolumeLoad, type Workout, type WorkoutSet } from './workout.ts';
 
-export const benchmarkVersion = 'gymstreak-2026-v1';
+export const benchmarkVersion = 'gymstreak-2026-v2';
+const previousGymBenchmarkVersion = 'gymstreak-2026-v1';
 export const legacyBenchmarkVersion = 'van-den-hoek-2024-v1';
 export const muscleGroups = ['Chest', 'Back', 'Legs', 'Shoulders', 'Arms', 'Core'] as const;
 type Group = typeof muscleGroups[number];
 export const benchmarkGroups = {
+  deadlift: 'Back',
   'barbell-bench-press': 'Chest',
   'barbell-squat': 'Legs',
-  deadlift: 'Back',
 } as const satisfies Record<string, Group>;
 type SupportedLift = keyof typeof benchmarkGroups;
+export const rankedLifts: readonly SupportedLift[] = Object.keys(benchmarkGroups) as SupportedLift[];
+
+export function hasStrengthRank(id: string): id is SupportedLift {
+  return Object.hasOwn(benchmarkGroups, id);
+}
+
 const tiers = ['Iron', 'Bronze', 'Silver', 'Gold', 'Platinum', 'Emerald', 'Diamond'];
 const divisions = ['IV', 'III', 'II', 'I'];
 const names = [...tiers.flatMap((tier) => divisions.map((division) => `${tier} ${division}`)), 'Master', 'Grandmaster', 'Challenger'];
 // Game divisions anchored to published cut points, with room for novice milestones below the first decile.
 const competitionDivisions = [0, 4, 8, 12, 16, 20, 24, 27, 28, 29, 30];
-const gymDivisions = [0, 8, 12, 20, 30];
+const previousGymDivisions = [0, 8, 12, 20, 30];
+const gymDivisions = [0, 8, 12, 18, 22, 24, 28, 29, 30];
+// Upper divisions are game milestones based on the published 90th-percentile load.
+const upperGymMultipliers = [1.15, 1.5, 1.85, 2.25];
 
 export function personalEstimate(id: string, set: WorkoutSet) {
   const load = exerciseLoad(id);
@@ -63,8 +73,8 @@ type Badge = {
 };
 
 export function performanceBadge(id: string, set: WorkoutSet, context?: StrengthContext, version = benchmarkVersion): Badge | null {
-  if (!context || !Object.hasOwn(benchmarkGroups, id)) return null;
-  const lift = id as SupportedLift;
+  if (!context || !hasStrengthRank(id)) return null;
+  const lift = id;
   const estimate = personalEstimate(lift, set);
   if (estimate === null || !Number.isFinite(estimate) || set.reps < 1) return null;
   const { weightKg, reps } = set;
@@ -75,17 +85,23 @@ export function performanceBadge(id: string, set: WorkoutSet, context?: Strength
     return { group: benchmarkGroups[lift], exerciseId: lift, index, name: names[index], estimateKg: estimate, set: evidence };
   }
 
-  const bracket = version === benchmarkVersion ? gymThresholds(lift, context) : undefined;
+  const previousGym = version === previousGymBenchmarkVersion;
+  const bracket = version === benchmarkVersion || previousGym ? gymThresholds(lift, context) : undefined;
   if (!bracket) return null;
   const [, ...cutoffs] = bracket;
   const thresholds = [0, ...cutoffs];
+  const anchors = previousGym ? previousGymDivisions : gymDivisions;
+  if (!previousGym) {
+    const topPublished = cutoffs[3];
+    thresholds.push(...upperGymMultipliers.map((multiplier) => topPublished * multiplier));
+  }
   // GymStreak uses Epley even for singles. Use its convention for these ranks.
   const estimateKg = weightKg * (1 + reps / 30);
-  const index = rankIndex(estimateKg, thresholds, gymDivisions);
-  const segment = gymDivisions.findIndex((anchor) => anchor > index);
+  const index = rankIndex(estimateKg, thresholds, anchors);
+  const segment = anchors.findIndex((anchor) => anchor > index);
   let next: Badge['next'];
   if (segment > 0) {
-    const portion = (index + 1 - gymDivisions[segment - 1]) / (gymDivisions[segment] - gymDivisions[segment - 1]);
+    const portion = (index + 1 - anchors[segment - 1]) / (anchors[segment] - anchors[segment - 1]);
     const target = thresholds[segment - 1] + portion * (thresholds[segment] - thresholds[segment - 1]);
     const targetReps = Math.max(reps + 1, Math.ceil(30 * (target / weightKg - 1) - 1e-9));
     next = targetReps <= 10
@@ -145,7 +161,9 @@ export function badgesFromHistory(history: AssessmentWorkout[], version = benchm
   const best = new Map<string, Badge>();
   for (const workout of [...history].sort(compareWorkoutOrder)) {
     const assessment = workout.assessment;
-    if (assessment?.benchmarkVersion !== version || !assessment.context) continue;
+    if (!assessment?.context) continue;
+    const recalibrate = version === benchmarkVersion && assessment.benchmarkVersion === previousGymBenchmarkVersion;
+    if (assessment.benchmarkVersion !== version && !recalibrate) continue;
     for (const { exerciseId, sets } of workout.exercises) {
       const badge = bestBadge(exerciseId, sets, assessment.context, version);
       if (badge && badge.index > (best.get(exerciseId)?.index ?? -1)) best.set(exerciseId, badge);
