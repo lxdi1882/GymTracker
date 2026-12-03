@@ -13,6 +13,11 @@ import { bodyViews } from './muscle-heatmap-anatomy';
 
 const bodySides = ['Front', 'Back'] as const;
 type BodySide = (typeof bodySides)[number];
+// Extend small targets into the blank space beside the figure. Painted muscle shapes
+// sit above these paths, so each adjacent muscle keeps its own touch area.
+const shoulderTouchArea = 'M-12 16 H34 V40 L31 49 L28 60 H-12Z';
+const calfTouchArea = 'M23 144 L44 144 L43 176 H24Z';
+
 const sideOptions = bodySides.map((side) => ({ value: side, label: side, accessibilityLabel: `${side} view` }));
 
 export function HeatmapToggle<T extends string>({ label, options, value, onChange }: {
@@ -67,11 +72,17 @@ function BodyDiagram({ side, creditedSets, colorLimit, selected, onSelect, heigh
   const drawing = bodyViews[side];
   return (
     <View style={[styles.figure, single && styles.singleFigure]} aria-hidden importantForAccessibility="no-hide-descendants">
-      <Svg width="100%" height={height} viewBox="0 0 110 208" accessible={false}>
+      <Svg width="100%" height={height} viewBox="-12 0 134 208" accessible={false}>
         <Path d={drawing.neutral} fill={colors.outline} fillOpacity={0.78} />
         {[false, true].map((mirrored) => (
           <G key={String(mirrored)} transform={mirrored ? 'translate(110 0) scale(-1 1)' : undefined}>
             <Path d={drawing.neutralPaired} fill={colors.outline} fillOpacity={0.78} />
+            {single && (
+              <>
+                <Path d={shoulderTouchArea} fill="transparent" onPress={() => onSelect('sideDelts')} />
+                {side === 'Back' && <Path d={calfTouchArea} fill="transparent" onPress={() => onSelect('calves')} />}
+              </>
+            )}
             {drawing.regions.map(([region, path, paired]) => {
               if (mirrored && !paired) return null;
               const sets = creditedSets.get(region) ?? 0;
@@ -134,24 +145,28 @@ export function MuscleHeatmapCard({ title, counts, catalog, compact = false, wee
     setSelected((current) => current === region ? null : region);
   }
 
-  const detailCard = selected && (
-    <Reveal change={selected} distance={0} style={styles.detail}>
-      <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.detailTitle}>
-        {heatmapRegions[selected]}{!showColorThreshold && ` · ${setLabel(selectedSets)}`}
-      </Text>
-      {showColorThreshold && (
-        <Text accessibilityLiveRegion="polite" style={styles.caption}>
-          {selectedSets <= colorLimit
-            ? `${setNumber.format(selectedSets)} of ${setNumber.format(colorLimit)} credited sets for full color`
-            : `${setNumber.format(selectedSets)} credited sets · full color at ${setNumber.format(colorLimit)}`}
-        </Text>
+  const detailCard = (
+    <Disclosure open={selected !== null} spring>
+      {selected && (
+        <Reveal change={selected} distance={-16} style={styles.detail}>
+          <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.detailTitle}>
+            {heatmapRegions[selected]}{!showColorThreshold && ` · ${setLabel(selectedSets)}`}
+          </Text>
+          {showColorThreshold && (
+            <Text accessibilityLiveRegion="polite" style={styles.caption}>
+              {selectedSets <= colorLimit
+                ? `${setNumber.format(selectedSets)} of ${setNumber.format(colorLimit)} credited sets for full color`
+                : `${setNumber.format(selectedSets)} credited sets · full color at ${setNumber.format(colorLimit)}`}
+            </Text>
+          )}
+          {!showColorThreshold && !detail && <Text style={styles.caption}>No working sets credited in this view.</Text>}
+          {selected === 'unmapped' && detail && <Text style={styles.caption}>These exercises have no recognized muscle target.</Text>}
+          {detail?.lifts.map(({ id, name, sets }) => (
+            <Text key={id} style={styles.caption}>{name} · {setLabel(sets)}</Text>
+          ))}
+        </Reveal>
       )}
-      {!showColorThreshold && !detail && <Text style={styles.caption}>No working sets credited in this view.</Text>}
-      {selected === 'unmapped' && detail && <Text style={styles.caption}>These exercises have no recognized muscle target.</Text>}
-      {detail?.lifts.map(({ id, name, sets }) => (
-        <Text key={id} style={styles.caption}>{name} · {setLabel(sets)}</Text>
-      ))}
-    </Reveal>
+    </Disclosure>
   );
 
   return (
