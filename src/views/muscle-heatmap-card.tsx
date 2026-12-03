@@ -77,12 +77,16 @@ function BodyDiagram({ side, creditedSets, colorLimit, selected, onSelect, heigh
               const sets = creditedSets.get(region) ?? 0;
               const fill = heatmapFill(sets, colorLimit, colors);
               const active = selected === region;
+              const calf = region === 'calves';
               return (
                 <G key={`${region}-${paired}`}>
-                  <Path d={path} fill={colors.outline} fillOpacity={0.78} />
+                  <Path d={path} fill={calf && sets > 0 ? colors.surfaceHigh : colors.outline}
+                    fillOpacity={calf && sets > 0 ? 1 : 0.78}
+                    stroke={calf && active ? colors.surface : undefined} strokeWidth={calf && active ? 2.6 : 0} />
                   <Path d={path} fill={sets ? fill.color : 'transparent'} fillOpacity={fill.opacity}
-                    stroke={active ? colors.onSurface : 'transparent'}
-                    strokeWidth={active ? 0.9 : region === 'sideDelts' ? 2 : 0}
+                    stroke={active ? colors.onSurface : calf && sets > 0 ? fill.color : 'transparent'}
+                    strokeOpacity={!active && calf ? fill.opacity : 1}
+                    strokeWidth={active ? 0.9 : region === 'sideDelts' ? 2 : calf ? 1 : 0}
                     strokeLinejoin="round" onPress={() => onSelect(region)} />
                 </G>
               );
