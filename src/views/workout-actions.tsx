@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Keyboard, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { exerciseLoad, exerciseName, matchesExerciseSearch, type Exercise } from '../exercises';
+import { exerciseLoad, exerciseName, matchesExerciseSearch, supportsPinLevel, type Exercise } from '../exercises';
 import type { HistorySession } from '../history';
 import { FocusInput, MotionPressable, Reveal } from '../motion';
 import { MotionSheet } from '../motion-sheet';
@@ -16,7 +16,7 @@ import { deleteHistoryWorkout, loadWorkoutForEdit, saveHistorySplit, updateHisto
 import { SplitChoices } from './training-plan-ui';
 
 const dateTime = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
-type DraftSet = { key: number; weight: string; reps: string; warmup: boolean; bodyweight: string; loggedAtMs?: number; routineSlot?: number; original?: WorkoutSet };
+type DraftSet = { key: number; weight: string; reps: string; warmup: boolean; pinMode: boolean; bodyweight: string; loggedAtMs?: number; routineSlot?: number; original?: WorkoutSet };
 type DraftLift = { exerciseId: string; sets: DraftSet[] };
 type Stage = 'menu' | 'delete' | 'edit' | 'exercise' | 'split';
 type Change = 'saved' | 'deleted';
@@ -49,7 +49,7 @@ export function WorkoutActions({ session, catalog, onClose, onChanged }: {
   }, []);
 
   function makeSet(set?: WorkoutSet): DraftSet {
-    return { key: nextSet.current++, weight: weightInput(set?.weightKg, unit), reps: set ? String(set.reps) : '', warmup: !!set?.isWarmup, bodyweight: weightInput(set?.bodyweightKg, unit), loggedAtMs: set?.loggedAtMs, routineSlot: set?.routineSlot, original: set };
+    return { key: nextSet.current++, weight: set?.pinLevel === undefined ? weightInput(set?.weightKg, unit) : String(set.pinLevel), pinMode: set?.pinLevel !== undefined, reps: set ? String(set.reps) : '', warmup: !!set?.isWarmup, bodyweight: weightInput(set?.bodyweightKg, unit), loggedAtMs: set?.loggedAtMs, routineSlot: set?.routineSlot, original: set };
   }
 
   async function startEdit() {
@@ -78,7 +78,7 @@ export function WorkoutActions({ session, catalog, onClose, onChanged }: {
   }
 
   function addSet(lift: DraftLift) {
-    const set = { ...makeSet(), weight: lift.sets.at(-1)?.weight ?? '', reps: lift.sets.at(-1)?.reps ?? '', bodyweight: lift.sets.at(-1)?.bodyweight ?? '' };
+    const set = { ...makeSet(), pinMode: !!lift.sets.at(-1)?.pinMode, weight: lift.sets.at(-1)?.weight ?? '', reps: lift.sets.at(-1)?.reps ?? '', bodyweight: lift.sets.at(-1)?.bodyweight ?? '' };
     setError('');
     setDraft((current) => current.map((item) => item.exerciseId === lift.exerciseId ? { ...item, sets: [...item.sets, set] } : item));
   }
@@ -92,6 +92,11 @@ export function WorkoutActions({ session, catalog, onClose, onChanged }: {
   function chooseExercise(exerciseId: string) {
     if (draft.some((lift) => lift.exerciseId === exerciseId && lift.exerciseId !== picker.replace)) return;
     if (picker.replace) {
+      const existing = draft.find(({ exerciseId }) => exerciseId === picker.replace);
+      if (existing?.sets.some(({ pinMode }) => pinMode) && !supportsPinLevel(exerciseId, catalog.find(({ id }) => id === exerciseId))) {
+        setError('Choose a machine that supports pin levels.');
+        return;
+      }
       setDraft((current) => current.map((lift) => lift.exerciseId === picker.replace ? { ...lift, exerciseId } : lift));
     } else {
       const set = makeSet();
@@ -134,11 +139,11 @@ export function WorkoutActions({ session, catalog, onClose, onChanged }: {
       for (const [index, set] of lift.sets.entries()) {
         try {
           const weight = exerciseLoad(lift.exerciseId) === 'reps-only' && !set.weight ? '0' : set.weight;
-          const values = parseSetInput(weight, set.reps, set.warmup, set.bodyweight, unit, set.original);
+          const values = parseSetInput(weight, set.reps, set.warmup, set.bodyweight, unit, set.original, set.pinMode);
           sets.push({ ...values, ...(set.loggedAtMs === undefined ? {} : { loggedAtMs: set.loggedAtMs }),
             ...(set.routineSlot === undefined ? {} : { routineSlot: set.routineSlot }) });
         } catch {
-          setError(`${exerciseName(lift.exerciseId, catalog)}, set ${index + 1}. Check weight, reps, and any bodyweight.`);
+          setError(`${exerciseName(lift.exerciseId, catalog)}, set ${index + 1}. Check ${set.pinMode ? 'pin level and reps' : 'weight, reps, and any bodyweight'}.`);
           return;
         }
       }
@@ -226,9 +231,9 @@ export function WorkoutActions({ session, catalog, onClose, onChanged }: {
                               </View>
                               <View style={styles.fields}>
                                 <View style={styles.field}>
-                                  <Text style={styles.muted}>{exerciseLoad(lift.exerciseId) === 'bodyweight-plus-added' ? `Added ${unit}` : exerciseLoad(lift.exerciseId) === 'per-hand' ? `Per hand (${unit})` : `Weight (${unit})`}</Text>
-                                  <FocusInput focusColor={colors.primary} accessibilityLabel={`${name} set ${index + 1} weight in ${unit}`}
-                                    value={set.weight} keyboardType="decimal-pad" maxLength={12} editable={!busy}
+                                  <Text style={styles.muted}>{set.pinMode ? 'Pin level' : exerciseLoad(lift.exerciseId) === 'bodyweight-plus-added' ? `Added ${unit}` : exerciseLoad(lift.exerciseId) === 'per-hand' ? `Per hand (${unit})` : `Weight (${unit})`}</Text>
+                                  <FocusInput focusColor={colors.primary} accessibilityLabel={`${name} set ${index + 1} ${set.pinMode ? 'pin level' : `weight in ${unit}`}`}
+                                    value={set.weight} keyboardType={set.pinMode ? "number-pad" : "decimal-pad"} maxLength={12} editable={!busy}
                                     onChangeText={(weight) => editSet(lift.exerciseId, set.key, { weight })} style={styles.input} />
                                 </View>
                                 <View style={styles.field}>

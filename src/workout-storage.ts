@@ -99,6 +99,10 @@ export async function saveWeeklyWorkoutGoal(goal: number) {
   return (await getWorkoutRepository()).setWeeklyGoal(goal);
 }
 
+export async function saveNamedMachine(baseId: string, designation: string) {
+  return (await getWorkoutRepository()).saveNamedMachine(baseId, designation);
+}
+
 export async function loadLiftTrend(exerciseId: string) {
   return (await getWorkoutRepository()).getLiftTrend(exerciseId);
 }

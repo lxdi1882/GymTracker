@@ -1,6 +1,6 @@
 import { exerciseLoad } from './exercises.ts';
 import { displayWeight, formatWeight, type WeightUnit } from './weight-units.ts';
-import type { WorkoutSet } from './workout.ts';
+import { sameSetLoad, type WorkoutSet } from './workout.ts';
 
 export const liftTrendLimit = 12;
 
@@ -13,12 +13,12 @@ export type LiftTrendPoint = {
   estimate: number;
 };
 
-export type LiftMetric = 'strength' | 'weight' | 'reps';
+export type LiftMetric = 'strength' | 'weight' | 'reps' | 'pin';
 export type LiftRange = 'month' | 'quarter' | 'all';
 export type LiftChartTarget = { workoutId: string; completedAt: string; metric: LiftMetric };
-export type LiftPerformancePoint = Omit<LiftTrendPoint, 'estimate'> & { value: number };
+export type LiftPerformancePoint = Omit<LiftTrendPoint, 'estimate'> & { value: number; pinLevel?: number };
 export type LiftPerformance = { points: LiftPerformancePoint[]; sessionCount: number };
-export type LiftRecords = { bestEstimate: number | null; heaviestWeight: number | null };
+export type LiftRecords = { bestEstimate: number | null; heaviestWeight: number | null; bestRepsByPin?: Record<number, number> };
 
 // Leave room for the two most recent sessions when sampling a long trend.
 export const liftPlotSlots = 71;
@@ -51,7 +51,7 @@ export type WeeklyProgress = {
 };
 
 export function estimateStrength(set: WorkoutSet) {
-  if (set.isWarmup || set.weightKg <= 0 || set.reps > 10) return null;
+  if (set.isWarmup || set.pinLevel !== undefined || set.weightKg <= 0 || set.reps > 10) return null;
   return set.reps === 1 ? set.weightKg : set.weightKg * (1 + set.reps / 30);
 }
 
@@ -103,10 +103,13 @@ export function setComparison(set: WorkoutSet, baseline: Pick<ExerciseBaseline, 
   if (set.isWarmup) return { headline: 'Warm-up logged', detail: null };
   if (!baseline) return { headline: 'Baseline logged', detail: null };
 
-  const target = baselineTarget(baseline, set.weightKg);
+  const comparable = baseline.sets.filter((old) => !old.isWarmup && (old.pinLevel !== undefined) === (set.pinLevel !== undefined));
+  const target = set.pinLevel === undefined
+    ? baselineTarget({ sets: comparable }, set.weightKg)
+    : comparable.find((old) => old.pinLevel === set.pinLevel) ?? comparable[0];
   if (!target) return { headline: 'Baseline logged', detail: null };
 
-  if (set.weightKg === target.weightKg) {
+  if (sameSetLoad(set, target)) {
     const difference = set.reps - target.reps;
     const reps = Math.abs(difference) === 1 ? 'rep' : 'reps';
     if (difference > 0) return { headline: `${difference} more ${reps} than last time`, detail: null };
@@ -114,6 +117,9 @@ export function setComparison(set: WorkoutSet, baseline: Pick<ExerciseBaseline, 
     return { headline: `${-difference} ${reps} short of last time`, detail: `${target.reps} reps is your mark to match.` };
   }
 
+  if (set.pinLevel !== undefined) {
+    return { headline: 'Working set logged', detail: `Pin ${target.pinLevel} last time · Pin ${set.pinLevel} today` };
+  }
   const current = estimateStrength(set);
   const previous = estimateStrength(target);
   if (current === null || previous === null) return { headline: 'Working set logged', detail: 'These sets use different weights or rep ranges.' };

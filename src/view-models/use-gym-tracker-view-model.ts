@@ -11,7 +11,7 @@ import { type ProfileAction } from '../training-profile';
 import { workoutWeek, type WeeklyWorkouts } from '../weekly-workouts';
 import { emptyWorkoutDraft, lastTimedSet, type WorkoutDraft, type WorkoutSet } from '../workout';
 import {
-  discardRoutine, saveRoutine, startRoutine, startUnplannedWorkout, swapActiveRoutineExercise, updateActiveRoutine, finishRankedWorkout, logTimedSet, loadTrainingProfile, loadProfile, changeProfile, loadHomeTrainingHistory, loadWeeklyProgress, loadTrainingPlan, loadWorkoutContext, removeDraftSet, saveMuscleGoal, loadWeeklyWorkouts, saveWeeklyWorkoutGoal,
+  discardRoutine, saveNamedMachine, saveRoutine, startRoutine, startUnplannedWorkout, swapActiveRoutineExercise, updateActiveRoutine, finishRankedWorkout, logTimedSet, loadTrainingProfile, loadProfile, changeProfile, loadHomeTrainingHistory, loadWeeklyProgress, loadTrainingPlan, loadWorkoutContext, removeDraftSet, saveMuscleGoal, loadWeeklyWorkouts, saveWeeklyWorkoutGoal,
 } from '../workout-storage';
 
 
@@ -240,9 +240,9 @@ export function useGymTrackerViewModel() {
   }
 
   function addRoutineLift(exerciseId: string) {
-    if (!activeRoutine || plannedExerciseIds(activeRoutine).has(exerciseId)) return;
+    if (!activeRoutine || plannedExerciseIds(activeRoutine).has(exerciseId)) return Promise.resolve(false);
     const routine = activeRoutine.routine;
-    void run(async () => {
+    return run(async () => {
       setActiveRoutine(await updateActiveRoutine({ ...routine, lifts: [...routine.lifts, { exerciseId, setCount: 1 }] }));
     }, 'Couldn’t add the exercise. Try again.');
   }
@@ -251,6 +251,18 @@ export function useGymTrackerViewModel() {
     return run(async () => {
       setActiveRoutine(await swapActiveRoutineExercise(from, to));
     }, 'Couldn’t swap that exercise. Try again.');
+  }
+
+  async function addNamedMachine(exerciseId: string, designation: string) {
+    const machine = await saveNamedMachine(exerciseId, designation);
+    setCatalog((current) => current.some(({ id }) => id === machine.id) ? current : [...current, machine]);
+    return machine;
+  }
+
+  function chooseProgressMachine(exerciseId: string) {
+    if (activeRoute.tab !== 'progress' || activeRoute.exerciseId === exerciseId) return;
+    setRoutes((current) => current.at(-1)?.key === activeRoute.key
+      ? [...current.slice(0, -1), { ...activeRoute, exerciseId, target: undefined }] : current);
   }
 
   function addRoutineSlot(exerciseId: string) {
@@ -356,13 +368,14 @@ export function useGymTrackerViewModel() {
   return {
     tab, draft, draftState, lastTimed: lastTimedSet(draft), catalog,
     routes, activeRoute, backTab, goBack, historyRevision, chooseProgressExercise,
+    chooseProgressMachine,
     onHistoryChanged: () => {
       setHistoryRevision((revision) => revision + 1);
       setRecap(null);
     }, totalSets, recap,
     draftSummary: activeRoutine ? { name: activeRoutine.routine.name, setCount: totalSets }
       : draft.length ? { name: exerciseName(draft[draft.length - 1].exerciseId, catalog), setCount: totalSets } : null,
-    routines, activeRoutine, routinePicker, beginRoutine, saveRoutineTemplate, addRoutineLift, swapRoutineLift, addRoutineSlot, logRoutineSlot, discardWorkout,
+    routines, activeRoutine, routinePicker, beginRoutine, saveRoutineTemplate, addRoutineLift, swapRoutineLift, addNamedMachine, addRoutineSlot, logRoutineSlot, discardWorkout,
     closeRoutinePicker: () => setRoutinePicker(false),
     startEmptyWorkout,
     loaded, busy, error, progressFailed, trainingPlan, trainingPlanFailed, changeGoal,

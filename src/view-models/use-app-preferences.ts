@@ -33,7 +33,7 @@ export function useAppPreferences() {
   }
 
   async function change(patch: Partial<AppPreferences>) {
-    if (!ready || pending.current) return;
+    if (!ready || pending.current) return false;
     pending.current = true;
     setSaving(true);
     setError('');
@@ -41,8 +41,10 @@ export function useAppPreferences() {
     try {
       await saveAppPreferences(next);
       setPreferences(next);
+      return true;
     } catch {
       setError('Couldn’t save your preference. Try again.');
+      return false;
     } finally {
       pending.current = false;
       setSaving(false);

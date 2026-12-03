@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { changeProfile, discardRoutine, loadProfile, addWorkoutSet, logTimedSet, removeDraftSet, loadWorkoutContext, deleteHistoryWorkout, updateHistoryWorkout, finishDraft, finishRankedWorkout, loadTrainingPlan, loadTrainingProfile, saveMuscleGoal, startRoutine, loadHistoryDay, loadHistoryMonth, loadHistoryWorkout, loadWorkoutLog, loadWorkoutPage, removeWorkoutSet } from '../src/workout-storage.web.ts';
-import { loadAppPreferences, saveAppPreferences, loadLiftPerformance, loadWeeklyWorkouts, loadWorkingSetCounts, saveWeeklyWorkoutGoal } from '../src/workout-storage.web.ts';
+import { loadAppPreferences, saveAppPreferences, loadLiftPerformance, loadLiftRecords, saveNamedMachine, loadWeeklyWorkouts, loadWorkingSetCounts, saveWeeklyWorkoutGoal } from '../src/workout-storage.web.ts';
 import { isRestDay } from '../src/weekly-workouts.ts';
 
 test('browser preview preserves old local history and keeps logging after switching storage on Android', async () => {
@@ -228,4 +228,39 @@ test('browser discards a populated routine draft and preserves profile, routines
   assert.deepEqual(after.routines, before.routines);
   assert.equal((await loadProfile()).haptics, false);
   assert.deepEqual((await loadWorkoutLog()).workouts.map(({ id }) => id), [saved.id]);
+});
+
+test('browser keeps named machine targets, pin records, and weighted history independent', async (t) => {
+  const now = new Date(2026, 10, 25, 12);
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (name) => values.get(name), setItem: (name, value) => values.set(name, value) },
+  });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+    else delete globalThis.localStorage;
+  });
+
+  const baseId = 'lat-pulldown-machine';
+  const machine = await saveNamedMachine(baseId, 'By the window');
+  await saveAppPreferences({ ...await loadAppPreferences(), pinLevelExerciseIds: [machine.id] });
+  await addWorkoutSet(baseId, { weightKg: 40, reps: 8 });
+  await finishRankedWorkout();
+  t.mock.timers.setTime(new Date(2026, 10, 26, 12).getTime());
+
+  const routine = { id: 'pull', name: 'Pull', lifts: [{ exerciseId: machine.id, setCount: 1, targets: [{ pinLevel: 4, minReps: 8 }] }] };
+  await startRoutine(routine);
+  await logTimedSet(machine.id, { weightKg: 0, pinLevel: 4, reps: 8, routineSlot: 0 });
+  const result = await finishRankedWorkout();
+  assert.equal(result.grade, 'A');
+  assert.ok((await loadWorkoutContext()).catalog.some(({ id }) => id === machine.id));
+  assert.equal((await loadHistoryWorkout(result.workout.id)).workout.exercises[0].sets[0].pinLevel, 4);
+  assert.deepEqual((await loadLiftRecords(machine.id)).bestRepsByPin, { 4: 8 });
+  assert.equal((await loadLiftPerformance(machine.id, 'pin', 'all')).points[0].value, 4);
+  assert.equal((await loadLiftPerformance(machine.id, 'strength', 'all')).sessionCount, 0);
+  assert.equal((await loadLiftPerformance(baseId, 'pin', 'all')).sessionCount, 0);
+  assert.equal((await loadLiftPerformance(baseId, 'weight', 'all')).points[0].value, 40);
 });

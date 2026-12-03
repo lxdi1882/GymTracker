@@ -1,4 +1,4 @@
-import type { Exercise } from './exercises.ts';
+import { baseExerciseId, type Exercise } from './exercises.ts';
 import type { HistoryLift } from './history.ts';
 import type { WorkoutExercise } from './workout.ts';
 
@@ -139,11 +139,12 @@ export function muscleHeatmap(
     total += workingSets;
     const exercise = exercises.get(exerciseId);
     const primary = exercise && primaryRegion(exercise);
-    const allocation: Allocation = compounds.get(exerciseId) ?? { [primary ?? 'unmapped']: 100 };
+    const baseId = baseExerciseId(exerciseId);
+    const allocation: Allocation = compounds.get(baseId) ?? { [primary ?? 'unmapped']: 100 };
     const regions = Object.entries(allocation) as [HeatmapRegion, number][];
     // Equal highest allocations are co-primary, as with glutes and hamstrings in Romanian deadlifts.
     const highestShare = Math.max(...regions.map(([, share]) => share));
-    if (credit === 'full-primary' && forearmSupportExercises.has(exerciseId) && allocation.forearms === undefined) {
+    if (credit === 'full-primary' && forearmSupportExercises.has(baseId) && allocation.forearms === undefined) {
       regions.push(['forearms', forearmSupportPercent]);
     }
     for (const [region, share] of regions) {

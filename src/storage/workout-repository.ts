@@ -1,6 +1,6 @@
 import { normalizePreferences, type AppPreferences } from '../app-preferences.ts';
-import { checkOpenRoutineSlot, checkRoutine, comparableRoutineHistory, resolveRoutinePlan, routineProfile, completedRoutineExercises, createUnplannedWorkout, swapRoutineExercise, upsertRoutine, type Routine, type RoutineSession, type WorkoutFinishOptions } from '../routines.ts';
-import type { Exercise, ExerciseInput } from '../exercises.ts';
+import { checkOpenRoutineSlot, checkRoutine, comparableRoutineHistory, resolveRoutinePlan, sessionPlan, routineProfile, completedRoutineExercises, createUnplannedWorkout, swapRoutineExercise, upsertRoutine, type Routine, type RoutineSession, type WorkoutFinishOptions } from '../routines.ts';
+import { namedMachine, type Exercise, type ExerciseInput } from '../exercises.ts';
 import { shiftMonth, trainingDay as localDay, type HistoryDay, type HistoryLift, type HistorySession, type HistoryWorkout, type HomeTrainingHistory } from '../history.ts';
 import { defaultWeeklyWorkoutGoal, isWeeklyWorkoutGoal, scheduleWorkoutGoal, summarizeWeeklyWorkouts, type WeeklyWorkoutGoals } from '../weekly-workouts.ts';
 import {
@@ -33,7 +33,7 @@ import { inTransaction, type BindValue, type Sqlite } from './sqlite.ts';
 type Session = Omit<Workout, 'exercises'>;
 type ExerciseRow = Omit<Exercise, 'isDefault'> & { isDefault: number };
 type DraftRow = Omit<WorkoutDraft, 'exercises'> & { id: string; exercises: string };
-type HistoryRow = Session & { split: Split | null; exerciseId: string | null; reps: number | null; weightKg: number | null; isWarmup: number | null; loggedAtMs: number | null; bodyweightKg: number | null; routineSlot: number | null };
+type HistoryRow = Session & { split: Split | null; exerciseId: string | null; reps: number | null; weightKg: number | null; isWarmup: number | null; loggedAtMs: number | null; bodyweightKg: number | null; routineSlot: number | null; pinLevel: number | null };
 type PageOptions = { from?: Date; until?: Date; cursor?: WorkoutCursor | null; limit?: number };
 
 const exerciseColumns = 'id, name, muscle_group AS muscleGroup, sub_target AS subTarget, is_default AS isDefault';
@@ -84,7 +84,7 @@ function historyPage({ from, until, cursor, limit = 30 }: PageOptions) {
 
 const workoutDetails = (selectedSessions: string, exerciseFilter = false) => `
   WITH page AS (${selectedSessions})
-  SELECT page.*, COALESCE(rd.routine_name, '') AS routineName, COALESCE(rd.note, '') AS note, logs.exercise_id AS exerciseId, sets.reps, sets.weight_kg AS weightKg, sets.is_warmup AS isWarmup, sets.logged_at_ms AS loggedAtMs, sets.bodyweight_kg AS bodyweightKg, sets.routine_slot AS routineSlot
+  SELECT page.*, COALESCE(rd.routine_name, '') AS routineName, COALESCE(rd.note, '') AS note, logs.exercise_id AS exerciseId, sets.reps, sets.weight_kg AS weightKg, sets.is_warmup AS isWarmup, sets.logged_at_ms AS loggedAtMs, sets.bodyweight_kg AS bodyweightKg, sets.routine_slot AS routineSlot, sets.pin_level AS pinLevel
   FROM page
   LEFT JOIN workout_routine_details rd ON rd.session_id = page.id
   LEFT JOIN exercise_logs AS logs ON logs.session_id = page.id
@@ -95,7 +95,7 @@ const workoutDetails = (selectedSessions: string, exerciseFilter = false) => `
 
 function assembleWorkouts(rows: HistoryRow[]): Workout[] {
   const workouts = new Map<string, { workout: Workout; exercises: Map<string, WorkoutExercise> }>();
-  for (const { exerciseId, reps, weightKg, isWarmup, loggedAtMs, bodyweightKg, routineSlot, split, routineName, note, ...session } of rows) {
+  for (const { exerciseId, reps, weightKg, isWarmup, loggedAtMs, bodyweightKg, routineSlot, pinLevel, split, routineName, note, ...session } of rows) {
     let entry = workouts.get(session.id);
     if (!entry) {
       entry = { workout: { ...session, exercises: [], ...(routineName ? { routineName } : {}), ...(note ? { note } : {}), ...(split ? { split } : {}) }, exercises: new Map() };
@@ -113,6 +113,7 @@ function assembleWorkouts(rows: HistoryRow[]): Workout[] {
       reps, weightKg, ...(isWarmup === 1 ? { isWarmup: true } : {}), ...(loggedAtMs !== null ? { loggedAtMs } : {}),
       ...(bodyweightKg !== null ? { bodyweightKg } : {}),
       ...(routineSlot !== null ? { routineSlot } : {}),
+      ...(pinLevel != null ? { pinLevel } : {}),
     });
   }
 
@@ -305,25 +306,30 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       .map((workout) => ({ ...workout, assessment: assessments.get(workout.id) }));
   }
 
+  async function readAppPreferences() {
+    return normalizePreferences(JSON.parse(await readTrainingSetting('app_preferences') ?? 'null'));
+  }
+
   async function routinePrevious(routine: Routine, exerciseIds: string[]) {
     const previous: RoutineSession['previous'] = Object.fromEntries(exerciseIds.map((id) => [id, []]));
     if (!exerciseIds.length) return previous;
-    const rows = await db.all<WorkoutSet & { exerciseId: string; bodyweightKg: number | null }>(`
+    const rows = await db.all<Omit<WorkoutSet, 'bodyweightKg' | 'pinLevel'> & { exerciseId: string; bodyweightKg: number | null; pinLevel: number | null }>(`
       WITH latest AS (
-        SELECT value AS exerciseId, (
+        SELECT ids.value AS exerciseId, mode.value AS pinMode, (
           SELECT s.id FROM exercise_logs l JOIN workout_sessions s ON s.id = l.session_id
           LEFT JOIN workout_routine_details rd ON rd.session_id = s.id
           WHERE l.exercise_id = ids.value AND s.completed_at <= ?
-            AND EXISTS (SELECT 1 FROM set_entries e WHERE e.session_id = s.id AND e.exercise_id = ids.value AND e.is_warmup = 0)
+            AND EXISTS (SELECT 1 FROM set_entries e WHERE e.session_id = s.id AND e.exercise_id = ids.value AND e.is_warmup = 0
+              AND (e.pin_level IS NOT NULL) = mode.value)
           ORDER BY (rd.routine_id IS ?) DESC, s.completed_at DESC, s.id DESC LIMIT 1
-        ) AS sessionId FROM json_each(?) ids
+        ) AS sessionId FROM json_each(?) ids CROSS JOIN json_each('[0,1]') mode
       )
-      SELECT latest.exerciseId, e.weight_kg AS weightKg, e.reps, e.bodyweight_kg AS bodyweightKg
+      SELECT latest.exerciseId, e.weight_kg AS weightKg, e.reps, e.bodyweight_kg AS bodyweightKg, e.pin_level AS pinLevel
         FROM latest JOIN set_entries e ON e.session_id = latest.sessionId AND e.exercise_id = latest.exerciseId
-        WHERE e.is_warmup = 0 ORDER BY e.position
+        WHERE e.is_warmup = 0 AND (e.pin_level IS NOT NULL) = latest.pinMode ORDER BY e.position
     `, clock().toISOString(), routine.id, JSON.stringify(exerciseIds));
-    for (const { exerciseId, weightKg, reps, bodyweightKg } of rows) {
-      previous[exerciseId].push({ weightKg, reps, ...(bodyweightKg != null ? { bodyweightKg } : {}) });
+    for (const { exerciseId, weightKg, reps, bodyweightKg, pinLevel } of rows) {
+      previous[exerciseId].push({ weightKg, reps, ...(bodyweightKg != null ? { bodyweightKg } : {}), ...(pinLevel != null ? { pinLevel } : {}) });
     }
     return previous;
   }
@@ -425,8 +431,10 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       const ids = routine.lifts.map(({ exerciseId }) => exerciseId);
       const previous = await routinePrevious(routine, ids);
       const now = clock();
-      const comparable = comparableRoutineHistory(routine, await assessmentHistory(now, ids));
-      const active = { routine, startedAt: now.getTime(), previous, plan: resolveRoutinePlan(routine, comparable),
+      const pinLevelExerciseIds = (await readAppPreferences()).pinLevelExerciseIds ?? [];
+      const comparable = comparableRoutineHistory(routine, await assessmentHistory(now, ids), pinLevelExerciseIds);
+      const active = { routine, startedAt: now.getTime(), previous, pinLevelExerciseIds,
+        plan: resolveRoutinePlan(routine, comparable, pinLevelExerciseIds),
         ...routineProfile(await readProfile()) };
       await db.run("DELETE FROM settings WHERE key = 'draft_training_focus'");
       await writeTrainingSetting('active_routine', active);
@@ -562,17 +570,17 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
     getHistoryDay: (day: string) => queued(async (): Promise<HistorySession[]> => {
       const rows = await db.all<Omit<HistorySession, 'lifts' | 'rank'> & {
         split: Split | null; grade: NonNullable<HistorySession['rank']>['grade']; legacy: number; recordCount: number | null;
-        exerciseId: string | null; totalSets: number | null; workingSets: number | null; weightKg: number | null; reps: number | null;
+        exerciseId: string | null; totalSets: number | null; workingSets: number | null; weightKg: number | null; reps: number | null; pinLevel: number | null;
       }>(`
         WITH selected AS MATERIALIZED (
           SELECT id, completed_at, duration_seconds FROM workout_sessions WHERE training_day = ?
         ), ranked AS (
-          SELECT e.session_id, e.exercise_id, e.reps, e.weight_kg AS weightKg, e.is_warmup,
+          SELECT e.session_id, e.exercise_id, e.reps, e.weight_kg AS weightKg, e.pin_level AS pinLevel, e.is_warmup,
             COUNT(*) OVER (PARTITION BY e.session_id, e.exercise_id) AS totalSets,
             SUM(e.is_warmup = 0) OVER (PARTITION BY e.session_id, e.exercise_id) AS workingSets,
             ROW_NUMBER() OVER (PARTITION BY e.session_id, e.exercise_id
               ORDER BY e.is_warmup, CASE WHEN e.weight_kg > 0 THEN ${strengthScore} END DESC,
-                e.weight_kg DESC, e.reps DESC, e.position) AS rank
+                e.weight_kg DESC, e.pin_level DESC, e.reps DESC, e.position) AS rank
           FROM selected s JOIN set_entries e ON e.session_id = s.id
         )
         SELECT s.id, s.completed_at AS completedAt, s.duration_seconds AS durationSeconds,
@@ -581,7 +589,8 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
           (a.detail IS NULL AND r.grade IS NOT NULL) AS legacy, sl.split, rd.routine_name AS routineName,
           l.exercise_id AS exerciseId, selectedSet.totalSets, selectedSet.workingSets,
           CASE WHEN selectedSet.is_warmup = 0 THEN selectedSet.weightKg END AS weightKg,
-          CASE WHEN selectedSet.is_warmup = 0 THEN selectedSet.reps END AS reps
+          CASE WHEN selectedSet.is_warmup = 0 THEN selectedSet.reps END AS reps,
+          CASE WHEN selectedSet.is_warmup = 0 THEN selectedSet.pinLevel END AS pinLevel
         FROM selected s LEFT JOIN workout_rank_results r ON r.session_id = s.id
         LEFT JOIN workout_assessments a ON a.session_id = s.id
         LEFT JOIN workout_split_labels sl ON sl.session_id = s.id
@@ -592,7 +601,7 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
         ORDER BY s.completed_at DESC, s.id DESC, l.position
       `, day);
       const sessions = new Map<string, HistorySession>();
-      for (const { exerciseId, totalSets, workingSets, reps, weightKg, grade, legacy, recordCount, split, routineName, ...session } of rows) {
+      for (const { exerciseId, totalSets, workingSets, reps, weightKg, pinLevel, grade, legacy, recordCount, split, routineName, ...session } of rows) {
         let entry = sessions.get(session.id);
         if (!entry) {
           entry = { ...session, lifts: [], ...(routineName ? { routineName } : {}), ...(split ? { split } : {}), ...(grade || recordCount ? { rank: { grade, recordCount: recordCount ?? 0, ...(legacy ? { legacy: true } : {}) } } : {}) };
@@ -601,7 +610,7 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
         if (exerciseId !== null) entry.lifts.push({
           exerciseId,
           totalSets: totalSets ?? 0, workingSets: workingSets ?? 0,
-          highlight: reps === null || weightKg === null ? null : { reps, weightKg },
+          highlight: reps === null || weightKg === null ? null : { reps, weightKg, ...(pinLevel != null ? { pinLevel } : {}) },
         });
       }
       return [...sessions.values()];
@@ -697,8 +706,7 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       return saveDraft(draft, clock(), programId, trainingDayId);
     })),
 
-    getAppPreferences: () => queued(async () =>
-      normalizePreferences(JSON.parse(await readTrainingSetting('app_preferences') ?? 'null'))),
+    getAppPreferences: () => queued(readAppPreferences),
 
     saveAppPreferences: (preferences: AppPreferences) => queued(() =>
       writeTrainingSetting('app_preferences', preferences)),
@@ -756,7 +764,7 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       const active = await readActiveRoutine();
       const context = active ? active.strengthContext : profileContext(await readProfile());
       const workout = await saveDraft(draft, now, 0, 0, options);
-      const assessment = assessWorkout(workout, history, active?.plan ?? [], context, count + Number(!hasToday), !hasToday);
+      const assessment = assessWorkout(workout, history, sessionPlan(active, workout.exercises, (await readAppPreferences()).pinLevelExerciseIds), context, count + Number(!hasToday), !hasToday);
       const goals = await readMuscleGoals();
       const trained = await readWeeklyCoverageRows(now, workout.id);
       const gains = muscleGoalGains(trained.filter((row) => !row.fromWorkout), trained.filter((row) => row.fromWorkout), goals);
@@ -819,6 +827,15 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       `SELECT ${exerciseColumns} FROM exercises WHERE name = ?`, name.trim(),
     ))),
 
+    saveNamedMachine: (baseId: string, designation: string) => queued(async () => {
+      const machine = namedMachine(baseId, designation);
+      await db.run(`INSERT INTO exercises (id, name, muscle_group, sub_target) VALUES (?, ?, ?, ?)
+        ON CONFLICT(id) DO NOTHING`, machine.id, machine.name, machine.muscleGroup, machine.subTarget);
+      const stored = exerciseModel(await db.first<ExerciseRow>(`SELECT ${exerciseColumns} FROM exercises WHERE id = ?`, machine.id));
+      if (!stored) throw new Error('Could not save the machine.');
+      return stored;
+    }),
+
     addExercise: (input: ExerciseInput) => queued(async () => {
       const exercise = exerciseModel(await db.first<ExerciseRow>(`
         INSERT INTO exercises (name, muscle_group, sub_target) VALUES (?, ?, ?) RETURNING ${exerciseColumns}
@@ -862,33 +879,33 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
     getLiftPerformance: (exerciseId: string, metric: LiftMetric, range: LiftRange, focusId?: string) => queued(async (): Promise<LiftPerformance> => {
       const now = clock();
       const start = liftRangeStart(now, range);
-      const value = metric === 'strength' ? strengthScore : metric === 'reps' ? 'e.reps' : 'e.weight_kg';
-      const rows = await db.all<LiftPerformancePoint & { sessionCount: number }>(`
+      const value = metric === 'strength' ? strengthScore : metric === 'reps' ? 'e.reps' : metric === 'pin' ? 'e.pin_level' : 'e.weight_kg';
+      const rows = await db.all<Omit<LiftPerformancePoint, 'pinLevel'> & { sessionCount: number; pinLevel: number | null }>(`
         WITH ranked AS (
           SELECT s.id, s.completed_at AS completedAt, s.training_day AS day,
-            e.weight_kg AS weightKg, e.reps, ${value} AS value,
-            ROW_NUMBER() OVER (PARTITION BY s.id ORDER BY ${value} DESC, e.position) AS best
+            e.weight_kg AS weightKg, e.pin_level AS pinLevel, e.reps, ${value} AS value,
+            ROW_NUMBER() OVER (PARTITION BY s.id ORDER BY ${value} DESC, ${metric === 'pin' ? 'e.reps DESC,' : ''} e.position) AS best
           FROM exercise_logs l JOIN workout_sessions s ON s.id = l.session_id
           JOIN set_entries e ON e.session_id = l.session_id AND e.exercise_id = l.exercise_id
           WHERE l.exercise_id = ? AND s.completed_at <= ?
             ${start ? 'AND s.completed_at >= ?' : ''}
             AND e.is_warmup = 0
-            ${metric !== 'reps' ? 'AND e.weight_kg > 0' : ''}
+            ${metric === 'pin' ? 'AND e.pin_level IS NOT NULL' : metric === 'reps' ? 'AND e.pin_level IS NULL' : 'AND e.weight_kg > 0'}
             ${metric === 'strength' ? 'AND e.reps <= 10' : ''}
         ), ordered AS (
-          SELECT id, completedAt, day, weightKg, reps, value,
+          SELECT id, completedAt, day, weightKg, pinLevel, reps, value,
             ROW_NUMBER() OVER (ORDER BY completedAt, id) AS position,
             COUNT(*) OVER () AS sessionCount
           FROM ranked WHERE best = 1
         )
-        SELECT id, completedAt, day, weightKg, reps, value, sessionCount
+        SELECT id, completedAt, day, weightKg, pinLevel, reps, value, sessionCount
         FROM ordered
         WHERE id = ? OR sessionCount <= ${liftPlotSlots + 1} OR position = 1 OR position >= sessionCount - 1
           OR (position - 1) * ${liftPlotSlots - 1} / (sessionCount - 1)
             > (position - 2) * ${liftPlotSlots - 1} / (sessionCount - 1)
         ORDER BY position
       `, exerciseId, now.toISOString(), ...(start ? [start] : []), focusId ?? null);
-      return { sessionCount: rows[0]?.sessionCount ?? 0, points: rows.map(({ sessionCount: _, ...point }) => point) };
+      return { sessionCount: rows[0]?.sessionCount ?? 0, points: rows.map(({ sessionCount: _, pinLevel, ...point }) => ({ ...point, ...(pinLevel != null ? { pinLevel } : {}) })) };
     }),
 
     getLiftRecords: (exerciseId: string) => queued(async (): Promise<LiftRecords> => {
@@ -898,7 +915,14 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
         JOIN set_entries e ON e.session_id = l.session_id AND e.exercise_id = l.exercise_id
         WHERE l.exercise_id = ? AND s.completed_at <= ? AND e.is_warmup = 0 AND e.weight_kg > 0
       `, exerciseId, clock().toISOString());
-      return records ?? { bestEstimate: null, heaviestWeight: null };
+      const pins = await db.all<{ pinLevel: number; reps: number }>(`
+        SELECT e.pin_level AS pinLevel, MAX(e.reps) AS reps
+        FROM set_entries e JOIN workout_sessions s ON s.id = e.session_id
+        WHERE e.exercise_id = ? AND s.completed_at <= ? AND e.is_warmup = 0 AND e.pin_level IS NOT NULL
+        GROUP BY e.pin_level
+      `, exerciseId, clock().toISOString());
+      return { ...(records ?? { bestEstimate: null, heaviestWeight: null }),
+        ...(pins.length ? { bestRepsByPin: Object.fromEntries(pins.map(({ pinLevel, reps }) => [pinLevel, reps])) } : {}) };
     }),
 
     getLiftTrend: (exerciseId: string) => queued(() => db.all<LiftTrendPoint>(`

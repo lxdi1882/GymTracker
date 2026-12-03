@@ -165,7 +165,7 @@ export function SessionLogSheet({ draft, catalog, restSince, onRemove, onClose, 
                     return (
                       <View key={`${set.loggedAtMs ?? 'legacy'}:${index}`} style={styles.setRow}>
                         <View style={styles.setInfo}>
-                          <Text style={styles.setValue}>{formatWeight(set.weightKg, unit)} × {set.reps}</Text>
+                          <Text style={styles.setValue}>{set.pinLevel === undefined ? formatWeight(set.weightKg, unit) : `Pin ${set.pinLevel}`} × {set.reps}</Text>
                           <Text style={styles.meta}>
                             {set.isWarmup ? 'Warm-up' : `Set ${index + 1}`}{gap === undefined ? '' : ` · ${formatElapsed(gap)} since previous log`}
                           </Text>

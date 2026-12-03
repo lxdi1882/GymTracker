@@ -2,7 +2,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, Text, View } from 'react-native';
 
-import { matchesExerciseSearch, type Exercise } from '../exercises';
+import { baseExerciseId, groupExerciseMachines, matchesExerciseSearch, type Exercise } from '../exercises';
 import { FocusInput, MotionPressable } from '../motion';
 import { createThemedStyles, useTheme } from '../theme';
 import type { useAppPreferences } from '../view-models/use-app-preferences';
@@ -25,8 +25,8 @@ export function GraphExerciseScreen({ catalog, selected, revision, app, onSelect
   const [query, setQuery] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [counts, setCounts] = useState<Map<string, number> | null>();
-  const pinnedIds = app.preferences.pinnedGraphExerciseIds;
-  const pins = useMemo(() => new Set(pinnedIds), [pinnedIds]);
+  const { pinnedGraphExerciseIds: pinnedIds, lastMachineByExercise } = app.preferences;
+  const pins = useMemo(() => new Set(pinnedIds?.map(baseExerciseId)), [pinnedIds]);
 
   useEffect(() => {
     let active = true;
@@ -38,14 +38,15 @@ export function GraphExerciseScreen({ catalog, selected, revision, app, onSelect
     return () => { active = false; };
   }, [attempt, revision]);
 
-  const ordered = useMemo(() => catalog.map((exercise) => ({
+  const ordered = useMemo(() => groupExerciseMachines(catalog).map(({ exercise, machines }) => ({
     exercise,
+    machines,
     pinned: pins.has(exercise.id),
-    sets: counts?.get(exercise.id) ?? 0,
+    sets: machines.reduce((sum, { id }) => sum + (counts?.get(id) ?? 0), 0),
     muscles: muscleLabel(exercise),
   })).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.sets - a.sets
     || a.exercise.name.localeCompare(b.exercise.name) || a.exercise.id.localeCompare(b.exercise.id)), [catalog, counts, pins]);
-  const matches = ordered.filter(({ exercise, muscles }) => matchesExerciseSearch(`${exercise.name} ${muscles}`, query));
+  const matches = ordered.filter(({ machines, muscles }) => machines.some(({ name }) => matchesExerciseSearch(`${name} ${muscles}`, query)));
 
   function togglePin(id: string) {
     const next = new Set(pins);
@@ -94,15 +95,21 @@ export function GraphExerciseScreen({ catalog, selected, revision, app, onSelect
         keyExtractor={({ exercise }) => exercise.id}
         keyboardShouldPersistTaps="handled"
         ListEmptyComponent={<Text style={styles.status}>{query.trim() ? 'No exercises match your search.' : 'No exercises available.'}</Text>}
-        renderItem={({ item: { exercise, sets, pinned, muscles } }) => {
-          const current = selected === exercise.id;
+        renderItem={({ item: { exercise, machines, sets, pinned, muscles } }) => {
+          const current = !!selected && baseExerciseId(selected) === exercise.id;
+          const last = lastMachineByExercise?.[exercise.id];
+          const bySets = [...machines].sort((a, b) => (counts?.get(b.id) ?? 0) - (counts?.get(a.id) ?? 0));
+          const recent = machines.find(({ id }) => id === last && (!counts || !sets || (counts.get(id) ?? 0) > 0));
+          const searchMatch = query.trim() && !matchesExerciseSearch(`${exercise.name} ${muscles}`, query)
+            ? bySets.find(({ name }) => matchesExerciseSearch(`${name} ${muscles}`, query)) : undefined;
+          const chartId = searchMatch?.id ?? (current ? selected : recent?.id ?? bySets[0].id);
           return (
             <View style={[styles.row, current && styles.current]}>
               <MotionPressable
                 accessibilityRole="button"
                 accessibilityState={{ selected: current }}
                 android_ripple={{ color: colors.primaryContainer }}
-                onPress={() => onSelect(exercise.id)}
+                onPress={() => onSelect(chartId)}
                 style={styles.exercise}
               >
                 <View style={styles.copy}>

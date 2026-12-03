@@ -72,7 +72,7 @@ export async function readExerciseDayStrength(db: Sqlite, through: RankCutoff) {
         CASE WHEN e.exercise_id IN (SELECT value FROM json_each(?))
           THEN e.weight_kg + e.bodyweight_kg ELSE e.weight_kg END AS loadKg
       FROM workout_sessions s JOIN set_entries e ON e.session_id = s.id
-      WHERE ${condition} AND e.is_warmup = 0 AND e.reps BETWEEN 1 AND 10
+      WHERE ${condition} AND e.is_warmup = 0 AND e.pin_level IS NULL AND e.reps BETWEEN 1 AND 10
     )
     SELECT day, exerciseId, MAX(CASE WHEN reps = 1 THEN loadKg ELSE loadKg * (1.0 + reps / 30.0) END) AS estimateKg
     FROM loads WHERE loadKg > 0 GROUP BY day, exerciseId

@@ -4,13 +4,14 @@ import { ActivityIndicator, Animated, StyleSheet, Text, View } from 'react-nativ
 import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 
 import { MotionPressable, ReducedMotion, Reveal, motion, nativeMotion } from '../motion';
-import { exerciseLoad, exerciseName, type Exercise } from '../exercises';
+import { baseExerciseId, exerciseLoad, exerciseName, machineLabel, supportsPinLevel, type Exercise } from '../exercises';
 import { dateForDay } from '../history';
 import { liftRangeStart, supportsRepChart, type LiftChartTarget, type LiftMetric, type LiftPerformancePoint, type LiftRange } from '../progression';
 import { useWeightUnit } from '../weight-unit-context';
 import { displayWeight, formatWeight } from '../weight-units';
 import { createThemedStyles, useTheme } from '../theme';
 import { useLiftTrend } from '../view-models/use-lift-trend';
+import { MachineOptions } from './machine-options';
 import { describePersonalTarget, describeWorkingSet, type LiftHistory } from '../workout-results';
 
 const plotHeight = 155;
@@ -25,7 +26,8 @@ const metrics = [
 ] as const;
 const repsMetric = { id: 'reps', label: 'Reps', description: 'Most reps in one set' } as const;
 const bodyweightMetrics = [repsMetric, ...metrics];
-const metricLabels: Record<LiftMetric, string> = { strength: 'Estimated strength', weight: 'Top weight', reps: 'Best reps per workout' };
+const pinMetric = { id: 'pin', label: 'Pin level', description: 'Highest pin per workout' } as const;
+const metricLabels: Record<LiftMetric, string> = { strength: 'Estimated strength', weight: 'Top weight', reps: 'Best reps per workout', pin: 'Highest pin per workout' };
 const ranges = [
   { id: 'month', label: '1M', description: 'Last 30 days' },
   { id: 'quarter', label: '3M', description: 'Last 90 days' },
@@ -49,9 +51,9 @@ function PerformanceChart({ points, selected, metric, onSelect }: {
   const increment = Math.max(1, Math.ceil((high - low) / 2));
   const min = Math.floor(Math.max(0, low - increment * 0.15));
   const upper = Math.max(min + 2 * increment, Math.ceil(high + increment * 0.15));
-  const reps = metric === 'reps';
-  const max = reps ? upper + (upper - min) % 2 : upper;
-  const axisUnit = reps ? 'reps' : unit === 'lb' ? 'pounds' : 'kilograms';
+  const count = metric === 'reps' || metric === 'pin';
+  const max = count ? upper + (upper - min) % 2 : upper;
+  const axisUnit = metric === 'pin' ? 'pin levels' : metric === 'reps' ? 'reps' : unit === 'lb' ? 'pounds' : 'kilograms';
   const first = new Date(points[0].completedAt).getTime();
   const last = new Date(points[points.length - 1].completedAt).getTime();
   const left = 43;
@@ -87,7 +89,7 @@ function PerformanceChart({ points, selected, metric, onSelect }: {
               <G key={index}>
                 <Line x1={left} x2={right} y1={y} y2={y} stroke={colors.chartGrid} strokeWidth={1} />
                 <SvgText x={left - 8} y={y + 4} textAnchor="end" fontSize={12} fill={colors.chartInk}>
-                  {scoreFormat.format(reps ? value : displayWeight(value, unit))}
+                  {scoreFormat.format(count ? value : displayWeight(value, unit))}
                 </SvgText>
               </G>
             );
@@ -193,31 +195,42 @@ function FilterGroup<T extends string>({ options, value, onChange, label }: {
   );
 }
 
-export function ProgressScreen({ catalog, exerciseId, liftHistory, target, revision, onChooseExercise, onHistory }: {
+export function ProgressScreen({ catalog, exerciseId, liftHistories, target, pinMode, revision, onChooseExercise, onChooseMachine, onHistory }: {
   catalog: Exercise[];
   exerciseId: string;
-  liftHistory?: LiftHistory;
+  liftHistories?: LiftHistory[];
   target?: LiftChartTarget;
+  pinMode: boolean;
   revision: number;
   onChooseExercise: () => void;
+  onChooseMachine: (id: string) => void;
   onHistory: (day: string, workoutId: string) => void;
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
   const unit = useWeightUnit();
   const [metricChoice, setMetricChoice] = useState<{ exerciseId: string; metric: LiftMetric }>();
+  const activeMachine = catalog.find(({ id }) => id === exerciseId);
+  const supportsPins = supportsPinLevel(exerciseId, activeMachine);
   const metric = metricChoice?.exerciseId === exerciseId ? metricChoice.metric
-    : target?.metric ?? (supportsRepChart(exerciseId) ? 'reps' : 'strength');
+    : target?.metric ?? (pinMode ? 'pin' : supportsPins ? 'weight' : supportsRepChart(exerciseId) ? 'reps' : 'strength');
   const [range, setRange] = useState<LiftRange>(() => {
     const start = liftRangeStart(new Date(), 'quarter');
     return start && target && target.completedAt < start ? 'all' : 'quarter';
   });
-  const name = exerciseName(exerciseId, catalog);
+  const base = baseExerciseId(exerciseId);
+  const name = exerciseName(base, catalog);
+  const liftHistory = liftHistories?.find(({ exerciseId: id }) => id === exerciseId);
+  const tracked = new Set(liftHistories?.map(({ exerciseId: id }) => id));
+  const machines = catalog.filter(({ id }) => baseExerciseId(id) === base && (tracked.has(id) || id === exerciseId));
+  const [openGroup, setOpenGroup] = useState<string>();
+  const machineOpen = openGroup === base;
 
   return (
     <>
       <MotionPressable
         accessibilityRole="button"
+        pressCorners={[24, 16]}
         accessibilityLabel={`Choose exercise for graph, current exercise ${name}`}
         disabled={!catalog.length}
         onPress={onChooseExercise}
@@ -229,25 +242,47 @@ export function ProgressScreen({ catalog, exerciseId, liftHistory, target, revis
         </View>
         <MaterialCommunityIcons name="chevron-down" size={23} color={colors.onPrimaryContainer} accessible={false} />
       </MotionPressable>
-      {liftHistory && (
+      {activeMachine && (machines.length > 1 ? (
+        <View style={styles.machineGroup}>
+          <MotionPressable accessibilityRole="button" accessibilityLabel={`Choose machine, current machine ${machineLabel(activeMachine)}`}
+            accessibilityState={{ expanded: machineOpen }} pressCorners={[24, 16]} style={styles.machineToggle}
+            onPress={() => setOpenGroup(machineOpen ? undefined : base)}>
+            <Text style={styles.machineName}>{machineLabel(activeMachine)}</Text>
+            <MaterialCommunityIcons name={machineOpen ? 'chevron-up' : 'chevron-down'} size={20} color={colors.primary} accessible={false} />
+          </MotionPressable>
+          {machineOpen && (
+            <Reveal change={base} distance={5}>
+              <MachineOptions machines={machines} selected={exerciseId} onSelect={(id) => {
+                setOpenGroup(undefined);
+                onChooseMachine(id);
+              }} />
+            </Reveal>
+          )}
+        </View>
+      ) : exerciseId !== base && (
+        <Text style={styles.muted}>{machineLabel(activeMachine)}</Text>
+      ))}
+      {liftHistory && (metric === 'pin') === (liftHistory.pinLevel !== undefined) && (
         <View style={styles.milestone}>
           <Text accessibilityRole="header" style={styles.recentTitle}>Next personal best</Text>
           <Text style={styles.milestoneTarget}>{describePersonalTarget(liftHistory, unit)}</Text>
           <Text style={styles.muted}>Best so far · {describeWorkingSet(liftHistory.exerciseId, {
-            weightKg: liftHistory.weightKg, reps: liftHistory.weightKg ? liftHistory.reps : liftHistory.bestReps,
+            weightKg: liftHistory.weightKg, pinLevel: liftHistory.pinLevel,
+            reps: liftHistory.weightKg || liftHistory.pinLevel !== undefined ? liftHistory.reps : liftHistory.bestReps,
           }, unit)}</Text>
         </View>
       )}
       {exerciseId && (
-        <TrendPanel key={exerciseId} exerciseId={exerciseId} metric={metric} range={range} focusId={target?.workoutId} revision={revision}
+        <TrendPanel key={exerciseId} exerciseId={exerciseId} supportsPins={supportsPins} metric={metric} range={range} focusId={target?.workoutId} revision={revision}
           onMetric={(metric) => setMetricChoice({ exerciseId, metric })} onRange={setRange} onHistory={onHistory} />
       )}
     </>
   );
 }
 
-function TrendPanel({ exerciseId, metric, range, focusId, revision, onMetric, onRange, onHistory }: {
+function TrendPanel({ exerciseId, supportsPins, metric, range, focusId, revision, onMetric, onRange, onHistory }: {
   exerciseId: string;
+  supportsPins: boolean;
   metric: LiftMetric;
   range: LiftRange;
   focusId?: string;
@@ -262,13 +297,21 @@ function TrendPanel({ exerciseId, metric, range, focusId, revision, onMetric, on
   const trend = useLiftTrend(exerciseId, metric, range, focusId, revision);
   const { points, records, selected, displayMetric, displayRange } = trend;
   const reps = displayMetric === 'reps';
+  const pin = displayMetric === 'pin';
   const repsOnly = exerciseLoad(exerciseId) === 'reps-only';
-  const measures = supportsRepChart(exerciseId) ? bodyweightMetrics : metrics;
+  const measures = supportsPins || records?.bestRepsByPin ? [...metrics, pinMetric]
+    : supportsRepChart(exerciseId) ? bodyweightMetrics : metrics;
+  const pins = Object.keys(records?.bestRepsByPin ?? {}).map(Number).sort((a, b) => a - b);
+  const highestPin = pins.at(-1);
+  const [recordPin, setRecordPin] = useState<{ pointId?: string; level: number }>();
+  const selectedPin = recordPin && recordPin.pointId === selected?.id && pins.includes(recordPin.level)
+    ? recordPin.level : selected?.pinLevel ?? highestPin;
+  const pinIndex = selectedPin === undefined ? -1 : pins.indexOf(selectedPin);
   const first = points?.[0];
   const last = points?.at(-1);
   const change = first && last ? last.value - first.value : 0;
-  const delta = reps ? change : Math.round(displayWeight(change, unit) * 10) / 10;
-  const formatSet = (point: LiftPerformancePoint) => supportsRepChart(exerciseId)
+  const delta = reps || pin ? change : Math.round(displayWeight(change, unit) * 10) / 10;
+  const formatSet = (point: LiftPerformancePoint) => (pin || supportsRepChart(exerciseId))
     ? describeWorkingSet(exerciseId, point, unit) : `${formatWeight(point.weightKg, unit)} × ${point.reps}`;
   const focus = selected ? points?.indexOf(selected) ?? -1 : -1;
   const choosePoint = (index: number) => {
@@ -285,14 +328,14 @@ function TrendPanel({ exerciseId, metric, range, focusId, revision, onMetric, on
             {selected && (
               <Reveal change={`${displayMetric}:${selected.id}`} distance={5}>
                 <Text style={styles.value}>{reps ? `${scoreFormat.format(selected.value)} ${selected.value === 1 ? 'rep' : 'reps'}`
-                  : formatWeight(selected.value, unit, scoreFormat)}</Text>
+                  : pin ? `Pin ${selected.value}` : formatWeight(selected.value, unit, scoreFormat)}</Text>
               </Reveal>
             )}
           </View>
           {points && points.length > 1 && (
             <View style={[styles.trendBadge, delta < 0 && styles.downBadge]}>
               <Text style={[styles.trendText, delta < 0 && styles.downText]}>
-                {delta > 0 ? '+' : ''}{scoreFormat.format(delta || 0)} {reps ? 'reps' : unit}
+                {delta > 0 ? '+' : ''}{scoreFormat.format(delta || 0)} {pin ? (Math.abs(delta) === 1 ? 'level' : 'levels') : reps ? 'reps' : unit}
               </Text>
             </View>
           )}
@@ -341,7 +384,7 @@ function TrendPanel({ exerciseId, metric, range, focusId, revision, onMetric, on
         ) : (
           <View style={styles.chartStatus}>
             <Text style={styles.chartLabel}>
-              {reps ? 'No working sets in this range.' : displayMetric === 'strength'
+              {pin ? 'No pin-level working sets in this range.' : reps ? 'No working sets in this range.' : displayMetric === 'strength'
                 ? 'No weighted working sets of 1–10 reps in this range.' : 'No weighted working sets in this range.'}
             </Text>
           </View>
@@ -353,7 +396,36 @@ function TrendPanel({ exerciseId, metric, range, focusId, revision, onMetric, on
         <FilterGroup options={ranges} value={range} onChange={onRange} label="Date range" />
       </View>
 
-      {!reps && (records ? (
+      {pin && records && (
+        <View style={styles.records}>
+          <View style={[styles.record, styles.bestRecord]}>
+            <Text style={[styles.recordLabel, styles.bestText]}>Highest pin</Text>
+            <Text style={[styles.recordValue, styles.bestText]}>{highestPin ? `Pin ${highestPin}` : '—'}</Text>
+          </View>
+          <View style={styles.record}>
+            <Text style={styles.recordLabel}>{selectedPin ? `Best reps at Pin ${selectedPin}` : 'Best reps at a pin'}</Text>
+            <Text style={styles.recordValue} accessibilityLiveRegion="polite">
+              {selectedPin === undefined ? '—' : records.bestRepsByPin?.[selectedPin]}
+            </Text>
+            {pins.length > 1 && (
+              <View style={styles.pointSteps}>
+                {([-1, 1] as const).map((step) => {
+                  const level = pins[pinIndex + step];
+                  return (
+                    <MotionPressable key={step} accessibilityRole="button"
+                      accessibilityLabel={step < 0 ? 'Show best reps at previous pin' : 'Show best reps at next pin'}
+                      disabled={level === undefined} style={[styles.pointStep, level === undefined && styles.disabled]}
+                      onPress={() => setRecordPin({ pointId: selected?.id, level })}>
+                      <MaterialCommunityIcons name={step < 0 ? 'chevron-left' : 'chevron-right'} size={22} color={colors.onSurface} accessible={false} />
+                    </MotionPressable>
+                  );
+                })}
+              </View>
+            )}
+          </View>
+        </View>
+      )}
+      {!reps && !pin && (records ? (
         <View style={styles.records}>
           <View style={[styles.record, styles.bestRecord]}>
             <Text style={[styles.recordLabel, styles.bestText]}>Best estimate</Text>
@@ -388,6 +460,10 @@ function TrendPanel({ exerciseId, metric, range, focusId, revision, onMetric, on
 }
 
 const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
+  machineGroup: { gap: 8 },
+  machineToggle: { minHeight: 48, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8,
+    paddingHorizontal: 14, borderRadius: 24, backgroundColor: colors.surfaceContainer, boxShadow: depth.compact },
+  machineName: { color: colors.primary, fontWeight: '800', fontSize: 15, flexShrink: 1 },
   milestone: { paddingHorizontal: 16, paddingVertical: 12, gap: 4, borderRadius: 20, backgroundColor: colors.surfaceHigh },
   milestoneTarget: { color: colors.primary, fontSize: 16, fontWeight: '800' },
   picker: { minHeight: 56, paddingHorizontal: 15, paddingVertical: 9, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, borderRadius: 18, backgroundColor: colors.primaryContainer, boxShadow: depth.compact },

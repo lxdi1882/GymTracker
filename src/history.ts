@@ -99,6 +99,7 @@ export function highlightSet(sets: WorkoutSet[]) {
     const bestScore = estimateStrength(best) ?? -1;
     if (score !== bestScore) return score > bestScore ? set : best;
     if (set.weightKg !== best.weightKg) return set.weightKg > best.weightKg ? set : best;
+    if (set.pinLevel !== best.pinLevel) return (set.pinLevel ?? 0) > (best.pinLevel ?? 0) ? set : best;
     return set.reps > best.reps ? set : best;
   }, null);
 }
@@ -107,6 +108,7 @@ export function workoutChartTarget(workout: Pick<Workout, 'id' | 'completedAt'>,
   const weighted = sets.filter((set) => !set.isWarmup && set.weightKg > 0);
   const focus = { workoutId: workout.id, completedAt: workout.completedAt };
   if (!weighted.length) {
+    if (sets.some((set) => !set.isWarmup && set.pinLevel !== undefined)) return { ...focus, metric: 'pin' };
     return exerciseId && supportsRepChart(exerciseId) && sets.some((set) => !set.isWarmup)
       ? { ...focus, metric: 'reps' } : null;
   }

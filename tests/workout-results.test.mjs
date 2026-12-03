@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { comparableRoutineHistory, resolveRoutinePlan } from '../src/routines.ts';
-import { assessWorkout, badgesFromHistory, describePersonalTarget, describeWorkingSet, groupBadges, legacyBenchmarkVersion, performanceBadge, personalEstimate, profileLiftHistory } from '../src/workout-results.ts';
+import { assessWorkout, badgesFromHistory, describePersonalTarget, describeSessionGrade, describeWorkingSet, groupBadges, legacyBenchmarkVersion, performanceBadge, personalEstimate, profileLiftHistory } from '../src/workout-results.ts';
 import { workingVolume } from '../src/workout.ts';
 
 const bench = 'barbell-bench-press';
@@ -28,6 +28,16 @@ test('volume uses every actual non-warm-up set, with decimal weights and zero-vo
   assert.equal(grade(workout, []).grade, null);
   assert.equal(grade(workout, []).workingSets, 4);
   assert.equal(workingVolume(session(exercise(bench, [{ ...set(20, 10), isWarmup: true }]), exercise('push-up', [set(0, 20)])).exercises), 0);
+});
+
+test('recap volume can include estimated pin sets while keeping warm-ups out', () => {
+  const pin = { ...set(0, 12), pinLevel: 5 };
+  const pinOnly = [exercise('leg-extension', [pin, { ...pin, pinLevel: 2, isWarmup: true }])];
+  const mixed = [...pinOnly, exercise(bench, [set(40, 10)])];
+
+  assert.equal(workingVolume(pinOnly, 5), 300);
+  assert.equal(workingVolume(mixed, 5), 700);
+  assert.equal(workingVolume(mixed), 400);
 });
 
 test('bodyweight volume uses the weight saved with each set and adds external load when applicable', () => {
@@ -87,6 +97,31 @@ test('comparable high-rep records and eligible estimated-strength records are in
   const strength = grade(session(exercise(bench, [set(75, 4, 0)])), planFor(bench, 75, 4), [prior]);
   assert.equal(strength.grade, 'S');
   assert.deepEqual(strength.highlights.map(({ kind }) => kind), ['weight', 'estimate']);
+});
+
+test('a planned-lift PR earns A at 75% of prescribed reps and S at 90% with every set attempted', () => {
+  const previous = session(exercise(bench, [set(60, 8)]));
+  const benchPR = exercise(bench, [set(75, 6, 0)]);
+  const benchPlan = planFor(bench, 75, 4);
+  const squatPlan = planFor(squat, 95, 12, 3);
+  const result = (lastReps) => grade(
+    session(benchPR, exercise(squat, [set(95, 12, 0), set(95, 12, 1), set(95, lastReps, 2)])),
+    [...benchPlan, ...squatPlan], [previous],
+  );
+
+  assert.equal(result(1).grade, 'C');
+  assert.equal(result(2).grade, 'A');
+  assert.equal(result(7).grade, 'A');
+  const partialS = result(8);
+  assert.equal(partialS.grade, 'S');
+  assert.equal(describeSessionGrade(partialS), 'Hit 3 of 4 working-set targets.');
+  assert.equal(describeSessionGrade(result(2)), 'Hit 3 of 4 working-set targets.');
+
+  const shortenedPlan = squatPlan.map((entry, slot) => ({
+    ...entry, target: { ...entry.target, minReps: slot === 2 ? 4 : 16 },
+  }));
+  const skipped = session(benchPR, exercise(squat, [set(95, 16, 0), set(95, 16, 1)]));
+  assert.equal(grade(skipped, [...benchPlan, ...shortenedPlan], [previous]).grade, 'A');
 });
 
 test('warm-ups, extra slots, and unmatched work structures cannot earn a medal record', () => {

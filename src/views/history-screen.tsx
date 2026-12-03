@@ -82,7 +82,7 @@ function SessionCard({ session, catalog, open, onToggle, onOptions, rank, childr
   const hiddenLifts = Math.max(0, session.lifts.length - 2);
   const preview = session.lifts.slice(0, 2).map(({ exerciseId, highlight }) => {
     const name = exerciseName(exerciseId, catalog);
-    return highlight ? `${name} ${formatWeight(highlight.weightKg, unit)} × ${highlight.reps}` : name;
+    return highlight ? `${name} ${highlight.pinLevel === undefined ? `${formatWeight(highlight.weightKg, unit)} × ${highlight.reps}` : `Pin ${highlight.pinLevel} × ${highlight.reps} reps`}` : name;
   }).join(' · ');
 
   return (
@@ -192,8 +192,8 @@ function WorkoutDetails({ detail, catalog, onProgress }: {
                   <Text style={styles.muted}>{set.isWarmup ? 'Warm-up' : `Set ${index + 1}`}</Text>
                   <Text style={styles.accent}>{describeWorkingSet(exerciseId, set, unit)}</Text>
                   {gap !== undefined && <Text style={styles.gap}>{formatElapsed(gap)} since previous log</Text>}
-                  {planned?.weightKg !== undefined && planned.minReps !== undefined && (
-                    <Text style={styles.muted}>Target · {formatWeight(planned.weightKg, unit)} × {planned.minReps}{planned.maxReps ? `–${planned.maxReps}` : ''}</Text>
+                  {(planned?.weightKg !== undefined || planned?.pinLevel !== undefined) && planned.minReps !== undefined && (
+                    <Text style={styles.muted}>Target · {(planned.pinLevel === undefined ? formatWeight(planned.weightKg!, unit) : `Pin ${planned.pinLevel}`)} × {planned.minReps}{planned.maxReps ? `–${planned.maxReps}` : ''}</Text>
                   )}
                   {score !== null && <Text style={styles.score}>Est. max {formatWeight(score, unit, estimateFormat)}</Text>}
                 </View>

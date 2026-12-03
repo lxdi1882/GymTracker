@@ -134,6 +134,59 @@ export const exercises: Exercise[] = [
   ...addedExercises,
 ];
 
+const stackExerciseIds = new Set([
+  'peck-deck-machine', 'lat-pulldown-machine', 'reverse-pec-deck', 'preacher-curls-machine',
+  'machine-shoulder-press', 'leg-press-machine', 'leg-extension', 'hamstring-curls',
+  'machine-chest-press', 'incline-machine-chest-press', 'wide-grip-lat-pulldown',
+  'neutral-grip-lat-pulldown', 'machine-pullover', 'chest-supported-machine-row',
+  'single-leg-leg-press', 'seated-leg-curl', 'lying-leg-curl', 'machine-hip-thrust',
+  'machine-hip-abduction', 'machine-hip-adduction', 'seated-calf-raise', 'standing-calf-raise',
+  'leg-press-calf-raise', 'machine-lateral-raise', 'rope-triceps-pushdown',
+  'straight-bar-triceps-pushdown', 'overhead-rope-triceps-extension',
+  ...exercises.filter(({ id }) => id.split('-').includes('cable')).map(({ id }) => id),
+]);
+
+export function baseExerciseId(id: string) {
+  const match = /^machine-variant\/([^/]+)\//.exec(id);
+  return match?.[1] ?? id;
+}
+
+export function machineLabel(exercise: Exercise) {
+  if (baseExerciseId(exercise.id) === exercise.id) return 'Default machine';
+  return exercise.name.slice(exercise.name.indexOf(' · ') + 3);
+}
+
+export function groupExerciseMachines(catalog: Exercise[]) {
+  const variants = new Map<string, Exercise[]>();
+  for (const exercise of catalog) {
+    const base = baseExerciseId(exercise.id);
+    if (base === exercise.id) continue;
+    const machines = variants.get(base) ?? [];
+    machines.push(exercise);
+    variants.set(base, machines);
+  }
+  return catalog.filter(({ id }) => baseExerciseId(id) === id).map((exercise) => ({
+    exercise,
+    machines: [exercise, ...(variants.get(exercise.id) ?? []).sort((a, b) => a.name.localeCompare(b.name))],
+  }));
+}
+
+export function namedMachine(id: string, designation: string): Exercise {
+  const base = exercises.find((exercise) => exercise.id === baseExerciseId(id));
+  const label = designation.trim().replace(/\s+/g, ' ');
+  if (!base || !supportsPinLevel(base.id) || !label || label.length > 40) {
+    throw new Error('Enter a machine name of up to 40 characters.');
+  }
+  return { ...base, id: `machine-variant/${base.id}/${encodeURIComponent(label.toLowerCase())}`,
+    name: `${base.name} · ${label}`, isDefault: false };
+}
+
+export function supportsPinLevel(id: string, exercise?: Exercise) {
+  return stackExerciseIds.has(baseExerciseId(id)) || (!!exercise && !exercise.isDefault
+    && /\b(machine|cable|pulldown|pec deck|leg press|leg curl|leg extension|pin stack)\b/i.test(exercise.name)
+    && !/\b(smith|barbell|dumbbell)\b/i.test(exercise.name));
+}
+
 export function matchesExerciseSearch(name: string, query: string) {
   const words = query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   const searchableName = name.toLowerCase();

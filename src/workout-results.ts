@@ -2,7 +2,7 @@ import { exerciseLoad } from './exercises.ts';
 import { gymStreakNorms } from './gym-streak-norms.ts';
 import { estimateStrength } from './progression.ts';
 import { compareWorkoutOrder, trainingLevel } from './ranking.ts';
-import type { PlannedSet } from './routines.ts';
+import { matchesSetTarget, type PlannedSet } from './routines.ts';
 import { strengthNorms } from './strength-norms.ts';
 import type { MuscleGoalGain } from './training-plan.ts';
 import { ageBands, type StrengthContext } from './training-profile.ts';
@@ -96,7 +96,7 @@ export function performanceBadge(id: string, set: WorkoutSet, context?: Strength
 }
 
 export type SessionGrade = 'D' | 'C' | 'B' | 'A' | 'S' | 'SS';
-export type Highlight = { kind: 'reps' | 'estimate' | 'weight'; exerciseId: string; before: number; after: number; loadKg?: number };
+export type Highlight = { kind: 'reps' | 'estimate' | 'weight' | 'pin'; exerciseId: string; before: number; after: number; loadKg?: number; pinLevel?: number };
 export type BadgeChange = Badge & { previous?: string };
 export type SessionAssessment = {
   version: 1;
@@ -119,7 +119,7 @@ export type SessionAssessment = {
 export type SessionResult = SessionAssessment & { workout: Workout; muscleGoalGains: MuscleGoalGain[] };
 export type AssessmentWorkout = Workout & { assessment?: SessionAssessment };
 const working = (sets: WorkoutSet[]) => sets.filter((set) => !set.isWarmup);
-const hasTarget = (entry: PlannedSet) => entry.target.weightKg !== undefined && entry.target.minReps !== undefined;
+const hasTarget = (entry: PlannedSet) => (entry.target.weightKg !== undefined || entry.target.pinLevel !== undefined) && entry.target.minReps !== undefined;
 
 export function badgeLifts(group: Group) {
   return Object.entries(benchmarkGroups)
@@ -180,17 +180,17 @@ export function assessWorkout(workout: Workout, history: AssessmentWorkout[], pl
   for (const { exerciseId, slot, target } of plan) {
     const set = current.get(exerciseId)?.find(({ routineSlot }) => routineSlot === slot);
     if (set) completedSets += 1;
-    if (target.weightKg === undefined || target.minReps === undefined) {
+    if (!hasTarget({ exerciseId, slot, target }) || target.minReps === undefined) {
       baselines.add(exerciseId);
       continue;
     }
     targets += 1;
     requiredReps += target.minReps;
-    const credited = set?.weightKg === target.weightKg ? Math.min(set.reps, target.minReps) : 0;
+    const credited = set && matchesSetTarget(set, target) ? Math.min(set.reps, target.minReps) : 0;
     missedReps += target.minReps - credited;
     if (credited === target.minReps) hits += 1;
     if (!set) skips += 1;
-    else if (set.weightKg !== target.weightKg) wrongLoad = true;
+    else if (!matchesSetTarget(set, target)) wrongLoad = true;
   }
 
   let singleLiftPromotion = false;
@@ -212,13 +212,31 @@ export function assessWorkout(workout: Workout, history: AssessmentWorkout[], pl
       highlights.push({ exerciseId, kind: 'weight', before: previousWeight, after: currentWeight });
     }
 
-    const recordSets = entries.length ? planned : sets;
+    const previousPin = Math.max(0, ...historicalSets.map(({ pinLevel }) => pinLevel ?? 0));
+    const currentPin = Math.max(0, ...sets.map(({ pinLevel }) => pinLevel ?? 0));
+    if (previousPin && currentPin > previousPin) {
+      highlights.push({ exerciseId, kind: 'pin', before: previousPin, after: currentPin });
+      if (gradable.some(({ pinLevel }) => (pinLevel ?? 0) > previousPin)) qualifying.add(exerciseId);
+    }
+    const pins = new Set(sets.flatMap(({ pinLevel }) => pinLevel === undefined ? [] : [pinLevel]));
+    for (const pinLevel of pins) {
+      const bestReps = (attempts: WorkoutSet[]) => Math.max(0, ...attempts.filter((set) =>
+        set.pinLevel === pinLevel).map(({ reps }) => reps));
+      const before = bestReps(historicalSets);
+      const after = bestReps(sets);
+      if (before && after > before) {
+        highlights.push({ exerciseId, kind: 'reps', before, after, pinLevel });
+        if (bestReps(gradable) > before) qualifying.add(exerciseId);
+      }
+    }
+
+    const recordSets = (entries.length ? planned : sets).filter(({ pinLevel }) => pinLevel === undefined);
     const recordCount = entries.length || sets.length;
     const load = recordSets[0]?.weightKg;
     if (load !== undefined && recordSets.length === recordCount && recordSets.every((set) => set.weightKg === load)) {
       const totals = previous.flatMap(({ planned: old, all }) => {
         const comparable = entries.length ? old : all;
-        return comparable.length === recordCount && comparable.every((set) => set.weightKg === load)
+        return comparable.length === recordCount && comparable.every((set) => set.pinLevel === undefined && set.weightKg === load)
           ? [comparable.reduce((sum, set) => sum + set.reps, 0)] : [];
       });
       const before = Math.max(0, ...totals);
@@ -250,6 +268,9 @@ export function assessWorkout(workout: Workout, history: AssessmentWorkout[], pl
 
   let grade: SessionGrade | null = null;
   if (targets && hits === targets) grade = qualifying.size >= 2 || (plannedLifts.size === 1 && singleLiftPromotion) ? 'SS' : qualifying.size ? 'S' : 'A';
+  else if (targets && qualifying.size && missedReps * 4 <= requiredReps) {
+    grade = completedSets === plan.length && missedReps * 10 <= requiredReps ? 'S' : 'A';
+  }
   else if (targets && !wrongLoad && skips === 0 && (missedReps === 1 || missedReps / requiredReps <= 0.1)) grade = 'B';
   else if (targets) grade = missedReps * 2 >= requiredReps || skips * 2 >= targets ? 'D' : 'C';
 
@@ -261,7 +282,11 @@ export function assessWorkout(workout: Workout, history: AssessmentWorkout[], pl
   };
 }
 
-export type LiftHistory = { exerciseId: string; sessions: number; weightKg: number; reps: number; bestReps: number };
+export type LiftHistory = { exerciseId: string; sessions: number; weightKg: number; reps: number; bestReps: number; pinLevel?: number };
+
+function compareLiftSets(a: Pick<WorkoutSet, 'weightKg' | 'pinLevel' | 'reps'>, b: Pick<WorkoutSet, 'weightKg' | 'pinLevel' | 'reps'>) {
+  return a.weightKg - b.weightKg || (a.pinLevel ?? 0) - (b.pinLevel ?? 0) || a.reps - b.reps;
+}
 
 export function profileLiftHistory(history: AssessmentWorkout[]) {
   const lifts = new Map<string, LiftHistory>();
@@ -270,11 +295,11 @@ export function profileLiftHistory(history: AssessmentWorkout[]) {
       const actual = working(sets);
       if (!actual.length) continue;
       const previous = lifts.get(exerciseId);
-      const best = [...actual].sort((a, b) => b.weightKg - a.weightKg || b.reps - a.reps)[0];
+      const latestBest = actual.reduce((best, set) => compareLiftSets(set, best) > 0 ? set : best);
+      const best = previous && compareLiftSets(previous, latestBest) >= 0 ? previous : latestBest;
       lifts.set(exerciseId, {
         exerciseId, sessions: (previous?.sessions ?? 0) + 1, bestReps: Math.max(previous?.bestReps ?? 0, ...actual.map(({ reps }) => reps)),
-        ...(previous && (previous.weightKg > best.weightKg || (previous.weightKg === best.weightKg && previous.reps >= best.reps))
-          ? { weightKg: previous.weightKg, reps: previous.reps } : { weightKg: best.weightKg, reps: best.reps }),
+        weightKg: best.weightKg, reps: best.reps, ...(best.pinLevel === undefined ? {} : { pinLevel: best.pinLevel }),
       });
     }
   }
@@ -286,17 +311,18 @@ export function describeSessionGrade(result: SessionAssessment) {
   if (result.grade === 'SS') return new Set(result.plan.map(({ exerciseId }) => exerciseId)).size === 1
     ? 'Hit every target, set a lift record, and reached a new division.'
     : 'Hit every target and set records on two or more planned lifts.';
-  if (result.grade === 'S') return 'Hit every target and set a planned-lift record.';
+  if (result.grade === 'S' && result.hits === result.targets) return 'Hit every target and set a planned-lift record.';
   const label = result.targets === 1 ? 'working-set target' : 'working-set targets';
-  return result.grade === 'A'
+  return result.hits === result.targets
     ? `Hit all ${result.targets} ${label}.`
     : `Hit ${result.hits} of ${result.targets} ${label}.`;
 }
 
 const highlightNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 
-export function describeWorkingSet(exerciseId: string, set: Pick<WorkoutSet, 'weightKg' | 'reps' | 'bodyweightKg'>, unit: WeightUnit = 'kg') {
-  const { weightKg, reps } = set;
+export function describeWorkingSet(exerciseId: string, set: Pick<WorkoutSet, 'weightKg' | 'reps' | 'bodyweightKg' | 'pinLevel'>, unit: WeightUnit = 'kg') {
+  const { weightKg, reps, pinLevel } = set;
+  if (pinLevel !== undefined) return `Pin ${pinLevel} × ${reps} reps`;
   const bodyweightLoad = bodyweightVolumeLoad(exerciseId, set);
   if (bodyweightLoad !== undefined) {
     const load = bodyweightLoad === set.bodyweightKg ? 'bodyweight' : 'total';
@@ -313,16 +339,18 @@ export function describeBadgeTarget(badge: Badge, unit: WeightUnit = 'kg') {
 }
 
 export function describePersonalTarget(lift: LiftHistory, unit: WeightUnit = 'kg') {
-  const reps = lift.weightKg > 0 ? lift.reps : lift.bestReps;
-  return describeWorkingSet(lift.exerciseId, { weightKg: lift.weightKg, reps: reps + 1 }, unit);
+  const reps = lift.weightKg > 0 || lift.pinLevel !== undefined ? lift.reps : lift.bestReps;
+  return describeWorkingSet(lift.exerciseId, { weightKg: lift.weightKg, pinLevel: lift.pinLevel, reps: reps + 1 }, unit);
 }
 
 export function describeHighlight(highlight: Highlight, exerciseName: (id: string) => string, unit: WeightUnit = 'kg') {
   const name = exerciseName(highlight.exerciseId);
   const values = [highlight.before, highlight.after].map((value) =>
-    highlightNumber.format(highlight.kind === 'reps' ? value : displayWeight(value, unit))).join(' → ');
+    highlightNumber.format((highlight.kind === 'reps' || highlight.kind === 'pin') ? value : displayWeight(value, unit))).join(' → ');
   const loadStyle = exerciseLoad(highlight.exerciseId);
   const load = loadStyle === 'per-hand' ? ' each' : loadStyle === 'bodyweight-plus-added' ? ' added' : '';
+  if (highlight.kind === 'pin') return `Highest ${name} pin · ${values}`;
+  if (highlight.pinLevel !== undefined) return `${name} · ${values} reps at Pin ${highlight.pinLevel}`;
   if (highlight.kind === 'weight') return `Heaviest ${name} · ${values} ${unit}${load}`;
   if (highlight.kind === 'estimate') return `Estimated ${name} max · ${values} ${unit}${loadStyle === 'bodyweight-plus-added' ? ' total' : load}`;
   return highlight.loadKg ? `${name} · ${values} reps at ${formatWeight(highlight.loadKg, unit)}${load}` : `${name} · ${values} reps`;

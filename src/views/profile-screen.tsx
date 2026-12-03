@@ -275,10 +275,10 @@ export function ProfileScreen({ profile, progress, catalog, onChange, onProgress
               <Disclosure open={open === group}>
                 <View style={styles.field}>
                   {legacy && <Text style={styles.body}>Legacy rank · {legacy.name} · {exerciseName(legacy.exerciseId, catalog)}</Text>}
-                  {history.length ? history.map(({ exerciseId, sessions, weightKg, reps, bestReps }) => {
+                  {history.length ? history.map(({ exerciseId, sessions, weightKg, reps, bestReps, pinLevel }) => {
                     const load = exerciseLoad(exerciseId);
                     const division = badges.find((badge) => badge.exerciseId === exerciseId)?.name;
-                    const best = weightKg > 0 ? `${formatWeight(weightKg, unit)}${load === 'per-hand' ? ' each' : load === 'bodyweight-plus-added' ? ' added' : ''} × ${reps}` : `${reps} reps`;
+                    const best = pinLevel !== undefined ? `Pin ${pinLevel} × ${reps} reps` : weightKg > 0 ? `${formatWeight(weightKg, unit)}${load === 'per-hand' ? ' each' : load === 'bodyweight-plus-added' ? ' added' : ''} × ${reps}` : `${reps} reps`;
                     return <MotionPressable key={exerciseId} accessibilityRole="button" onPress={() => onProgress(exerciseId)} style={styles.historyLift}>
                       <Text style={styles.groupTitle}>{exerciseName(exerciseId, catalog)}{division ? ` · ${division}` : ''}</Text>
                       <Text style={styles.body}>{sessions} {sessions === 1 ? 'session' : 'sessions'} · Best load {best} · Most reps in a set {bestReps}</Text>

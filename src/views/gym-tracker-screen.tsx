@@ -23,6 +23,7 @@ import Svg, { Defs, Image as SvgImage, Pattern, Rect } from 'react-native-svg';
 
 import { MotionPressable, ReducedMotion, motion, nativeMotion } from '../motion';
 import { BottomNavigation } from '../bottom-navigation';
+import { baseExerciseId, supportsPinLevel } from '../exercises';
 import { ExercisePicker } from '../exercise-picker';
 import { HomeScreen } from '../home-screen';
 import { GraphExerciseScreen } from './graph-exercise-screen';
@@ -32,6 +33,8 @@ import { ProfileScreen } from './profile-screen';
 import { SettingsScreen } from './settings-screen';
 import { WeeklyMuscleGoalsScreen } from './training-plan-ui';
 import { ProgressScreen } from './progress-screen';
+import type { MachinePicker } from './machine-options';
+import type { MachineLoadPreferences } from './machine-load-choice';
 import { RoutinePicker } from './routine-picker';
 import { RoutineKeypad, RoutineWorkout, useRoutineSetInput } from './routine-workout';
 import { WorkoutDiscardSheet, WorkoutFinishSheet } from './workout-finish-sheet';
@@ -93,18 +96,35 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
   const isPaper = theme === themes.paper;
   const styles = useStyles();
   const {
-    tab, draft, draftState, lastTimed, catalog, routes, activeRoute, backTab, goBack, historyRevision, onHistoryChanged, chooseProgressExercise, totalSets, recap, draftSummary,
+    tab, draft, draftState, lastTimed, catalog, routes, activeRoute, backTab, goBack, historyRevision, onHistoryChanged, chooseProgressExercise, chooseProgressMachine, totalSets, recap, draftSummary,
     loaded, busy, error, progressFailed, trainingPlan, trainingPlanFailed, routineGoals, retryTrainingPlan, changeGoal,
     profile, trainingProfile, saveProfile, sessionResult, closeSessionResult,
     currentWeek, weeklyWorkouts, weeklyWorkoutsFailed, retryWeeklyWorkouts, changeWeeklyWorkoutGoal,
     selectTab, openSettings, openWorkout, openHistory, openProgress, openGraphExercises, openMuscleSplit, openMuscleGoals, removeSet, finishWorkout,
     retryWorkoutLog, retryProgress,
-    routines, activeRoutine, routinePicker, beginRoutine, saveRoutineTemplate, addRoutineLift, swapRoutineLift, addRoutineSlot, logRoutineSlot, discardWorkout,
+    routines, activeRoutine, routinePicker, beginRoutine, saveRoutineTemplate, addRoutineLift, swapRoutineLift, addNamedMachine, addRoutineSlot, logRoutineSlot, discardWorkout,
     closeRoutinePicker, startEmptyWorkout,
   } = useGymTrackerViewModel();
   const { width, fontScale } = useWindowDimensions();
   const compactHeader = width < 370 || fontScale >= 1.5;
   const editor = useRoutineSetInput(activeRoutine?.startedAt, draft, activeRoutine?.bodyweightKg);
+  const machineLoad: MachineLoadPreferences = {
+    pinIds: app.preferences.pinLevelExerciseIds ?? [],
+    saving: app.saving || !app.ready,
+    change: (exerciseId, pinMode) => app.change({
+      pinLevelExerciseIds: pinMode ? [...(app.preferences.pinLevelExerciseIds ?? []), exerciseId]
+        : app.preferences.pinLevelExerciseIds?.filter((id) => id !== exerciseId) ?? [],
+    }),
+  };
+  const machinePicker: MachinePicker = {
+    lastUsed: app.preferences.lastMachineByExercise ?? {},
+    create: addNamedMachine,
+    remember: (exerciseId) => {
+      const base = baseExerciseId(exerciseId);
+      if (!supportsPinLevel(base) || machinePicker.lastUsed[base] === exerciseId) return;
+      void app.change({ lastMachineByExercise: { ...machinePicker.lastUsed, [base]: exerciseId } });
+    },
+  };
   const keypadOpen = tab === 'workout' && !!activeRoutine && !!editor.focus;
   const workoutScroll = useRef({ offset: 0, height: 0 });
   const [workoutExit, setWorkoutExit] = useState<'save' | 'discard'>();
@@ -332,7 +352,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                           <WeeklyMuscleGoalsScreen plan={trainingPlan} failed={trainingPlanFailed} onRetry={retryTrainingPlan} />
                         ) : route.tab === 'workout' ? (
                           activeRoutine && (
-                            <RoutineWorkout active={activeRoutine} draft={draft} catalog={catalog} busy={busy} editor={editor}
+                            <RoutineWorkout active={activeRoutine} draft={draft} catalog={catalog} busy={busy || app.saving} editor={editor} machineLoad={machineLoad}
                               onLog={logRoutineSlot} onRemove={removeSet} onAddSet={addRoutineSlot}
                               onAddExercise={() => { editor.close(); setChoosing({}); }}
                               onDiscard={() => {
@@ -360,10 +380,12 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                           <ProgressScreen
                             catalog={catalog}
                             exerciseId={route.exerciseId}
-                            liftHistory={trainingProfile?.lifts.find(({ exerciseId }) => exerciseId === route.exerciseId)}
+                            liftHistories={trainingProfile?.lifts}
                             target={route.target}
+                            pinMode={machineLoad.pinIds.includes(route.exerciseId)}
                             revision={historyRevision}
                             onChooseExercise={() => openGraphExercises(route.exerciseId)}
+                            onChooseMachine={chooseProgressMachine}
                             onHistory={openHistory}
                           />
                         )}
@@ -394,7 +416,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
               busy={busy} error={error} onRemove={removeSet} onClose={() => setShowLog(false)} />
           )}
           {routinePicker && (
-            <RoutinePicker routines={routines} catalog={catalog} goals={routineGoals} busy={busy} onStart={beginRoutine}
+            <RoutinePicker machinePicker={machinePicker} machineLoad={machineLoad} routines={routines} catalog={catalog} goals={routineGoals} busy={busy} onStart={beginRoutine}
               onSave={saveRoutineTemplate} onEmpty={startEmptyWorkout} onClose={closeRoutinePicker} />
           )}
           {showWorkout && workoutExit === 'save' && (
@@ -407,12 +429,16 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
           {choosing && (
             <ExercisePicker
               swapping={swapping}
-              catalog={usedRoutineExercises ? catalog.filter(({ id }) => !usedRoutineExercises.has(id)) : catalog}
+              catalog={catalog}
+              excluded={usedRoutineExercises || undefined}
+              machinePicker={machinePicker}
               onSelect={async (id) => {
                 setChoosing(undefined);
                 if (swapping) {
-                  if (await swapRoutineLift(swapping.id, id)) editor.clearLift(swapping.id);
-                } else addRoutineLift(id);
+                  if (!await swapRoutineLift(swapping.id, id)) return;
+                  editor.clearLift(swapping.id);
+                } else if (!await addRoutineLift(id)) return;
+                machinePicker.remember(id);
               }}
               onClose={() => setChoosing(undefined)}
             />

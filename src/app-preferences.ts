@@ -42,6 +42,8 @@ export type AppPreferences = {
   reduceMotion: boolean;
   workoutHeatmapFullColorSets: WorkoutHeatmapFullColorSets;
   pinnedGraphExerciseIds?: string[];
+  pinLevelExerciseIds?: string[];
+  lastMachineByExercise?: Record<string, string>;
 };
 
 export const defaultPreferences: AppPreferences = {
@@ -53,11 +55,18 @@ export const defaultPreferences: AppPreferences = {
 
 export function normalizePreferences(value?: Partial<AppPreferences> | null): AppPreferences {
   const pins = value?.pinnedGraphExerciseIds;
+  const machines = value?.lastMachineByExercise;
   return {
     theme: themeChoices.find((choice) => choice.value === value?.theme)?.value ?? defaultPreferences.theme,
     weightUnit: value?.weightUnit === 'lb' ? 'lb' : 'kg',
     reduceMotion: value?.reduceMotion === true,
     workoutHeatmapFullColorSets: value?.workoutHeatmapFullColorSets === 2 ? 2 : defaultPreferences.workoutHeatmapFullColorSets,
+    ...(machines && typeof machines === 'object' && !Array.isArray(machines) && {
+      lastMachineByExercise: Object.fromEntries(Object.entries(machines).filter(([id, machine]) => id && typeof machine === 'string' && machine)),
+    }),
+    ...(Array.isArray(value?.pinLevelExerciseIds) && {
+      pinLevelExerciseIds: [...new Set(value.pinLevelExerciseIds.filter((id) => typeof id === 'string' && id.trim()))],
+    }),
     ...(Array.isArray(pins) && {
       pinnedGraphExerciseIds: [...new Set(pins.filter((id) => typeof id === 'string' && id.trim()))],
     }),

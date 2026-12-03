@@ -62,10 +62,11 @@ function SetRow({ exercise, number, set, exerciseId, latest }: {
 
 export type ReplayVolume = { target: number; duration: number };
 
-export function WorkoutSetReplay({ exercises, catalog, delay, onComplete, onVolumeChange }: {
+export function WorkoutSetReplay({ exercises, catalog, delay, pinKgPerLevel, onComplete, onVolumeChange }: {
   exercises: WorkoutExercise[];
   catalog: Exercise[];
   delay: number;
+  pinKgPerLevel: number;
   onComplete: (complete: boolean) => void;
   onVolumeChange: (volume: ReplayVolume) => void;
 }) {
@@ -80,11 +81,11 @@ export function WorkoutSetReplay({ exercises, catalog, delay, onComplete, onVolu
     const volumes = [0];
     const groups = exercises.filter(({ sets }) => sets.length > 0).map(({ exerciseId, sets }) => {
       const start = volumes.length - 1;
-      for (const set of sets) volumes.push(volumes[volumes.length - 1] + workingSetVolume(exerciseId, set));
+      for (const set of sets) volumes.push(volumes[volumes.length - 1] + workingSetVolume(exerciseId, set, pinKgPerLevel));
       return { exerciseId, sets, start, name: exerciseName(exerciseId, catalog) };
     });
     return { groups, volumes };
-  }, [catalog, exercises]);
+  }, [catalog, exercises, pinKgPerLevel]);
   const total = volumes.length - 1;
   const count = reduced ? total : revealed;
   const stagger = Math.min(195, Math.max(35, 3100 / Math.max(1, total - 1)));

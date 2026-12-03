@@ -61,10 +61,10 @@ export const insertExerciseLogs = `
 `;
 
 export const insertSetEntries = `
-  INSERT INTO set_entries (session_id, exercise_id, position, reps, weight_kg, is_warmup, logged_at_ms, bodyweight_kg, routine_slot)
+  INSERT INTO set_entries (session_id, exercise_id, position, reps, weight_kg, is_warmup, logged_at_ms, bodyweight_kg, routine_slot, pin_level)
   SELECT ?, json_extract(exercise.value, '$.exerciseId'), sets.key,
          json_extract(sets.value, '$.reps'), json_extract(sets.value, '$.weightKg'),
-         COALESCE(json_extract(sets.value, '$.isWarmup'), 0), json_extract(sets.value, '$.loggedAtMs'), json_extract(sets.value, '$.bodyweightKg'), json_extract(sets.value, '$.routineSlot')
+         COALESCE(json_extract(sets.value, '$.isWarmup'), 0), json_extract(sets.value, '$.loggedAtMs'), json_extract(sets.value, '$.bodyweightKg'), json_extract(sets.value, '$.routineSlot'), json_extract(sets.value, '$.pinLevel')
   FROM json_each(?) AS exercise, json_each(exercise.value, '$.sets') AS sets
 `;
 
@@ -98,8 +98,8 @@ export async function initialize(db: Sqlite) {
   // Keep the previous table intact. The schema version makes the backfill one-time.
   await inTransaction(db, async () => {
     const version = await db.first<{ user_version: number }>('PRAGMA user_version');
-    if (version?.user_version === 10) return;
-    if (!version || ![0, 1, 2, 3, 4, 5, 6, 7, 8, 9].includes(version.user_version)) {
+    if (version?.user_version === 11) return;
+    if (!version || ![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].includes(version.user_version)) {
       throw new Error('Unsupported gym tracker database version.');
     }
 
@@ -181,12 +181,15 @@ export async function initialize(db: Sqlite) {
     if (!columns.some(({ name }) => name === 'routine_slot')) {
       await db.exec('ALTER TABLE set_entries ADD COLUMN routine_slot INTEGER CHECK (routine_slot >= 0);');
     }
+    if (!columns.some(({ name }) => name === 'pin_level')) {
+      await db.exec("ALTER TABLE set_entries ADD COLUMN pin_level INTEGER CHECK (pin_level IS NULL OR (typeof(pin_level) = 'integer' AND pin_level BETWEEN 1 AND 9007199254740991 AND weight_kg = 0));");
+    }
     await db.exec(`
       CREATE TABLE IF NOT EXISTS workout_assessments (
         session_id TEXT PRIMARY KEY REFERENCES workout_sessions (id) ON DELETE CASCADE,
         detail TEXT NOT NULL CHECK (json_valid(detail))
       ) WITHOUT ROWID;
-      PRAGMA user_version = 10;
+      PRAGMA user_version = 11;
     `);
   });
 }

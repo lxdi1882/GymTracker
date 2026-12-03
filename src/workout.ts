@@ -1,10 +1,11 @@
-import { parseWeightInput, type WeightUnit } from './weight-units.ts';
+import { formatWeight, parseWeightInput, type WeightUnit } from './weight-units.ts';
 import { exerciseLoad } from './exercises.ts';
 import type { Split } from './training-plan.ts';
 
 export type WorkoutSet = {
   reps: number;
   weightKg: number;
+  pinLevel?: number;
   isWarmup?: boolean;
   loggedAtMs?: number;
   bodyweightKg?: number;
@@ -45,14 +46,29 @@ export function bodyweightVolumeLoad(exerciseId: string, { bodyweightKg, weightK
   if (load === 'bodyweight-plus-added') return bodyweightKg + weightKg;
 }
 
-export function workingSetVolume(exerciseId: string, set: WorkoutSet) {
-  return set.isWarmup ? 0 : (bodyweightVolumeLoad(exerciseId, set) ?? set.weightKg) * set.reps;
+export function isPinLevel(value: number) {
+  return Number.isSafeInteger(value) && value > 0;
 }
 
-export function workingVolume(exercises: WorkoutExercise[]) {
+export function sameSetLoad(left: Pick<WorkoutSet, 'weightKg' | 'pinLevel'>,
+  right: { weightKg?: number; pinLevel?: number }) {
+  return left.pinLevel === right.pinLevel && (left.pinLevel !== undefined || left.weightKg === right.weightKg);
+}
+
+export function formatSetLoad(set: Pick<WorkoutSet, 'weightKg' | 'pinLevel'>, unit: WeightUnit) {
+  return set.pinLevel === undefined ? formatWeight(set.weightKg, unit) : `Pin ${set.pinLevel}`;
+}
+
+export function workingSetVolume(exerciseId: string, set: WorkoutSet, pinKgPerLevel = 0) {
+  if (set.isWarmup) return 0;
+  if (set.pinLevel !== undefined) return set.pinLevel * pinKgPerLevel * set.reps;
+  return (bodyweightVolumeLoad(exerciseId, set) ?? set.weightKg) * set.reps;
+}
+
+export function workingVolume(exercises: WorkoutExercise[], pinKgPerLevel = 0) {
   let volume = 0;
   for (const { exerciseId, sets } of exercises) {
-    for (const set of sets) volume += workingSetVolume(exerciseId, set);
+    for (const set of sets) volume += workingSetVolume(exerciseId, set, pinKgPerLevel);
   }
   return volume;
 }
@@ -101,9 +117,12 @@ export function elapsedWorkoutMs(draft: WorkoutDraft, now = Date.now()) {
   return draft.elapsedBeforeMs + (draft.runningSinceMs === null ? 0 : Math.max(0, now - draft.runningSinceMs));
 }
 
-export function checkWorkoutSet({ reps, weightKg, loggedAtMs, bodyweightKg, routineSlot }: WorkoutSet) {
+export function checkWorkoutSet({ reps, weightKg, pinLevel, loggedAtMs, bodyweightKg, routineSlot }: WorkoutSet) {
   if (!Number.isSafeInteger(reps) || reps < 1 || !Number.isFinite(weightKg) || weightKg < 0) {
     throw new RangeError('Enter at least one rep and a finite, non-negative weight.');
+  }
+  if (pinLevel !== undefined && (!isPinLevel(pinLevel) || weightKg !== 0)) {
+    throw new RangeError('Enter a pin level of 1 or higher.');
   }
   if (routineSlot !== undefined && (!Number.isSafeInteger(routineSlot) || routineSlot < 0)) {
     throw new RangeError('The set slot is invalid.');
@@ -129,15 +148,18 @@ export function checkWorkoutExercises(exercises: WorkoutExercise[], allowedIds: 
 }
 
 export function parseSetInput(weight: string, reps: string, isWarmup: boolean, bodyweight = '',
-  unit: WeightUnit = 'kg', original?: Partial<Pick<WorkoutSet, 'weightKg' | 'bodyweightKg'>>): WorkoutSet {
+  unit: WeightUnit = 'kg', original?: Partial<Pick<WorkoutSet, 'weightKg' | 'bodyweightKg'>>, pinMode = false): WorkoutSet {
   weight = weight.trim();
   reps = reps.trim();
+  if (pinMode && (!/^\d+$/.test(weight) || !isPinLevel(Number(weight)))) {
+    throw new RangeError('Enter a pin level of 1 or higher.');
+  }
   if (!/^\d+(?:[.,]\d+)?$/.test(weight) || !/^\d+$/.test(reps)) {
     throw new RangeError('Enter at least one rep and a finite, non-negative weight.');
   }
   bodyweight = bodyweight.trim();
   if (bodyweight && !/^\d+(?:[.,]\d+)?$/.test(bodyweight)) throw new RangeError('Enter a positive bodyweight.');
-  const set: WorkoutSet = { reps: Number(reps), weightKg: parseWeightInput(weight, unit, original?.weightKg), ...(isWarmup ? { isWarmup: true } : {}) };
+  const set: WorkoutSet = { reps: Number(reps), ...(pinMode ? { weightKg: 0, pinLevel: Number(weight) } : { weightKg: parseWeightInput(weight, unit, original?.weightKg) }), ...(isWarmup ? { isWarmup: true } : {}) };
   if (bodyweight) set.bodyweightKg = parseWeightInput(bodyweight, unit, original?.bodyweightKg);
   checkWorkoutSet(set);
   return set;
@@ -146,7 +168,7 @@ export function parseSetInput(weight: string, reps: string, isWarmup: boolean, b
 export function sameWorkoutSets(left: WorkoutSet[], right: WorkoutSet[]) {
   return left.length === right.length && left.every((set, index) => {
     const other = right[index];
-    return set.reps === other.reps && set.weightKg === other.weightKg && set.bodyweightKg === other.bodyweightKg && set.routineSlot === other.routineSlot && !!set.isWarmup === !!other.isWarmup;
+    return set.reps === other.reps && sameSetLoad(set, other) && set.bodyweightKg === other.bodyweightKg && set.routineSlot === other.routineSlot && !!set.isWarmup === !!other.isWarmup;
   });
 }
 

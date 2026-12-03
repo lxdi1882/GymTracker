@@ -1,18 +1,24 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { exerciseLoad, exerciseName, matchesExerciseSearch, type Exercise } from '../exercises';
+import { exerciseLoad, exerciseName, groupExerciseMachines, matchesExerciseSearch, supportsPinLevel, type Exercise } from '../exercises';
 import { FocusInput, MotionPressable, Reveal } from '../motion';
 import { MotionSheet } from '../motion-sheet';
-import { checkRoutine, type Routine } from '../routines';
+import { checkRoutine, setTargetLoad, type Routine } from '../routines';
 import { goalAreaNames, recommendRoutine, routineGoalMuscles, type PlanContext } from '../training-plan';
 import { useWeightUnit } from '../weight-unit-context';
 import { parseWeightInput, weightInput } from '../weight-units';
 import { createThemedStyles, useTheme } from '../theme';
 
-export function RoutinePicker({ routines, catalog, goals, busy, onStart, onSave, onEmpty, onClose }: {
+import { isPinLevel } from '../workout';
+import { MachineLoadChoice, type MachineLoadPreferences } from './machine-load-choice';
+import { MachineOptions, type MachinePicker } from './machine-options';
+
+export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, goals, busy, onStart, onSave, onEmpty, onClose }: {
+  machinePicker: MachinePicker;
+  machineLoad: MachineLoadPreferences;
   routines: Routine[];
   catalog: Exercise[];
   goals?: PlanContext;
@@ -29,6 +35,7 @@ export function RoutinePicker({ routines, catalog, goals, busy, onStart, onSave,
   const [targetFields, setTargetFields] = useState<Record<string, string>>({});
   const [targetLifts, setTargetLifts] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState('');
+  const [machineGroup, setMachineGroup] = useState<string>();
   const [error, setError] = useState('');
   const exercisesById = useMemo(() => new Map(catalog.map((exercise) => [exercise.id, exercise])), [catalog]);
   const recommended = useMemo(() => goals && recommendRoutine(routines, exercisesById, goals), [goals, routines, exercisesById]);
@@ -36,12 +43,24 @@ export function RoutinePicker({ routines, catalog, goals, busy, onStart, onSave,
     ? [recommended.routine, ...routines.filter(({ id }) => id !== recommended.routine.id)] : routines;
   const coveredAreas = editing ? goalAreaNames(routineGoalMuscles(editing, exercisesById)
     .filter((muscle) => goals?.goals[muscle] !== 0)) : [];
-  const matches = editing ? catalog.filter(({ id, name }) =>
-    !editing.lifts.some(({ exerciseId }) => exerciseId === id)
-    && matchesExerciseSearch(name, query)) : [];
+  const groups = useMemo(() => groupExerciseMachines(catalog), [catalog]);
+  const used = new Set(editing?.lifts.map(({ exerciseId }) => exerciseId));
+  const group = groups.find(({ exercise }) => exercise.id === machineGroup);
+  const matches = editing ? groups.filter(({ exercise, machines }) =>
+    (supportsPinLevel(exercise.id) || machines.some(({ id }) => !used.has(id)))
+    && machines.some(({ name }) => matchesExerciseSearch(name, query))) : [];
+
+  function addLift(exerciseId: string) {
+    setEditing((current) => !current || current.lifts.some((lift) => lift.exerciseId === exerciseId) ? current
+      : { ...current, lifts: [...current.lifts, { exerciseId, setCount: 2 }] });
+    machinePicker.remember(exerciseId);
+    setMachineGroup(undefined);
+    setQuery('');
+  }
 
   function editRoutine(routine: Routine) {
     setEditing(routine);
+    setMachineGroup(undefined);
     setTargetFields({});
     setTargetLifts({});
     setQuery('');
@@ -56,18 +75,22 @@ export function RoutinePicker({ routines, catalog, goals, busy, onStart, onSave,
     if (!editing) return;
     try {
       const lifts = editing.lifts.map((lift) => {
+        const pinMode = machineLoad.pinIds.includes(lift.exerciseId);
         const targets = Array.from({ length: lift.setCount }, (_, slot) => {
           const original = lift.targets?.[slot];
-          const load = targetField(lift.exerciseId, slot, 'load', weightInput(original?.weightKg, unit)).trim();
+          const load = targetField(lift.exerciseId, slot, pinMode ? 'pin' : 'load',
+            pinMode ? String(original?.pinLevel ?? '') : weightInput(original?.weightKg, unit)).trim();
           const originalReps = original?.maxReps ? `${original.minReps}–${original.maxReps}` : String(original?.minReps ?? '');
           const reps = targetField(lift.exerciseId, slot, 'reps', originalReps).trim();
           const range = reps.match(/^(\d+)(?:\s*[-–]\s*(\d+))?$/);
-          if ((load && !/^\d+(?:[.,]\d+)?$/.test(load)) || (reps && !range)) {
-            throw new Error(`${exerciseName(lift.exerciseId, catalog)}, set ${slot + 1}. Enter weight in ${unit} and reps or a range such as 8–12.`);
+          if ((load && (pinMode ? !/^\d+$/.test(load) || !isPinLevel(Number(load)) : !/^\d+(?:[.,]\d+)?$/.test(load))) || (reps && !range)) {
+            throw new Error(`${exerciseName(lift.exerciseId, catalog)}, set ${slot + 1}. Enter ${pinMode ? 'a positive pin level' : `weight in ${unit}`} and reps or a range such as 8–12.`);
           }
-          if (!load && !reps) return null;
+          const otherLoad = setTargetLoad(original, !pinMode);
+          if (!load && !reps && otherLoad === undefined) return null;
           return {
-            ...(load ? { weightKg: parseWeightInput(load, unit, original?.weightKg) } : {}),
+            ...(pinMode ? { pinLevel: load ? Number(load) : undefined, weightKg: otherLoad }
+              : { weightKg: load ? parseWeightInput(load, unit, original?.weightKg) : undefined, pinLevel: otherLoad }),
             ...(range ? { minReps: Number(range[1]) } : {}),
             ...(range?.[2] ? { maxReps: Number(range[2]) } : {}),
           };
@@ -88,10 +111,11 @@ export function RoutinePicker({ routines, catalog, goals, busy, onStart, onSave,
       {(dismiss) => (
         <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.sheet}>
           <View style={styles.row}>
-            <Text accessibilityRole="header" style={styles.title}>{editing ? 'Edit routine' : 'Start workout'}</Text>
-            <MotionPressable accessibilityRole="button" accessibilityLabel={editing ? 'Back to routines' : 'Close routines'}
+            <Text accessibilityRole="header" style={styles.title}>{group?.exercise.name ?? (editing ? 'Edit routine' : 'Start workout')}</Text>
+            <MotionPressable accessibilityRole="button" accessibilityLabel={group ? 'Back to editing routine' : editing ? 'Back to routines' : 'Close routines'}
               style={styles.icon} disabled={busy} onPress={() => {
-                if (editing) { setEditing(undefined); setError(''); }
+                if (group) { Keyboard.dismiss(); setMachineGroup(undefined); }
+                else if (editing) { setEditing(undefined); setError(''); }
                 else dismiss();
               }}>
               <MaterialCommunityIcons name={editing ? 'arrow-left' : 'close'} color={colors.primary} size={23} accessible={false} />
@@ -99,7 +123,13 @@ export function RoutinePicker({ routines, catalog, goals, busy, onStart, onSave,
           </View>
           {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.list}>
-            {editing ? (
+            {group ? (
+              <Reveal change={group.exercise.id} distance={8}>
+                <MachineOptions key={group.exercise.id} machines={group.machines.filter(({ id }) => !used.has(id))}
+                  selected={machinePicker.lastUsed[group.exercise.id] ?? group.exercise.id} excluded={used} onSelect={addLift}
+                  onCreate={supportsPinLevel(group.exercise.id) ? (name) => machinePicker.create(group.exercise.id, name) : undefined} />
+              </Reveal>
+            ) : editing ? (
               <>
                 <Text style={styles.label}>Routine name</Text>
                 <FocusInput accessibilityLabel="Routine name" focusColor={colors.primary} value={editing.name} maxLength={60}
@@ -143,6 +173,10 @@ export function RoutinePicker({ routines, catalog, goals, busy, onStart, onSave,
                           <MaterialCommunityIcons name="arrow-up" size={20} color={index ? colors.primary : colors.outline} accessible={false} />
                         </MotionPressable>
                       </View>
+                      {supportsPinLevel(exerciseId, exercisesById.get(exerciseId)) && (
+                        <MachineLoadChoice name={name} pinMode={machineLoad.pinIds.includes(exerciseId)}
+                          disabled={busy || machineLoad.saving} onChange={(pinMode) => machineLoad.change(exerciseId, pinMode)} />
+                      )}
                       <MotionPressable accessibilityRole="button" accessibilityState={{ expanded: !!targetLifts[exerciseId] }}
                         accessibilityLabel={`Working-set targets for ${name}`} style={styles.targetsToggle}
                         onPress={() => setTargetLifts({ ...targetLifts, [exerciseId]: !targetLifts[exerciseId] })}>
@@ -154,18 +188,19 @@ export function RoutinePicker({ routines, catalog, goals, busy, onStart, onSave,
                           <Text style={styles.label}>Leave fields blank to use comparable history.</Text>
                           {Array.from({ length: setCount }, (_, slot) => {
                             const target = targets?.[slot];
-                            const values = [weightInput(target?.weightKg, unit), target?.maxReps ? `${target.minReps}–${target.maxReps}` : String(target?.minReps ?? '')];
+                            const pinMode = machineLoad.pinIds.includes(exerciseId);
+                            const values = [pinMode ? String(target?.pinLevel ?? '') : weightInput(target?.weightKg, unit), target?.maxReps ? `${target.minReps}–${target.maxReps}` : String(target?.minReps ?? '')];
                             const load = exerciseLoad(exerciseId);
-                            const loadLabel = load === 'per-hand' ? `${unit} each` : load === 'bodyweight-plus-added' ? `Added ${unit}` : `Weight (${unit})`;
+                            const loadLabel = pinMode ? 'Pin level' : load === 'per-hand' ? `${unit} each` : load === 'bodyweight-plus-added' ? `Added ${unit}` : `Weight (${unit})`;
                             return <View key={slot} style={styles.row}>
                               <Text style={styles.label}>Set {slot + 1}</Text>
-                              {['load', 'reps'].map((field, index) => field === 'load' && load === 'reps-only' ? null : (
+                              {[pinMode ? 'pin' : 'load', 'reps'].map((field, index) => index === 0 && load === 'reps-only' ? null : (
                                 <View key={field} style={styles.targetField}>
                                   <Text style={styles.label}>{index === 0 ? loadLabel : 'Reps or range'}</Text>
                                   <FocusInput accessibilityLabel={`${name} set ${slot + 1} target ${index === 0 ? loadLabel : 'reps'}`}
                                     focusColor={colors.primary} value={targetField(exerciseId, slot, field, values[index])}
-                                    placeholder={index === 0 ? 'e.g. 60' : 'e.g. 8–12'} placeholderTextColor={colors.onSurfaceVariant}
-                                    keyboardType={index === 0 ? 'decimal-pad' : 'default'} maxLength={12}
+                                    placeholder={index === 0 ? pinMode ? 'e.g. 5' : 'e.g. 60' : 'e.g. 8–12'} placeholderTextColor={colors.onSurfaceVariant}
+                                    keyboardType={index === 0 ? pinMode ? 'number-pad' : 'decimal-pad' : 'default'} maxLength={12}
                                     onChangeText={(value) => setTargetFields((current) => ({ ...current, [`${exerciseId}:${slot}:${field}`]: value }))}
                                     style={styles.input} />
                                 </View>
@@ -179,16 +214,19 @@ export function RoutinePicker({ routines, catalog, goals, busy, onStart, onSave,
                 })}
                 <FocusInput accessibilityLabel="Find an exercise to add" focusColor={colors.primary} placeholder="Find an exercise"
                   placeholderTextColor={colors.onSurfaceVariant} value={query} onChangeText={setQuery} style={styles.input} />
-                {matches.map(({ id, name }) => (
-                  <MotionPressable key={id} accessibilityRole="button" accessibilityLabel={`Add ${name} to routine`}
-                    onPress={() => {
-                      setEditing({ ...editing, lifts: [...editing.lifts, { exerciseId: id, setCount: 2 }] });
-                      setQuery('');
-                    }} style={[styles.row, styles.option]}>
-                    <Text style={styles.lift}>{name}</Text>
-                    <MaterialCommunityIcons name="plus" size={21} color={colors.primary} accessible={false} />
-                  </MotionPressable>
-                ))}
+                {matches.map(({ exercise: { id, name }, machines }) => {
+                  const choose = supportsPinLevel(id) || machines.length > 1;
+                  return (
+                    <MotionPressable key={id} accessibilityRole="button" accessibilityLabel={choose ? `Choose machine for ${name}` : `Add ${name} to routine`}
+                      pressCorners={[16, 12]} onPress={() => {
+                        if (choose) { Keyboard.dismiss(); setMachineGroup(id); }
+                        else addLift(id);
+                      }} style={[styles.row, styles.option]}>
+                      <Text style={styles.lift}>{name}</Text>
+                      <MaterialCommunityIcons name={choose ? 'chevron-right' : 'plus'} size={21} color={colors.primary} accessible={false} />
+                    </MotionPressable>
+                  );
+                })}
               </>
             ) : (
               <>
@@ -222,7 +260,7 @@ export function RoutinePicker({ routines, catalog, goals, busy, onStart, onSave,
               </>
             )}
           </ScrollView>
-          {editing && (
+          {editing && !group && (
             <MotionPressable accessibilityRole="button" disabled={busy || !editing.name.trim() || !editing.lifts.length}
               onPress={save} style={[styles.primary, (!editing.name.trim() || !editing.lifts.length) && styles.inactive]}>
               <Text style={styles.primaryText}>Save routine</Text>

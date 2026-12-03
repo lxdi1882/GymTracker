@@ -99,7 +99,7 @@ test('migrates existing phone history and drafts once across SQLite restarts', a
     assert.deepEqual(workouts.map(({ id }) => id), ['old-draft', 'old-session']);
     assert.deepEqual(draft, []);
     assert.equal(reopened.prepare('SELECT COUNT(*) AS n FROM workouts').get().n, 2);
-    assert.equal(reopened.prepare('PRAGMA user_version').get().user_version, 10);
+    assert.equal(reopened.prepare('PRAGMA user_version').get().user_version, 11);
   } finally {
     reopened.close();
   }
@@ -808,11 +808,68 @@ test('normal routine restoration uses saved targets after a deload and freezes t
   const revised = trainingRoutine(bench, 70, 5, 3);
   await store.saveRoutine(revised);
   const finished = await store.finishRankedWorkout();
-  assert.equal(finished.grade, 'B');
+  assert.equal(finished.grade, 'S');
+  assert.equal(finished.recordCount, 1);
+  assert.equal(finished.hits, 2);
   assert.equal(finished.completedSets, 3);
   assert.equal(workingVolume(finished.workout.exercises), 1380);
   const historic = await store.getHistoryWorkout(finished.workout.id);
+  assert.equal(historic.assessment.grade, 'S');
   assert.equal(historic.assessment.plan[2].target.minReps, 8);
   assert.equal(workingVolume(historic.workout.exercises), 1380);
   assert.equal((await store.loadWorkoutContext()).routines[0].lifts[0].targets[0].weightKg, 70);
+});
+
+test('v10 upgrades keep weights and preserve machine-specific pins through restart, grading, and progress', async (t) => {
+  const { db, sql, store } = await sandbox(t);
+  const machine = 'lat-pulldown-machine';
+  await store.addSet(machine, set(40, 12));
+  const weighted = await store.finishDraft();
+  db.exec('ALTER TABLE set_entries DROP COLUMN pin_level; PRAGMA user_version = 10;');
+
+  let now = at(23);
+  const upgraded = await createWorkoutRepository(sql, () => now);
+  const named = await upgraded.saveNamedMachine(machine, 'By the window');
+  assert.equal((await upgraded.saveNamedMachine(machine, ' BY THE WINDOW ')).id, named.id);
+  const settings = await upgraded.getAppPreferences();
+  await upgraded.saveAppPreferences({ ...settings, weightUnit: 'lb', pinLevelExerciseIds: [named.id] });
+  const routine = { id: 'pulldown', name: 'Pulldown', lifts: [
+    { exerciseId: named.id, setCount: 1, targets: [{ weightKg: 35, pinLevel: 5, minReps: 10 }] },
+  ] };
+
+  const first = await upgraded.startRoutine(routine);
+  assert.equal(first.plan[0].target.pinLevel, 5);
+  await assert.rejects(upgraded.addSet(named.id, { weightKg: 0, pinLevel: 2.5, reps: 10, routineSlot: 0 }), /pin level/);
+  await upgraded.addSet(named.id, { weightKg: 0, pinLevel: 5, reps: 10, routineSlot: 0 });
+  const pinned = await upgraded.finishRankedWorkout();
+  assert.equal(pinned.grade, 'A');
+  assert.equal(workingVolume(pinned.workout.exercises), 0);
+
+  now = at(24);
+  const reopened = await createWorkoutRepository(sql, () => now);
+  assert.deepEqual((await reopened.getAppPreferences()).pinLevelExerciseIds, [named.id]);
+  assert.deepEqual((await reopened.getWorkout(weighted.id)).exercises, weighted.exercises);
+  assert.equal((await reopened.getHistoryDay('2026-11-23'))[0].lifts[0].highlight.pinLevel, 5);
+  assert.deepEqual((await reopened.getLiftRecords(named.id)).bestRepsByPin, { 5: 10 });
+  assert.equal((await reopened.getLiftPerformance(named.id, 'pin', 'all')).points[0].value, 5);
+  assert.equal((await reopened.getLiftPerformance(named.id, 'weight', 'all')).sessionCount, 0);
+  assert.equal((await reopened.getLiftPerformance(machine, 'pin', 'all')).sessionCount, 0);
+  assert.equal((await reopened.getLiftPerformance(machine, 'weight', 'all')).points[0].value, 40);
+
+  const next = await reopened.startRoutine(routine);
+  assert.equal(next.previous[named.id][0].pinLevel, 5);
+  await reopened.addSet(named.id, { weightKg: 0, pinLevel: 5, reps: 12, routineSlot: 0 });
+  const record = await reopened.finishRankedWorkout();
+  assert.equal(record.grade, 'S');
+  assert.deepEqual(record.highlights, [{ exerciseId: named.id, kind: 'reps', pinLevel: 5, before: 10, after: 12 }]);
+
+  now = at(25);
+  await reopened.startRoutine(routine);
+  await reopened.saveAppPreferences({ ...settings, pinLevelExerciseIds: [] });
+  await reopened.addSet(named.id, { weightKg: 35, reps: 10, routineSlot: 0 });
+  const switched = await reopened.finishRankedWorkout();
+  assert.equal(switched.plan[0].target.weightKg, 35);
+  assert.equal(switched.grade, 'A');
+  assert.equal(workingVolume(switched.workout.exercises), 350);
+  assert.deepEqual((await reopened.getLiftRecords(named.id)).bestRepsByPin, { 5: 12 });
 });

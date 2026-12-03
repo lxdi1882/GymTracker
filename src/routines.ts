@@ -1,8 +1,8 @@
 import { exerciseLoad } from './exercises.ts';
 import { profileContext, type Profile, type StrengthContext } from './training-profile.ts';
-import type { Workout, WorkoutDraft, WorkoutExercise, WorkoutSet } from './workout.ts';
+import { isPinLevel, sameSetLoad, type Workout, type WorkoutDraft, type WorkoutExercise, type WorkoutSet } from './workout.ts';
 
-export type SetTarget = { weightKg?: number; minReps?: number; maxReps?: number };
+export type SetTarget = { weightKg?: number; pinLevel?: number; minReps?: number; maxReps?: number };
 export type PlannedSet = { exerciseId: string; slot: number; target: SetTarget };
 export type RoutineLift = { exerciseId: string; setCount: number; targets?: (SetTarget | null)[] };
 export type Routine = { id: string; name: string; lifts: RoutineLift[] };
@@ -13,6 +13,7 @@ export type RoutineSession = {
   swappedFrom?: Record<string, string[]>;
   unplanned?: boolean;
   plan?: PlannedSet[];
+  pinLevelExerciseIds?: string[];
   bodyweightKg?: number;
   strengthContext?: StrengthContext;
 };
@@ -38,8 +39,9 @@ export function checkRoutine(routine: Routine, allowed: ReadonlySet<string>, unp
     ids.add(exerciseId);
     for (const target of targets ?? []) {
       if (!target) continue;
-      const { weightKg, minReps, maxReps } = target;
+      const { weightKg, pinLevel, minReps, maxReps } = target;
       if ((weightKg !== undefined && (!Number.isFinite(weightKg) || weightKg < 0))
+        || (pinLevel !== undefined && !isPinLevel(pinLevel))
         || (minReps !== undefined && (!Number.isSafeInteger(minReps) || minReps < 1))
         || (maxReps !== undefined && (!Number.isSafeInteger(maxReps) || minReps === undefined || maxReps < minReps))) {
         throw new Error('Enter a non-negative load and a valid rep target or range.');
@@ -48,15 +50,24 @@ export function checkRoutine(routine: Routine, allowed: ReadonlySet<string>, unp
   }
 }
 
-export function comparableRoutineSets(lift: RoutineLift, candidates: WorkoutSet[][]) {
+export function setTargetLoad(target: SetTarget | undefined | null, pinMode: boolean) {
+  return pinMode ? target?.pinLevel : target?.weightKg;
+}
+
+export function matchesSetTarget(set: WorkoutSet, target: SetTarget, pinMode = target.pinLevel !== undefined) {
+  return sameSetLoad(set, pinMode ? { pinLevel: target.pinLevel } : { weightKg: target.weightKg });
+}
+
+export function comparableRoutineSets(lift: RoutineLift, candidates: WorkoutSet[][], pinMode = false) {
   return candidates.find((sets) => sets.length === lift.setCount && sets.every((set, index) => {
-    const prescribedLoad = lift.targets?.[index]?.weightKg;
+    const target = lift.targets?.[index];
     return (set.routineSlot === undefined || set.routineSlot === index)
-      && (prescribedLoad === undefined || set.weightKg === prescribedLoad);
+      && (set.pinLevel !== undefined) === pinMode
+      && (setTargetLoad(target, pinMode) === undefined || matchesSetTarget(set, target!, pinMode));
   })) ?? [];
 }
 
-export function comparableRoutineHistory(routine: Routine, history: (Workout & { assessment?: { plan: PlannedSet[] } })[]) {
+export function comparableRoutineHistory(routine: Routine, history: (Workout & { assessment?: { plan: PlannedSet[] } })[], pinIds: readonly string[] = []) {
   return Object.fromEntries(routine.lifts.map((lift) => [
     lift.exerciseId,
     comparableRoutineSets(lift, history.flatMap(({ exercises, assessment }) => {
@@ -67,20 +78,42 @@ export function comparableRoutineHistory(routine: Routine, history: (Workout & {
       if (!assessment?.plan.length) return [actual];
       if (slots?.length !== lift.setCount) return [];
       return [actual.filter((set) => slots.some(({ slot }) => set.routineSlot === slot))];
-    })),
+    }), pinIds.includes(lift.exerciseId)),
   ]));
 }
 
-export function resolveRoutinePlan(routine: Routine, previous: RoutineSession['previous']): PlannedSet[] {
+function resolveSetTarget(exerciseId: string, target: SetTarget | null | undefined, previous: WorkoutSet | undefined, pinMode: boolean): SetTarget {
+  return {
+    ...(pinMode ? { pinLevel: target?.pinLevel ?? previous?.pinLevel }
+      : { weightKg: target?.weightKg ?? previous?.weightKg ?? (exerciseLoad(exerciseId) === 'reps-only' ? 0 : undefined) }),
+    minReps: target?.minReps ?? previous?.reps,
+    maxReps: target?.maxReps,
+  };
+}
+
+export function resolveRoutinePlan(routine: Routine, previous: RoutineSession['previous'], pinIds: readonly string[] = []): PlannedSet[] {
   return routine.lifts.flatMap(({ exerciseId, setCount, targets }) =>
     Array.from({ length: setCount }, (_, slot) => ({
       exerciseId, slot,
-      target: {
-        weightKg: targets?.[slot]?.weightKg ?? previous[exerciseId]?.[slot]?.weightKg ?? (exerciseLoad(exerciseId) === 'reps-only' ? 0 : undefined),
-        minReps: targets?.[slot]?.minReps ?? previous[exerciseId]?.[slot]?.reps,
-        maxReps: targets?.[slot]?.maxReps,
-      },
+      target: resolveSetTarget(exerciseId, targets?.[slot], previous[exerciseId]?.[slot], pinIds.includes(exerciseId)),
     })));
+}
+
+export function sessionSetTarget(active: RoutineSession, exerciseId: string, slot: number, pinMode: boolean) {
+  const planned = active.plan?.find((entry) => entry.exerciseId === exerciseId && entry.slot === slot);
+  if (!planned) return undefined;
+  const plannedPin = active.pinLevelExerciseIds?.includes(exerciseId) ?? planned.target.pinLevel !== undefined;
+  if (plannedPin === pinMode) return planned.target;
+  const lift = active.routine.lifts.find((item) => item.exerciseId === exerciseId);
+  return resolveSetTarget(exerciseId, lift?.targets?.[slot], undefined, pinMode);
+}
+
+export function sessionPlan(active: RoutineSession | null | undefined, exercises: WorkoutExercise[], pinIds: readonly string[] = []) {
+  return active?.plan?.map((entry) => {
+    const set = exercises.find(({ exerciseId }) => exerciseId === entry.exerciseId)?.sets.find(({ routineSlot }) => routineSlot === entry.slot);
+    const pinMode = set ? set.pinLevel !== undefined : pinIds.includes(entry.exerciseId);
+    return { ...entry, target: sessionSetTarget(active, entry.exerciseId, entry.slot, pinMode) ?? entry.target };
+  }) ?? [];
 }
 
 export function createUnplannedWorkout(draft: WorkoutDraft, now: number) {

@@ -20,6 +20,7 @@ import { WorkoutSetReplay, type ReplayVolume } from './workout-set-replay';
 
 const replayDelay = 330;
 const revealDelay = 1970;
+const recapPinKgPerLevel = 5;
 
 function LevelProgress({ training, newTrainingDay }: {
   training: TrainingLevel;
@@ -143,7 +144,8 @@ function ResultMedal({ children, label, bigWin }: {
 
 const countEasing = Easing.bezier(0.25, 0.55, 0.4, 1);
 
-function ResultVolume({ progress, total, style }: {
+function ResultVolume({ label, progress, total, style }: {
+  label: string;
   progress: ReplayVolume;
   total: number;
   style: StyleProp<TextStyle>;
@@ -186,7 +188,7 @@ function ResultVolume({ progress, total, style }: {
 
   return (
     <Animated.Text accessible style={[style, { transform: [{ scale }] }]}
-      accessibilityLabel={`Volume lifted, ${formatWeight(total, unit)}`}>
+      accessibilityLabel={`${label}, ${formatWeight(total, unit)}`}>
       {formatWeight(animate ? value : total, unit)}
     </Animated.Text>
   );
@@ -220,7 +222,12 @@ export function SessionResults({ result, catalog, workoutHeatmapFullColorSets, o
 
   const duration = result.workout.durationSeconds;
   const time = duration < 60 ? '<1 min' : formatSessionMinutes(duration * 1000);
-  const volume = workingVolume(result.workout.exercises);
+  const volume = workingVolume(result.workout.exercises, recapPinKgPerLevel);
+  const pinSets = result.workout.exercises.flatMap(({ exerciseId, sets }) => sets
+    .filter((set) => set.pinLevel !== undefined)
+    .map((set) => ({ exerciseId, set })));
+  const featuredPin = volume === 0 ? pinSets.find(({ set }) => !set.isWarmup) ?? pinSets[0] : undefined;
+  const volumeLabel = 'Volume lifted';
   const heatmapCounts = useMemo(() => workoutHeatmapCounts(result.workout.exercises), [result.workout.exercises]);
   const bigWin = result.grade === 'S' || result.grade === 'SS';
   const featuredBadge = result.badgeChanges.find(({ previous }) => previous) ?? result.badgeChanges[0];
@@ -249,6 +256,9 @@ export function SessionResults({ result, catalog, workoutHeatmapFullColorSets, o
                 <View style={styles.sessionHeading}>
                   <View style={styles.sessionHeadingText}>
                     <Text accessibilityRole="header" style={styles.sessionTitle}>Workout complete</Text>
+                    {result.recordCount > 0 && (
+                      <Text style={styles.sessionRecord}>{result.recordCount === 1 ? 'New PR' : `PRs on ${result.recordCount} lifts`}</Text>
+                    )}
                     <Text style={styles.sessionCaption}>{describeSessionGrade(result)}</Text>
                   </View>
                   {result.grade && (
@@ -259,15 +269,22 @@ export function SessionResults({ result, catalog, workoutHeatmapFullColorSets, o
                 </View>
                 <View style={styles.volumeRow}>
                   <View style={styles.resultText}>
-                    <Text aria-hidden style={styles.volumeLabel}>Volume lifted</Text>
-                    <ResultVolume total={volume} progress={volumeProgress} style={styles.volumeValue} />
+                    {featuredPin ? <>
+                      <Text style={styles.volumeLabel}>{name(featuredPin.exerciseId)}{featuredPin.set.isWarmup ? ' · Warm-up' : ''}</Text>
+                      <Text style={styles.volumeValue}>{describeWorkingSet(featuredPin.exerciseId, featuredPin.set, unit)}</Text>
+                    </> : <>
+                      <Text aria-hidden style={styles.volumeLabel}>{volumeLabel}</Text>
+                      <ResultVolume label={volumeLabel} total={volume} progress={volumeProgress} style={styles.volumeValue} />
+                    </>}
                   </View>
-                  <View style={styles.volumeIcon}>
-                    <MaterialCommunityIcons name="dumbbell" size={24} color={colors.chartInk} accessible={false} />
-                  </View>
+                  {!featuredPin && (
+                    <View style={styles.volumeIcon}>
+                      <MaterialCommunityIcons name="dumbbell" size={24} color={colors.chartInk} accessible={false} />
+                    </View>
+                  )}
                 </View>
               </View>
-              <WorkoutSetReplay exercises={result.workout.exercises} catalog={catalog}
+              <WorkoutSetReplay exercises={result.workout.exercises} catalog={catalog} pinKgPerLevel={recapPinKgPerLevel}
                 delay={replayDelay} onComplete={setSetsRevealed} onVolumeChange={setVolumeProgress} />
               <View style={styles.statGrid}>
                 <Stat label="Duration" value={time} />
@@ -340,6 +357,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   sessionHeading: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 12 },
   sessionHeadingText: { flexGrow: 1, flexBasis: '54%', gap: 5 },
   sessionTitle: { color: colors.chartInk, fontSize: 29, fontWeight: '900' },
+  sessionRecord: { color: colors.chartInk, fontSize: 16, fontWeight: '800' },
   sessionCaption: { color: colors.chartInk, fontSize: 14 },
   volumeRow: { flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: 1, borderTopColor: colors.chartGrid, paddingTop: 13 },
   resultText: { flex: 1, gap: 3 },
