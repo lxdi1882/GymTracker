@@ -1,15 +1,18 @@
-import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useContext, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
+import { Animated, StyleSheet, Text, View, useWindowDimensions, type ScrollView } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
-import { ReducedMotion, nativeMotion } from '../motion';
+import { ReducedMotion, motion, nativeMotion } from '../motion';
 import { createThemedStyles, useTheme } from '../theme';
 import { muscleName, type MuscleGoalGain } from '../training-plan';
+import { revealScrollAnchor } from './scroll-view-anchor';
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 // Material 3 Expressive default and fast spatial springs, converted to damping coefficients.
 export const sweepSpring = { stiffness: 380, damping: 31.2, mass: 1 };
 const landingSpring = { stiffness: 800, damping: 33.9, mass: 1 };
+const ringStagger = 165;
+const ringFillDuration = 280;
 
 function makeRing() {
   const segments = 128;
@@ -70,11 +73,14 @@ export function MuscleGoalRing({ before, count, target, fontScale, achieved, swe
   );
 }
 
-function GoalRing({ gain, index, active, fontScale, onAdvance }: {
+function GoalRing({ gain, index, active, last, fontScale, card, getScrollView, onAdvance }: {
   gain: MuscleGoalGain;
   index: number;
   active: boolean;
+  last: boolean;
   fontScale: number;
+  card: RefObject<ComponentRef<typeof View> | null>;
+  getScrollView: () => ComponentRef<typeof ScrollView> | null;
   onAdvance: (index: number) => void;
 }) {
   const styles = useStyles();
@@ -82,6 +88,7 @@ function GoalRing({ gain, index, active, fontScale, onAdvance }: {
   const [landed, setLanded] = useState(false);
   const sweep = useRef(new Animated.Value(0)).current;
   const pulse = useRef(new Animated.Value(0)).current;
+  const tile = useRef<ComponentRef<typeof View>>(null);
   const { muscle, before, after, target } = gain;
   const goalMet = before < target && after >= target;
   const size = 64 + 24 * Math.max(0, fontScale - 1);
@@ -89,27 +96,42 @@ function GoalRing({ gain, index, active, fontScale, onAdvance }: {
 
   useLayoutEffect(() => {
     if (reduced || !active) return;
-    const fill = Animated.spring(sweep, {
-      toValue: 1, delay: index === 0 ? 680 : 0, ...sweepSpring, overshootClamping: true,
-      restDisplacementThreshold: 0.002, restSpeedThreshold: 0.02,
-      useNativeDriver: false, isInteraction: false,
-    });
+    let current = true;
+    let fill: Animated.CompositeAnimation | undefined;
+    let advanceTimer: ReturnType<typeof setTimeout> | undefined;
     const land = Animated.spring(pulse, {
       toValue: 1, ...landingSpring, restDisplacementThreshold: 0.005, restSpeedThreshold: 0.04,
       useNativeDriver: nativeMotion, isInteraction: false,
     });
-    fill.start(({ finished }) => {
-      if (!finished) return;
-      setLanded(true);
-      land.start(({ finished: settled }) => {
-        if (settled) onAdvance(index + 1);
+    const startFill = (scrolled: boolean) => {
+      const delay = index === 0 ? 220 : scrolled ? 90 : 0;
+      fill = Animated.timing(sweep, {
+        toValue: 1, delay, duration: ringFillDuration, easing: motion.enter,
+        useNativeDriver: false, isInteraction: false,
       });
-    });
+      fill.start(({ finished }) => {
+        if (!finished) return;
+        setLanded(true);
+        land.start(({ finished: settled }) => {
+          if (settled && last) onAdvance(index + 1);
+        });
+      });
+      if (!last) advanceTimer = setTimeout(() => onAdvance(index + 1), delay + ringStagger);
+    };
+    const scroll = getScrollView();
+    const anchor = index === 0 ? card.current : tile.current;
+    if (scroll && anchor) {
+      revealScrollAnchor(scroll, anchor, {
+        alignStart: index === 0, animated: false, isCurrent: () => current, onReady: startFill,
+      });
+    } else startFill(false);
     return () => {
-      fill.stop();
+      current = false;
+      clearTimeout(advanceTimer);
+      fill?.stop();
       land.stop();
     };
-  }, [active, index, onAdvance, pulse, reduced, sweep]);
+  }, [active, card, getScrollView, index, last, onAdvance, pulse, reduced, sweep]);
 
   const showGain = landed || reduced;
   const achieved = showGain && after >= target;
@@ -121,8 +143,9 @@ function GoalRing({ gain, index, active, fontScale, onAdvance }: {
   });
 
   return (
-    <View style={[styles.tile, { minWidth: Math.max(size + 12, 80 * fontScale) }]} accessible
-      accessibilityLabel={`${muscleName[muscle]}, ${after} of ${target} days this week. ${delta} ${delta === 1 ? 'day' : 'days'} added${goalMet ? '. Goal met' : ''}.`}>
+    <View ref={tile} collapsable={false} style={[styles.tile, { minWidth: Math.max(size + 12, 80 * fontScale) }]} accessible
+      accessibilityLabel={`${muscleName[muscle]}, ${showGain ? after : before} of ${target} days this week.${showGain
+        ? ` ${delta} ${delta === 1 ? 'day' : 'days'} added${goalMet ? '. Goal met' : ''}.` : ''}`}>
       <Animated.View style={{ transform: [{ scale }] }}>
         <MuscleGoalRing before={before} count={after} target={target} fontScale={fontScale}
           achieved={achieved} sweep={reduced ? undefined : sweep}>
@@ -148,11 +171,14 @@ function GoalRing({ gain, index, active, fontScale, onAdvance }: {
   );
 }
 
-export function MuscleGoalReveal({ gains, onComplete }: {
+export function MuscleGoalReveal({ gains, ready, getScrollView, onComplete }: {
   gains: MuscleGoalGain[];
+  ready: boolean;
+  getScrollView: () => ComponentRef<typeof ScrollView> | null;
   onComplete: (complete: boolean) => void;
 }) {
   const styles = useStyles();
+  const card = useRef<ComponentRef<typeof View>>(null);
   const [index, setIndex] = useState(0);
   const { fontScale } = useWindowDimensions();
 
@@ -161,12 +187,13 @@ export function MuscleGoalReveal({ gains, onComplete }: {
   }, [gains.length, index, onComplete]);
 
   return (
-    <View style={styles.card}>
+    <View ref={card} collapsable={false} style={styles.card}>
       <Text accessibilityRole="header" style={styles.title}>Weekly muscle goals</Text>
       <View style={styles.grid}>
         {gains.map((gain, position) => (
-          <GoalRing key={gain.muscle} gain={gain} index={position} active={position === index}
-            fontScale={Math.min(2, fontScale)} onAdvance={setIndex} />
+          <GoalRing key={gain.muscle} gain={gain} index={position} active={ready && position <= index}
+            last={position === gains.length - 1} fontScale={Math.min(2, fontScale)}
+            card={card} getScrollView={getScrollView} onAdvance={setIndex} />
         ))}
       </View>
     </View>

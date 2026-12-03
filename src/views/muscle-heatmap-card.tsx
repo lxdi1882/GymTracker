@@ -10,6 +10,7 @@ import { heatmapOpacity, heatmapProgress, heatmapRegions, muscleHeatmap, weeklyH
 import { createThemedStyles, useTheme } from '../theme';
 
 import { bodyViews } from './muscle-heatmap-anatomy';
+import { revealScrollAnchor } from './scroll-view-anchor';
 
 const bodySides = ['Front', 'Back'] as const;
 type BodySide = (typeof bodySides)[number];
@@ -155,29 +156,12 @@ export function MuscleHeatmapCard({ title, counts, catalog, compact = false, wee
     const requested = scrollRequest.current;
     const anchor = detailAnchor.current;
     const scroll = getScrollView();
-    const viewport = scroll?.getNativeScrollRef();
-    const content = scroll?.getInnerViewRef();
-    if (!requested || !anchor || !scroll || !viewport || !content) return;
+    if (!requested || !anchor || !scroll) return;
 
-    const edge = 12;
-    viewport.measureInWindow((_, top, __, viewportHeight) => {
-      anchor.measureInWindow((_, detailTop, __, detailHeight) => {
-        const below = detailTop + detailHeight > top + viewportHeight - edge;
-        const above = detailTop < top + edge;
-        if (scrollRequest.current !== requested || detailAnchor.current !== anchor || !viewportHeight || !detailHeight) return;
-        if (!above && !below) {
-          scrollRequest.current = null;
-          return;
-        }
-
-        anchor.measureLayout(content, (_, y) => {
-          if (scrollRequest.current !== requested || detailAnchor.current !== anchor) return;
-          scrollRequest.current = null;
-          const fits = detailHeight + edge * 2 <= viewportHeight;
-          scroll.scrollTo({ y: Math.max(0, below && !above && fits ? y + detailHeight - viewportHeight + edge : y - edge),
-            animated: !reduced });
-        });
-      });
+    revealScrollAnchor(scroll, anchor, {
+      animated: !reduced,
+      isCurrent: () => scrollRequest.current === requested && detailAnchor.current === anchor,
+      onReady: () => { scrollRequest.current = null; },
     });
   }
 

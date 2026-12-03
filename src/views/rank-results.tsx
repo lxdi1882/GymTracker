@@ -1,5 +1,5 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { useContext, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Animated, Easing, I18nManager, ScrollView, StyleSheet, Text, View, type StyleProp, type TextStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -206,6 +206,7 @@ export function SessionResults({ result, catalog, workoutHeatmapFullColorSets, o
   const unit = useWeightUnit();
   const reduced = useContext(ReducedMotion);
   const scrollView = useRef<ComponentRef<typeof ScrollView>>(null);
+  const getScrollView = useCallback(() => scrollView.current, []);
   const [settled, setSettled] = useState(reduced);
   const [summaryRevealed, setSummaryRevealed] = useState(false);
   const [volumeProgress, setVolumeProgress] = useState<ReplayVolume>({ target: 0, duration: 0 });
@@ -297,9 +298,10 @@ export function SessionResults({ result, catalog, workoutHeatmapFullColorSets, o
                 <Text style={styles.meta}>{result.workingSets} working sets logged, including extras</Text>
               )}
               {!!result.muscleGoalGains.length && (
-                <MuscleGoalReveal gains={result.muscleGoalGains} onComplete={setGoalsRevealed} />
+                <MuscleGoalReveal gains={result.muscleGoalGains} ready={setsRevealed}
+                  getScrollView={getScrollView} onComplete={setGoalsRevealed} />
               )}
-              <MuscleHeatmapCard title="Muscles worked" counts={heatmapCounts} catalog={catalog} getScrollView={() => scrollView.current}
+              <MuscleHeatmapCard title="Muscles worked" counts={heatmapCounts} catalog={catalog} getScrollView={getScrollView}
                 fullColorSets={workoutHeatmapFullColorSets} empty="No working sets in this workout." />
               <AfterVolume>
                 <Text accessibilityRole="header" style={styles.strong}>{headline}</Text>

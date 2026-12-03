@@ -106,7 +106,7 @@ function PerformanceChart({ points, selected, metric, onSelect }: {
           ))}
           {dots.map(({ id, x, y }) => (
             <Circle key={id} cx={x} cy={y} r={!width && id === selected.id ? 5.6 : dots.length > 30 ? 1.5 : 2.9}
-              fill={!width && id === selected.id ? colors.secondaryContainer : colors.chartLine} />
+              fill={!width && id === selected.id ? colors.chartAccent : colors.chartLine} />
           ))}
           {dots.map(({ id, x }, index) => {
             const start = index === 0 ? left - 6 : (dots[index - 1].x + x) / 2;
@@ -480,7 +480,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   downText: { color: colors.onTertiaryContainer },
   plot: { gap: 0 },
   cursorLine: { position: 'absolute', left: 0, width: StyleSheet.hairlineWidth, borderLeftWidth: StyleSheet.hairlineWidth, borderStyle: 'dashed', borderColor: colors.chartLine, opacity: 0.65 },
-  cursorDot: { position: 'absolute', backgroundColor: colors.secondaryContainer },
+  cursorDot: { position: 'absolute', backgroundColor: colors.chartAccent },
   axisDates: { flexDirection: 'row', justifyContent: 'space-between', gap: 7, paddingStart: 41, paddingEnd: 6 },
   chartSmall: { color: colors.chartInk, fontSize: 12 },
   chartFoot: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.chartGrid, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 2, marginTop: 4 },

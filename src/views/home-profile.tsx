@@ -43,7 +43,7 @@ function TrainingLevelRing({ training, compact }: { training?: TrainingLevel; co
         <Svg width={size} height={size} viewBox="0 0 92 92" style={StyleSheet.absoluteFill} aria-hidden>
           <Circle cx={46} cy={46} r={radius} stroke={compact ? colors.outlineVariant : colors.chartGrid} strokeWidth={6} fill="none" />
           <AnimatedCircle cx={46} cy={46} r={radius} origin="46, 46" rotation={-90}
-            stroke={compact ? colors.primary : colors.secondaryContainer} strokeWidth={6} strokeLinecap="round" fill="none"
+            stroke={compact ? colors.primary : colors.chartAccent} strokeWidth={6} strokeLinecap="round" fill="none"
             strokeDasharray={[circumference, circumference]}
             strokeDashoffset={progress.interpolate({ inputRange: [0, 1], outputRange: [circumference, 0] })} />
         </Svg>
@@ -111,7 +111,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   photo: { width: 48, height: 48, borderRadius: 24 },
   compactPhoto: { width: 64, height: 64, borderRadius: 32 },
-  profileLink: { color: colors.secondaryContainer, fontSize: 14, fontWeight: '700' },
+  profileLink: { color: colors.chartAccent, fontSize: 14, fontWeight: '700' },
   name: { color: colors.chartInk, fontSize: 25, fontWeight: '900', flexShrink: 1 },
   streak: { color: colors.onSurfaceVariant, fontSize: 13, fontWeight: '600' },
   compactName: { color: colors.onSurface, fontSize: 18 },

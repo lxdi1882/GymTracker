@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 
 import type { ThemeChoice } from './app-preferences';
-import { noctaliaPalettes } from './noctalia-palettes.ts';
+import { cyberpunkPalette } from './noctalia-palettes.ts';
 
 type Palette = {
   statusBar: 'light' | 'dark';
@@ -24,6 +24,7 @@ type Palette = {
   chartSurface: string;
   chartInk: string;
   chartLine: string;
+  chartAccent: string;
   chartGrid: string;
   heatmapSaturation: number;
   heatmapLightness: number;
@@ -35,12 +36,12 @@ type Palette = {
 
 const light: Palette = {
   statusBar: 'dark',
-  surface: '#E4E9F1',
+  surface: '#EBEFF6',
   surfaceContainer: '#E4E9F1',
   navigationSurface: '#FFFFFF',
-  surfaceHigh: '#D9E0EC',
+  surfaceHigh: '#DCE3EF',
   onSurface: '#202A3D',
-  onSurfaceVariant: '#4B5870',
+  onSurfaceVariant: '#414E65',
   outline: '#747F94',
   outlineVariant: '#BAC5D6',
   primary: '#49418A',
@@ -54,6 +55,7 @@ const light: Palette = {
   chartSurface: '#302665',
   chartInk: '#F4EEFF',
   chartLine: '#D9CAFF',
+  chartAccent: '#C9EEDC',
   chartGrid: '#6E649E',
   heatmapSaturation: 76,
   heatmapLightness: 43,
@@ -70,7 +72,7 @@ const dark: Palette = {
   navigationSurface: '#282F40',
   surfaceHigh: '#30384B',
   onSurface: '#F0F2FA',
-  onSurfaceVariant: '#C2CADE',
+  onSurfaceVariant: '#CED5E7',
   outline: '#A5AFC5',
   outlineVariant: '#56627A',
   primary: '#CBC2FF',
@@ -84,6 +86,7 @@ const dark: Palette = {
   chartSurface: '#29213F',
   chartInk: '#F4EEFF',
   chartLine: '#D9CAFF',
+  chartAccent: '#ACEDD2',
   chartGrid: '#7F73AA',
   heatmapSaturation: 90,
   heatmapLightness: 66,
@@ -106,10 +109,6 @@ function makeTheme(colors: Palette, raisedDepth?: { raised: string; compact: str
 
 type Theme = ReturnType<typeof makeTheme>;
 export type PresetPalette = Omit<Palette, 'statusBar' | 'heatmapSaturation' | 'heatmapLightness' | 'scrim'>;
-
-function makeLightPreset(palette: PresetPalette) {
-  return makeTheme({ ...light, ...palette });
-}
 
 function makeDarkPreset(palette: PresetPalette) {
   const { shadow, highlight } = palette;
@@ -145,6 +144,7 @@ export const themes = {
     chartSurface: '#30281F',
     chartInk: '#FBF1C7',
     chartLine: '#FABD2F',
+    chartAccent: '#D5ED9C',
     chartGrid: '#8C7458',
     error: '#FFAEA3',
     shadow: '#14110FB3',
@@ -159,9 +159,9 @@ export const themes = {
     onSurfaceVariant: '#BBC7ED',
     outline: '#96A6CE',
     outlineVariant: '#626C8E',
-    primary: '#7AA2F7',
+    primary: '#88AEFF',
     onPrimary: '#131D39',
-    primaryContainer: '#303F67',
+    primaryContainer: '#2C395B',
     onPrimaryContainer: '#DFE8FF',
     secondaryContainer: '#234248',
     onSecondaryContainer: '#C1F5EC',
@@ -170,6 +170,7 @@ export const themes = {
     chartSurface: '#1D2440',
     chartInk: '#E0E7FF',
     chartLine: '#7DCFFF',
+    chartAccent: '#ABF0DF',
     chartGrid: '#667BA8',
     error: '#FF9CAB',
     shadow: '#0C0D18B3',
@@ -184,7 +185,7 @@ export const themes = {
     onSurfaceVariant: '#CFCDE0',
     outline: '#AAACCA',
     outlineVariant: '#6D7090',
-    primary: '#BD93F9',
+    primary: '#C8A3FF',
     onPrimary: '#29163F',
     primaryContainer: '#493768',
     onPrimaryContainer: '#F1E2FF',
@@ -195,6 +196,7 @@ export const themes = {
     chartSurface: '#322743',
     chartInk: '#F8F8F2',
     chartLine: '#FF79C6',
+    chartAccent: '#B7FADE',
     chartGrid: '#8772A4',
     error: '#FFACA8',
     shadow: '#13141EB3',
@@ -220,6 +222,7 @@ export const themes = {
     chartSurface: '#29243C',
     chartInk: '#E2E9FF',
     chartLine: '#F5C2E7',
+    chartAccent: '#B2F3D5',
     chartGrid: '#82769C',
     error: '#F38BA8',
     shadow: '#11111BB3',
@@ -234,7 +237,7 @@ export const themes = {
     onSurfaceVariant: '#D3C9AC',
     outline: '#AEB79F',
     outlineVariant: '#6D7D70',
-    primary: '#A7C080',
+    primary: '#B4CB8B',
     onPrimary: '#253019',
     primaryContainer: '#414E35',
     onPrimaryContainer: '#E3F0BD',
@@ -244,7 +247,8 @@ export const themes = {
     onTertiaryContainer: '#FFE3B4',
     chartSurface: '#283731',
     chartInk: '#E9E1CA',
-    chartLine: '#A7C080',
+    chartLine: '#B4CB8B',
+    chartAccent: '#F2D9A3',
     chartGrid: '#7E8D70',
     error: '#FFA9A6',
     shadow: '#151F1DB3',
@@ -270,6 +274,7 @@ export const themes = {
     chartSurface: '#292929',
     chartInk: '#F5F5F5',
     chartLine: '#E0E0E0',
+    chartAccent: '#FFFFFF',
     chartGrid: '#777777',
     error: '#FFACB2',
     shadow: '#0B0B0BB3',
@@ -284,7 +289,7 @@ export const themes = {
     onSurfaceVariant: '#BCC9C7',
     outline: '#95AFAE',
     outlineVariant: '#527984',
-    primary: '#62C6BD',
+    primary: '#70D0C7',
     onPrimary: '#002C31',
     primaryContainer: '#145052',
     onPrimaryContainer: '#CAFFF2',
@@ -295,29 +300,13 @@ export const themes = {
     chartSurface: '#022F39',
     chartInk: '#FDF6E3',
     chartLine: '#5CCBC2',
+    chartAccent: '#F6D98D',
     chartGrid: '#5F858C',
     error: '#FFAB98',
     shadow: '#001821B3',
     highlight: '#93CFD433',
   }),
-  oxide: makeDarkPreset(noctaliaPalettes.oxide),
-  'osaka-jade': makeDarkPreset(noctaliaPalettes['osaka-jade']),
-  'occult-umbral': makeDarkPreset(noctaliaPalettes['occult-umbral']),
-  'oasis-abyss': makeDarkPreset(noctaliaPalettes['oasis-abyss']),
-  'kanagawa-paper': makeLightPreset(noctaliaPalettes['kanagawa-paper']),
-  garnet: makeDarkPreset(noctaliaPalettes.garnet),
-  frutilla: makeDarkPreset(noctaliaPalettes.frutilla),
-  cyberpunk: makeDarkPreset(noctaliaPalettes.cyberpunk),
-  chocolatada: makeDarkPreset(noctaliaPalettes.chocolatada),
-  'cherry-blossom': makeLightPreset(noctaliaPalettes['cherry-blossom']),
-  breeze: makeDarkPreset(noctaliaPalettes.breeze),
-  'catppuccin-latte': makeLightPreset(noctaliaPalettes['catppuccin-latte']),
-  'breeze-light': makeLightPreset(noctaliaPalettes['breeze-light']),
-  'creamy-forest': makeLightPreset(noctaliaPalettes['creamy-forest']),
-  'flexoki-light': makeLightPreset(noctaliaPalettes['flexoki-light']),
-  'seabed-light': makeLightPreset(noctaliaPalettes['seabed-light']),
-  'alpenglow-light': makeLightPreset(noctaliaPalettes['alpenglow-light']),
-  'solarized-light': makeLightPreset(noctaliaPalettes['solarized-light']),
+  cyberpunk: makeDarkPreset(cyberpunkPalette),
   paper: makeTheme({
     ...light,
     surface: '#F5EDDB',
@@ -325,7 +314,7 @@ export const themes = {
     navigationSurface: '#FBF4E6',
     surfaceHigh: '#EBE1CB',
     onSurface: '#30291E',
-    onSurfaceVariant: '#5D5141',
+    onSurfaceVariant: '#504435',
     outline: '#8C7A61',
     outlineVariant: '#C3B296',
     primary: '#754936',
@@ -339,6 +328,7 @@ export const themes = {
     chartSurface: '#3D2F28',
     chartInk: '#F5EDDB',
     chartLine: '#E3B788',
+    chartAccent: '#E6E5C5',
     chartGrid: '#9C856E',
     error: '#912F2D',
     scrim: '#352A2099',
