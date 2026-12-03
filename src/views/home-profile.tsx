@@ -54,20 +54,22 @@ function TrainingLevelRing({ training }: { training?: TrainingLevel }) {
   );
 }
 
-export function HomeProfile({ profile, training, onOpen, actionLabel, compact = false }: {
+export function HomeProfile({ profile, training, streak, onOpen, actionLabel, compact = false }: {
   profile: Profile;
   training?: TrainingLevel;
+  streak?: number;
   onOpen: () => void;
   actionLabel?: string;
   compact?: boolean;
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
+  const streakLabel = streak === undefined ? undefined : `${streak}-week streak`;
   const profileLabel = actionLabel ?? `Open profile for ${profile.name}`;
   return (
     <Reveal change="profile" distance={9} style={compact ? undefined : styles.card}>
       <View style={styles.header}>
-        <MotionPressable accessibilityRole="button" accessibilityLabel={profileLabel}
+        <MotionPressable accessibilityRole="button" accessibilityLabel={streakLabel ? `${profileLabel}. ${streakLabel}` : profileLabel}
           onPress={onOpen} style={compact ? styles.compactProfile : styles.profile}>
           <View style={styles.identity}>
             <View style={[styles.avatar, compact && styles.compactAvatar]} aria-hidden>
@@ -79,6 +81,7 @@ export function HomeProfile({ profile, training, onOpen, actionLabel, compact = 
                 <Text accessibilityRole="header" style={[styles.name, compact && styles.compactName]}>{profile.name}</Text>
                 {!actionLabel && <MaterialCommunityIcons name="chevron-right" size={16} color={colors.onSurfaceVariant} accessible={false} aria-hidden />}
               </View>
+              {streakLabel && <Text style={styles.streak}>{streakLabel}</Text>}
               {actionLabel && <Text style={styles.profileLink}>{actionLabel} <MaterialCommunityIcons name="chevron-right" size={14} accessible={false} /></Text>}
             </View>
           </View>
@@ -103,19 +106,20 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
     backgroundColor: colors.primaryContainer, alignItems: 'center', justifyContent: 'center',
   },
   compactProfile: { flex: 1, minWidth: 104, minHeight: 48, justifyContent: 'center' },
-  compactAvatar: { width: 40, height: 40, borderRadius: 20, borderWidth: 0,
+  compactAvatar: { width: 68, height: 68, borderRadius: 34, borderColor: colors.outlineVariant,
     backgroundColor: colors.surfaceContainer, boxShadow: depth.compact },
   levelChip: { maxWidth: '45%', borderRadius: 20, paddingHorizontal: 12, paddingVertical: 6,
     backgroundColor: colors.surfaceContainer, boxShadow: depth.recessed },
   levelChipText: { color: colors.onSurfaceVariant, fontSize: 13, fontWeight: '700' },
   initial: { color: colors.onPrimaryContainer, fontSize: 25, fontWeight: '900' },
-  compactInitial: { color: colors.onSurface, fontSize: 20 },
+  compactInitial: { color: colors.onSurface, fontSize: 30 },
   identityCopy: { flexShrink: 1, gap: 3 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   photo: { width: 48, height: 48, borderRadius: 24 },
-  compactPhoto: { width: 40, height: 40, borderRadius: 20 },
+  compactPhoto: { width: 64, height: 64, borderRadius: 32 },
   profileLink: { color: colors.secondaryContainer, fontSize: 14, fontWeight: '700' },
   name: { color: colors.chartInk, fontSize: 25, fontWeight: '900', flexShrink: 1 },
+  streak: { color: colors.onSurfaceVariant, fontSize: 13, fontWeight: '600' },
   compactName: { color: colors.onSurface, fontSize: 18 },
   level: { width: 104, gap: 4, alignItems: 'center' },
   ring: { width: 92, height: 92, alignItems: 'center', justifyContent: 'center' },

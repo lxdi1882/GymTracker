@@ -60,7 +60,6 @@ export function HomeScreen({ draft, profile, trainingLevel, weeklyWorkouts, onPr
   const calendarSummary = weeklyWorkouts
     ? `${weeklyWorkouts.thisWeek} of ${weeklyWorkouts.goal} training days this week`
     : training ? `${trainingCount} training ${trainingCount === 1 ? 'day' : 'days'} this week` : 'Open calendar';
-  const streak = weeklyWorkouts?.streak ? `${weeklyWorkouts.streak}-week streak` : undefined;
   const week = training ? Array.from({ length: 7 }, (_, index) => {
     const date = dateForDay(training.weekStart);
     date.setDate(date.getDate() + index);
@@ -71,7 +70,8 @@ export function HomeScreen({ draft, profile, trainingLevel, weeklyWorkouts, onPr
 
   return (
     <View style={styles.grid}>
-      <HomeProfile profile={profile ?? defaultProfile} training={trainingLevel} onOpen={onProfile} compact />
+      <HomeProfile profile={profile ?? defaultProfile} training={trainingLevel}
+        streak={weeklyWorkouts?.streak} onOpen={onProfile} compact />
 
       <Reveal change={draft ? 'resume' : 'start'} distance={16}>
         <MotionPressable accessibilityRole="button" accessibilityLabel={draft ? `Resume workout, ${draft.name}` : 'Start workout'}
@@ -122,13 +122,13 @@ export function HomeScreen({ draft, profile, trainingLevel, weeklyWorkouts, onPr
       </View>
 
       <MotionPressable accessibilityRole="button"
-        accessibilityLabel={`Open workout calendar. ${calendarSummary}${streak ? `. ${streak}` : ''}${trainedLabels.length ? `. Trained on ${trainedLabels.join(', ')}` : ''}`}
+        accessibilityLabel={`Open workout calendar. ${calendarSummary}${trainedLabels.length ? `. Trained on ${trainedLabels.join(', ')}` : ''}`}
         onPress={() => onHistory(training?.trainingDays.at(-1) ?? today)} style={styles.calendar}>
         <View style={styles.calendarRow}>
           <MaterialCommunityIcons name="calendar-week-outline" size={22} color={colors.primary} accessible={false} />
           <View style={styles.copy}>
             <Text style={styles.rowTitle}>Calendar</Text>
-            <Text style={styles.detail}>{calendarSummary}{streak ? ` · ${streak}` : ''}</Text>
+            <Text style={styles.detail}>{calendarSummary}</Text>
           </View>
           <RowChevron />
         </View>
