@@ -348,6 +348,7 @@ export async function loadHomeTrainingHistory(): Promise<HomeTrainingHistory> {
       day: workoutDay(last),
       totalSets: last.exercises.reduce((total, { sets }) => total + sets.length, 0),
       exerciseId: last.exercises[0]?.exerciseId ?? null,
+      ...(last.routineName ? { routineName: last.routineName } : {}),
     } : null,
   };
 }

@@ -45,14 +45,11 @@ export function SplitChoices({ choice, onChoose, disabled }: {
 
 type GoalPlanProps = { plan?: PlanContext; failed: boolean; onRetry: () => void };
 
-export function TrainingCoverage({ plan, failed, onOpen }: {
-  plan?: PlanContext; failed: boolean; onOpen: () => void;
-}) {
+export function trainingCoverageStatus(plan: PlanContext | undefined, failed: boolean) {
   const active = plan?.coverage.filter(({ target }) => target > 0) ?? [];
   const met = active.filter(({ count, target }) => count >= target).length;
-  const status = failed ? 'Couldn’t refresh goals' : !plan ? 'Loading goals…'
+  return failed ? 'Couldn’t refresh goals' : !plan ? 'Loading goals…'
     : active.length ? `${met} of ${active.length} goals met` : 'No active goals';
-  return <GoalEntry title="Weekly muscle goals" description={status} onPress={onOpen} />;
 }
 
 export function WeeklyMuscleGoalsScreen({ plan, failed, onRetry }: GoalPlanProps) {
