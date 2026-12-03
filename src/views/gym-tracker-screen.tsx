@@ -322,6 +322,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                             onMuscleGoals={openMuscleGoals}
                             onMuscleSplit={openMuscleSplit}
                             onRetry={retryProgress}
+                            getScrollView={() => visible ? scrollViews.current.get(route.key) : undefined}
                           />
                         ) : route.tab === 'profile' ? (
                           <ProfileScreen profile={profile} progress={trainingProfile} catalog={catalog} onChange={saveProfile}

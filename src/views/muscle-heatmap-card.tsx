@@ -1,11 +1,11 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { useMemo, useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useContext, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { Pressable, StyleSheet, Text, View, useWindowDimensions, type ScrollView } from 'react-native';
 import Svg, { G, Path } from 'react-native-svg';
 
 import type { WorkoutHeatmapFullColorSets } from '../app-preferences';
 import type { Exercise } from '../exercises';
-import { Disclosure, MotionPressable, Reveal } from '../motion';
+import { Disclosure, MotionPressable, ReducedMotion, Reveal } from '../motion';
 import { heatmapOpacity, heatmapProgress, heatmapRegions, muscleHeatmap, weeklyHeatmapSetTarget, type HeatmapCounts, type HeatmapRegion } from '../muscle-heatmap';
 import { createThemedStyles, useTheme } from '../theme';
 
@@ -110,7 +110,7 @@ function BodyDiagram({ side, creditedSets, colorLimit, selected, onSelect, heigh
   );
 }
 
-export function MuscleHeatmapCard({ title, counts, catalog, compact = false, weekly = false, fullColorSets, empty, controls, onRetry }: {
+export function MuscleHeatmapCard({ title, counts, catalog, compact = false, weekly = false, fullColorSets, empty, controls, onRetry, getScrollView }: {
   title: string;
   counts?: HeatmapCounts;
   catalog: Exercise[];
@@ -120,6 +120,7 @@ export function MuscleHeatmapCard({ title, counts, catalog, compact = false, wee
   empty: string;
   controls?: ReactNode;
   onRetry?: () => void;
+  getScrollView: () => ComponentRef<typeof ScrollView> | null | undefined;
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
@@ -133,6 +134,9 @@ export function MuscleHeatmapCard({ title, counts, catalog, compact = false, wee
   const [selected, setSelected] = useState<HeatmapRegion | null>(null);
   const [side, setSide] = useState<BodySide>('Front');
   const [breakdownOpen, setBreakdownOpen] = useState(false);
+  const reduced = useContext(ReducedMotion);
+  const detailAnchor = useRef<ComponentRef<typeof View>>(null);
+  const scrollRequest = useRef<symbol | null>(null);
   const detail = map?.regions.find(({ region }) => region === selected);
   const selectedSets = detail?.sets ?? 0;
   const showColorThreshold = weekly && selected !== null && selected !== 'unmapped';
@@ -142,29 +146,63 @@ export function MuscleHeatmapCard({ title, counts, catalog, compact = false, wee
     if (single && !bodyViews[side].regions.some(([key]) => key === region) && bodyViews[other].regions.some(([key]) => key === region)) {
       setSide(other);
     }
-    setSelected((current) => current === region ? null : region);
+    const nextSelection = selected === region ? null : region;
+    scrollRequest.current = nextSelection ? Symbol() : null;
+    setSelected(nextSelection);
+  }
+
+  function revealSelection() {
+    const requested = scrollRequest.current;
+    const anchor = detailAnchor.current;
+    const scroll = getScrollView();
+    const viewport = scroll?.getNativeScrollRef();
+    const content = scroll?.getInnerViewRef();
+    if (!requested || !anchor || !scroll || !viewport || !content) return;
+
+    const edge = 12;
+    viewport.measureInWindow((_, top, __, viewportHeight) => {
+      anchor.measureInWindow((_, detailTop, __, detailHeight) => {
+        const below = detailTop + detailHeight > top + viewportHeight - edge;
+        const above = detailTop < top + edge;
+        if (scrollRequest.current !== requested || detailAnchor.current !== anchor || !viewportHeight || !detailHeight) return;
+        if (!above && !below) {
+          scrollRequest.current = null;
+          return;
+        }
+
+        anchor.measureLayout(content, (_, y) => {
+          if (scrollRequest.current !== requested || detailAnchor.current !== anchor) return;
+          scrollRequest.current = null;
+          const fits = detailHeight + edge * 2 <= viewportHeight;
+          scroll.scrollTo({ y: Math.max(0, below && !above && fits ? y + detailHeight - viewportHeight + edge : y - edge),
+            animated: !reduced });
+        });
+      });
+    });
   }
 
   const detailCard = (
-    <Disclosure open={selected !== null} spring>
+    <Disclosure open={selected !== null} change={selected ?? undefined} onOpened={revealSelection} spring>
       {selected && (
-        <Reveal change={selected} distance={-16} style={styles.detail}>
-          <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.detailTitle}>
-            {heatmapRegions[selected]}{!showColorThreshold && ` · ${setLabel(selectedSets)}`}
-          </Text>
-          {showColorThreshold && (
-            <Text accessibilityLiveRegion="polite" style={styles.caption}>
-              {selectedSets <= colorLimit
-                ? `${setNumber.format(selectedSets)} of ${setNumber.format(colorLimit)} credited sets for full color`
-                : `${setNumber.format(selectedSets)} credited sets · full color at ${setNumber.format(colorLimit)}`}
+        <View ref={detailAnchor} collapsable={false}>
+          <Reveal change={selected} distance={-16} style={styles.detail}>
+            <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.detailTitle}>
+              {heatmapRegions[selected]}{!showColorThreshold && ` · ${setLabel(selectedSets)}`}
             </Text>
-          )}
-          {!showColorThreshold && !detail && <Text style={styles.caption}>No working sets credited in this view.</Text>}
-          {selected === 'unmapped' && detail && <Text style={styles.caption}>These exercises have no recognized muscle target.</Text>}
-          {detail?.lifts.map(({ id, name, sets }) => (
-            <Text key={id} style={styles.caption}>{name} · {setLabel(sets)}</Text>
-          ))}
-        </Reveal>
+            {showColorThreshold && (
+              <Text accessibilityLiveRegion="polite" style={styles.caption}>
+                {selectedSets <= colorLimit
+                  ? `${setNumber.format(selectedSets)} of ${setNumber.format(colorLimit)} credited sets for full color`
+                  : `${setNumber.format(selectedSets)} credited sets · full color at ${setNumber.format(colorLimit)}`}
+              </Text>
+            )}
+            {!showColorThreshold && !detail && <Text style={styles.caption}>No working sets credited in this view.</Text>}
+            {selected === 'unmapped' && detail && <Text style={styles.caption}>These exercises have no recognized muscle target.</Text>}
+            {detail?.lifts.map(({ id, name, sets }) => (
+              <Text key={id} style={styles.caption}>{name} · {setLabel(sets)}</Text>
+            ))}
+          </Reveal>
+        </View>
       )}
     </Disclosure>
   );
@@ -187,7 +225,10 @@ export function MuscleHeatmapCard({ title, counts, catalog, compact = false, wee
               <View style={[styles.sideControls, overlayControls && styles.sideControlsOverlay]}>
                 <HeatmapToggle label="Body view" options={sideOptions} value={side} onChange={(option) => {
                   setSide(option);
-                  if (selected && !bodyViews[option].regions.some(([region]) => region === selected)) setSelected(null);
+                  if (selected && !bodyViews[option].regions.some(([region]) => region === selected)) {
+                    scrollRequest.current = null;
+                    setSelected(null);
+                  }
                 }} />
               </View>
             )}
