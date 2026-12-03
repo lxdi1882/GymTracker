@@ -45,14 +45,11 @@ export function SplitChoices({ choice, onChoose, disabled }: {
 
 type GoalPlanProps = { plan?: PlanContext; failed: boolean; onRetry: () => void };
 
-export function TrainingCoverage({ plan, failed, onOpen }: {
-  plan?: PlanContext; failed: boolean; onOpen: () => void;
-}) {
+export function trainingCoverageStatus(plan: PlanContext | undefined, failed: boolean) {
   const active = plan?.coverage.filter(({ target }) => target > 0) ?? [];
   const met = active.filter(({ count, target }) => count >= target).length;
-  const status = failed ? 'Couldn’t refresh goals' : !plan ? 'Loading goals…'
+  return failed ? 'Couldn’t refresh goals' : !plan ? 'Loading goals…'
     : active.length ? `${met} of ${active.length} goals met` : 'No active goals';
-  return <GoalEntry title="Weekly muscle goals" description={status} onPress={onOpen} />;
 }
 
 export function WeeklyMuscleGoalsScreen({ plan, failed, onRetry }: GoalPlanProps) {
@@ -65,7 +62,12 @@ export function WeeklyMuscleGoalsScreen({ plan, failed, onRetry }: GoalPlanProps
   return (
     <>
       {(!plan || failed) && <GoalLoadStatus failed={failed} onRetry={onRetry} />}
-      {groups.length > 0 && <GoalGroups groups={groups} />}
+      {groups.length > 0 && (
+        <>
+          <Text style={styles.muted}>Each goal counts training days for that muscle.</Text>
+          <GoalGroups groups={groups} />
+        </>
+      )}
       {plan && !groups.length && (
         <Text style={styles.muted}>Set weekly muscle goals in Settings to see your progress here.</Text>
       )}
@@ -193,7 +195,7 @@ function GoalDetailRow({ goal: { muscle, count, target, supportingDays } }: { go
     <View style={styles.breakdownRow}>
       <View style={styles.goalLine}>
         <Text style={styles.goalName}>{name}</Text>
-        <Text style={styles.dayCount}>{count}/{target} days</Text>
+        <Text style={styles.dayCount}>{count} of {target} training {target === 1 ? 'day' : 'days'}</Text>
       </View>
       <View aria-hidden style={styles.bar}>
         <View style={[styles.barFill, count >= target && styles.barMet, { width: `${Math.min(count / target, 1) * 100}%` }]} />

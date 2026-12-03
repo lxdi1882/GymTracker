@@ -531,16 +531,20 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
         SELECT DISTINCT training_day AS day FROM workout_sessions
         WHERE training_day >= ? AND training_day <= ? ORDER BY training_day
       `, weekStart, localDay(now));
-      const latest = await db.first<NonNullable<HomeTrainingHistory['latest']>>(`
-        SELECT s.training_day AS day,
+      const latest = await db.first<Omit<NonNullable<HomeTrainingHistory['latest']>, 'routineName'> & { routineName: string | null }>(`
+        SELECT s.training_day AS day, rd.routine_name AS routineName,
           (SELECT COUNT(*) FROM set_entries e WHERE e.session_id = s.id) AS totalSets,
           (SELECT l.exercise_id FROM exercise_logs l
            WHERE l.session_id = s.id ORDER BY l.position LIMIT 1) AS exerciseId
         FROM workout_sessions s
+        LEFT JOIN workout_routine_details rd ON rd.session_id = s.id
         WHERE s.completed_at <= ?
         ORDER BY s.completed_at DESC, s.id DESC LIMIT 1
       `, now.toISOString());
-      return { weekStart, trainingDays: days.map(({ day }) => day), latest };
+      const trainingDays = days.map(({ day }) => day);
+      if (!latest) return { weekStart, trainingDays, latest };
+      const { routineName, ...workout } = latest;
+      return { weekStart, trainingDays, latest: { ...workout, ...(routineName ? { routineName } : {}) } };
     }),
 
     getHistoryMonth: (month: string) => queued(async (): Promise<HistoryDay[]> => {

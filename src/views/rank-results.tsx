@@ -1,5 +1,5 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useContext, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Animated, Easing, I18nManager, ScrollView, StyleSheet, Text, View, type StyleProp, type TextStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -205,6 +205,7 @@ export function SessionResults({ result, catalog, workoutHeatmapFullColorSets, o
   const styles = useStyles();
   const unit = useWeightUnit();
   const reduced = useContext(ReducedMotion);
+  const scrollView = useRef<ComponentRef<typeof ScrollView>>(null);
   const [settled, setSettled] = useState(reduced);
   const [summaryRevealed, setSummaryRevealed] = useState(false);
   const [volumeProgress, setVolumeProgress] = useState<ReplayVolume>({ target: 0, duration: 0 });
@@ -251,7 +252,7 @@ export function SessionResults({ result, catalog, workoutHeatmapFullColorSets, o
       {(dismiss) => (
         <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.sheet}>
           <ReducedMotion.Provider value={reduced || settled}>
-            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.resultBody}>
+            <ScrollView ref={scrollView} showsVerticalScrollIndicator={false} contentContainerStyle={styles.resultBody}>
               <View style={styles.sessionHero}>
                 <View style={styles.sessionHeading}>
                   <View style={styles.sessionHeadingText}>
@@ -298,7 +299,7 @@ export function SessionResults({ result, catalog, workoutHeatmapFullColorSets, o
               {!!result.muscleGoalGains.length && (
                 <MuscleGoalReveal gains={result.muscleGoalGains} onComplete={setGoalsRevealed} />
               )}
-              <MuscleHeatmapCard title="Muscles worked" counts={heatmapCounts} catalog={catalog}
+              <MuscleHeatmapCard title="Muscles worked" counts={heatmapCounts} catalog={catalog} getScrollView={() => scrollView.current}
                 fullColorSets={workoutHeatmapFullColorSets} empty="No working sets in this workout." />
               <AfterVolume>
                 <Text accessibilityRole="header" style={styles.strong}>{headline}</Text>

@@ -1,7 +1,8 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import type { ComponentProps, ComponentRef } from 'react';
+import { I18nManager, StyleSheet, Text, View, type ScrollView } from 'react-native';
 
-import { MotionPressable } from './motion';
+import { MotionPressable, Reveal } from './motion';
 import type { WorkoutHeatmapFullColorSets } from './app-preferences';
 import { exerciseName, type Exercise } from './exercises';
 import { dateForDay, trainingDay, type HomeTrainingHistory } from './history';
@@ -14,16 +15,17 @@ import { defaultProfile, type Profile, type ProfileAction } from './training-pro
 import { WeeklyCheckIn } from './views/profile-screen';
 import { HomeProfile } from './views/home-profile';
 import type { WeeklyWorkouts } from './weekly-workouts';
-import { MuscleHeatmapCard } from './views/muscle-heatmap-card';
-import { TrainingCoverage } from './views/training-plan-ui';
+import { HeatmapToggle, MuscleHeatmapCard } from './views/muscle-heatmap-card';
+import { trainingCoverageStatus } from './views/training-plan-ui';
 import type { PlanContext } from './training-plan';
 import { useHomeMuscleHeatmap } from './view-models/use-history-view-model';
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const weekdays = new Intl.DateTimeFormat(undefined, { weekday: 'narrow' });
 const spokenDay = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
+const heatmapRanges = [{ value: 'week', label: 'This week' }, { value: 'today', label: 'Today' }] as const;
 
-export function HomeScreen({ draft, profile, trainingLevel, weeklyWorkouts, onProfile, onProfileChange, trainingPlan, trainingPlanFailed, recap, progressFailed, catalog, historyRevision, workoutHeatmapFullColorSets, onWorkout, onHistory, onGraphs, onMuscleGoals, onMuscleSplit, onRetry }: {
+export function HomeScreen({ draft, profile, trainingLevel, weeklyWorkouts, onProfile, onProfileChange, trainingPlan, trainingPlanFailed, recap, progressFailed, catalog, historyRevision, workoutHeatmapFullColorSets, onWorkout, onHistory, onGraphs, onMuscleGoals, onMuscleSplit, onRetry, getScrollView }: {
   profile?: Profile;
   weeklyWorkouts?: WeeklyWorkouts;
   trainingLevel?: TrainingLevel;
@@ -43,20 +45,23 @@ export function HomeScreen({ draft, profile, trainingLevel, weeklyWorkouts, onPr
   onMuscleGoals: () => void;
   onMuscleSplit: () => void;
   onRetry: () => void;
+  getScrollView: () => ComponentRef<typeof ScrollView> | undefined;
 }) {
   const { colors } = useTheme();
   const unit = useWeightUnit();
   const styles = useStyles();
-  const { width, fontScale } = useWindowDimensions();
   const heatmap = useHomeMuscleHeatmap(historyRevision);
-  const stack = width < 345 || fontScale > 1.2;
   const record = recap?.progress.records[0];
   const training = recap?.training;
   const last = training?.latest;
+  const lastName = last?.routineName || (last?.exerciseId ? exerciseName(last.exerciseId, catalog) : 'Workout');
   const today = trainingDay(new Date());
-  const recordDay = record?.day ?? (record ? trainingDay(new Date(record.completedAt)) : last?.day);
-  const canRetry = progressFailed && !recordDay;
+  const recordDay = record && (record.day ?? trainingDay(new Date(record.completedAt)));
+  const canRetry = progressFailed && !last;
   const trainingCount = training?.trainingDays.length ?? 0;
+  const calendarSummary = weeklyWorkouts
+    ? `${weeklyWorkouts.thisWeek} of ${weeklyWorkouts.goal} training days this week`
+    : training ? `${trainingCount} training ${trainingCount === 1 ? 'day' : 'days'} this week` : 'Open calendar';
   const week = training ? Array.from({ length: 7 }, (_, index) => {
     const date = dateForDay(training.weekStart);
     date.setDate(date.getDate() + index);
@@ -67,173 +72,159 @@ export function HomeScreen({ draft, profile, trainingLevel, weeklyWorkouts, onPr
 
   return (
     <View style={styles.grid}>
-      <HomeProfile profile={profile ?? defaultProfile} training={trainingLevel} weeklyWorkouts={weeklyWorkouts} onOpen={onProfile} />
+      <HomeProfile profile={profile ?? defaultProfile} training={trainingLevel}
+        streak={weeklyWorkouts?.streak} onOpen={onProfile} compact />
 
-      <MotionPressable accessibilityRole="button" accessibilityLabel={draft ? `Resume workout, ${draft.name}` : 'Start workout'} onPress={onWorkout} style={styles.start}>
-        <View style={styles.startIcon}>
-          <MaterialCommunityIcons name="dumbbell" size={23} color={colors.onPrimaryContainer} accessible={false} />
+      <Reveal change={draft ? 'resume' : 'start'} distance={16}>
+        <MotionPressable accessibilityRole="button" accessibilityLabel={draft ? `Resume workout, ${draft.name}` : 'Start workout'}
+          accessibilityHint={draft ? `${draft.setCount} ${draft.setCount === 1 ? 'set' : 'sets'} logged` : undefined}
+          onPress={onWorkout} style={styles.start} pressCorners={[28, 16]}>
+          <MaterialCommunityIcons name="dumbbell" size={25} color={colors.onPrimary} accessible={false} />
+          <View style={styles.copy}>
+            <Text style={styles.startText}>{draft ? 'Resume workout' : 'Start workout'}</Text>
+            {draft && (
+              <Text style={styles.startContext}>
+                {draft.name} · {draft.setCount} {draft.setCount === 1 ? 'set' : 'sets'} logged
+              </Text>
+            )}
+          </View>
+          <MaterialCommunityIcons name={I18nManager.isRTL ? 'arrow-left' : 'arrow-right'} size={22}
+            color={colors.onPrimary} accessible={false} />
+        </MotionPressable>
+      </Reveal>
+
+      <View style={styles.lastWorkout}>
+        <MotionPressable accessibilityRole={last || canRetry ? 'button' : undefined}
+          accessibilityLabel={last ? `View last workout in History. ${lastName}, ${dateFormat.format(dateForDay(last.day))}, ${last.totalSets} ${last.totalSets === 1 ? 'set' : 'sets'}`
+            : canRetry ? 'Retry workout history' : undefined}
+          disabled={!last && !canRetry} onPress={last ? () => onHistory(last.day) : onRetry} style={styles.lastRow}>
+          <View style={styles.copy}>
+            <Text accessibilityRole="header" style={styles.sectionTitle}>Last workout</Text>
+            {last ? (
+              <>
+                <Text style={styles.lastName}>{lastName}</Text>
+                <Text style={styles.detail}>
+                  {dateFormat.format(dateForDay(last.day))} · {last.totalSets} {last.totalSets === 1 ? 'set' : 'sets'}
+                </Text>
+              </>
+            ) : (
+              <Text style={styles.detail}>{canRetry ? 'Couldn’t load workouts. Tap to retry.' : recap ? 'Your first workout will show here.' : 'Loading…'}</Text>
+            )}
+          </View>
+          {(last || canRetry) && <RowChevron />}
+        </MotionPressable>
+        {record && recordDay && (
+          <>
+            <View style={styles.divider} />
+            <HomeShortcut icon="trophy-outline" title="Recent PR"
+              description={`${exerciseName(record.exerciseId, catalog)} · ${formatWeight(record.weightKg, unit)} × ${record.reps} · ${record.kind === 'strength' ? 'Strength PR' : 'Weight PR'}`}
+              onPress={() => onHistory(recordDay)} />
+          </>
+        )}
+      </View>
+
+      <MotionPressable accessibilityRole="button"
+        accessibilityLabel={`Open workout calendar. ${calendarSummary}${trainedLabels.length ? `. Trained on ${trainedLabels.join(', ')}` : ''}`}
+        onPress={() => onHistory(training?.trainingDays.at(-1) ?? today)} style={styles.calendar}>
+        <View style={styles.calendarRow}>
+          <MaterialCommunityIcons name="calendar-week-outline" size={22} color={colors.primary} accessible={false} />
+          <View style={styles.copy}>
+            <Text style={styles.rowTitle}>Calendar</Text>
+            <Text style={styles.detail}>{calendarSummary}</Text>
+          </View>
+          <RowChevron />
         </View>
-        <View style={styles.startCopy}>
-          <Text style={styles.startText}>{draft ? 'Resume workout' : 'Start workout'}</Text>
-          {draft && (
-            <Text style={styles.startContext}>
-              {draft.name} · {draft.setCount} {draft.setCount === 1 ? 'set' : 'sets'} logged
-            </Text>
-          )}
-        </View>
-        <MaterialCommunityIcons name="arrow-right" size={22} color={colors.onPrimary} accessible={false} />
+        {!!week.length && (
+          <View style={styles.days} accessible={false} aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            {week.map(({ key, date, trained }) => (
+              <View key={key} style={styles.day}>
+                <View style={styles.dayMarker}>
+                  {trained ? (
+                    <View style={styles.dayTrained}>
+                      <MaterialCommunityIcons name="check" size={13} color={colors.onPrimary} accessible={false} />
+                    </View>
+                  ) : <View style={styles.dayUntrained} />}
+                </View>
+                <Text style={[styles.dayLabel, trained && styles.dayLabelTrained]}>{weekdays.format(date)}</Text>
+              </View>
+            ))}
+          </View>
+        )}
       </MotionPressable>
-      <MotionPressable accessibilityRole="button" accessibilityLabel="Graphs" onPress={onGraphs} style={styles.muscleLink}>
-        <View style={styles.muscleIcon}>
-          <MaterialCommunityIcons name="chart-line" size={22} color={colors.primary} accessible={false} />
-        </View>
-        <View style={styles.startCopy}>
-          <Text style={styles.muscleTitle}>Graphs</Text>
-          <Text style={styles.muscleSubtitle}>Track progress by exercise</Text>
-        </View>
-        <MaterialCommunityIcons name="chevron-right" size={22} color={colors.primary} accessible={false} />
-      </MotionPressable>
+
       {profile && <WeeklyCheckIn profile={profile} onChange={onProfileChange} />}
 
-      <TrainingCoverage plan={trainingPlan} failed={trainingPlanFailed} onOpen={onMuscleGoals} />
-      <MotionPressable accessibilityRole="button" onPress={onMuscleSplit} style={styles.muscleLink}>
-        <View style={styles.muscleIcon}>
-          <MaterialCommunityIcons name="chart-donut" size={22} color={colors.primary} accessible={false} />
-        </View>
-        <View style={styles.startCopy}>
-          <Text style={styles.muscleTitle}>Muscle split</Text>
-          <Text style={styles.muscleSubtitle}>Working sets by muscle</Text>
-        </View>
-        <MaterialCommunityIcons name="chevron-right" size={22} color={colors.primary} accessible={false} />
-      </MotionPressable>
-
-      <View style={[styles.pair, stack && styles.stack]}>
-        <MotionPressable
-          accessibilityRole={recordDay || canRetry ? 'button' : undefined}
-          accessibilityLabel={recordDay
-            ? record ? `View ${exerciseName(record.exerciseId, catalog)} record in History` : 'View last workout in History'
-            : canRetry ? 'Retry workout history' : undefined}
-          disabled={!recordDay && !canRetry}
-          onPress={recordDay ? () => onHistory(recordDay) : onRetry}
-          style={[
-            styles.tile, styles.smallTile, styles.record,
-            stack && styles.fullWidth,
-          ]}
-        >
-          <View style={styles.tileTop}>
-            <MaterialCommunityIcons name={record ? 'trophy-outline' : 'history'} size={23} color={colors.onTertiaryContainer} accessible={false} />
-            {recordDay && <MaterialCommunityIcons name="arrow-top-right" size={17} color={colors.onTertiaryContainer} accessible={false} />}
-          </View>
-          <Text accessibilityRole="header" style={[styles.tileTitle, styles.recordText]}>{record ? 'Recent PR' : 'Last workout'}</Text>
-          {record ? (
-            <>
-              <Text style={[styles.liftLabel, styles.recordText]}>{exerciseName(record.exerciseId, catalog)}</Text>
-              <Text style={[styles.small, styles.recordText]}>{formatWeight(record.weightKg, unit)} × {record.reps} · {record.kind === 'strength' ? 'Strength PR' : 'Weight PR'}</Text>
-            </>
-          ) : last ? (
-            <>
-              <Text style={[styles.liftLabel, styles.recordText]}>{dateFormat.format(dateForDay(last.day))}</Text>
-              <Text style={[styles.small, styles.recordText]}>
-                {last.exerciseId ? `${exerciseName(last.exerciseId, catalog)} · ` : ''}
-                {last.totalSets} {last.totalSets === 1 ? 'set' : 'sets'}
-              </Text>
-            </>
-          ) : (
-            <Text style={[styles.small, styles.recordText]}>{canRetry ? 'Tap to retry' : recap ? 'Your first workout will show here.' : 'Loading…'}</Text>
-          )}
-        </MotionPressable>
-
-        <MotionPressable
-          accessibilityRole="button"
-          accessibilityLabel={training
-            ? `Open History. ${trainingCount} training ${trainingCount === 1 ? 'day' : 'days'} this week${trainedLabels.length ? `: ${trainedLabels.join(', ')}` : ''}`
-            : 'Open workout calendar'}
-          onPress={() => onHistory(training?.trainingDays.at(-1) ?? today)}
-          style={[
-            styles.tile, styles.smallTile, styles.training,
-            stack && styles.fullWidth,
-          ]}
-        >
-          <View style={styles.tileTop}>
-            <MaterialCommunityIcons name="calendar-week-outline" size={23} color={colors.onSurface} accessible={false} />
-            <MaterialCommunityIcons name="arrow-top-right" size={17} color={colors.onSurface} accessible={false} />
-          </View>
-          <Text accessibilityRole="header" style={[styles.tileTitle, styles.trainingText]}>Calendar</Text>
-          {training ? (
-            <>
-              <Text style={[styles.dayCount, styles.trainingText]}>{trainingCount} training {trainingCount === 1 ? 'day' : 'days'} this week</Text>
-              <View style={styles.days} accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-                {week.map(({ key, date, trained }) => (
-                  <View key={key} style={styles.day}>
-                    <View style={[styles.dayMarker, trained && styles.dayTrained]} />
-                    <Text style={styles.dayLabel} numberOfLines={1}>{weekdays.format(date)}</Text>
-                  </View>
-                ))}
-              </View>
-            </>
-          ) : <Text style={[styles.small, styles.trainingText]}>Open calendar</Text>}
-        </MotionPressable>
+      <View style={styles.shortcuts}>
+        <HomeShortcut icon="chart-line" title="Graphs" onPress={onGraphs} />
+        <View style={styles.divider} />
+        <HomeShortcut icon="target" title="Weekly muscle goals"
+          description={trainingCoverageStatus(trainingPlan, trainingPlanFailed)} onPress={onMuscleGoals} />
+        <View style={styles.divider} />
+        <HomeShortcut icon="chart-donut" title="Muscle split" onPress={onMuscleSplit} />
       </View>
-      <MuscleHeatmapCard title="Muscle heatmap" compact catalog={catalog} counts={heatmap.result.data}
+
+      <MuscleHeatmapCard title="Muscle heatmap" getScrollView={getScrollView} compact catalog={catalog} counts={heatmap.result.data}
         weekly={heatmap.range === 'week'} fullColorSets={workoutHeatmapFullColorSets}
         empty={heatmap.result.error ? 'Couldn’t load working sets.'
           : !heatmap.result.data ? 'Loading working sets…'
             : heatmap.range === 'week' ? 'No working sets logged this week.' : 'No working sets logged today.'}
-        controls={(
-          <>
-            <View style={styles.heatmapRanges}>
-              {([['week', 'This week'], ['today', 'Today']] as const).map(([value, label]) => (
-                <MotionPressable key={value} accessibilityRole="button" accessibilityState={{ selected: heatmap.range === value }}
-                  onPress={() => heatmap.setRange(value)} style={[styles.heatmapRange, heatmap.range === value && styles.heatmapRangeSelected]}>
-                  <Text style={styles.heatmapRangeLabel}>{label}</Text>
-                </MotionPressable>
-              ))}
-            </View>
-            {heatmap.result.error && (
-              <MotionPressable accessibilityRole="button" onPress={heatmap.result.retry} style={styles.heatmapRange}>
-                <Text style={styles.heatmapRangeLabel}>Retry heatmap</Text>
-              </MotionPressable>
-            )}
-          </>
-        )} />
+        onRetry={heatmap.result.error ? heatmap.result.retry : undefined}
+        controls={<HeatmapToggle label="Heatmap date range" options={heatmapRanges} value={heatmap.range} onChange={heatmap.setRange} />} />
     </View>
   );
 }
 
+function RowChevron() {
+  const { colors } = useTheme();
+  return <MaterialCommunityIcons name={I18nManager.isRTL ? 'chevron-left' : 'chevron-right'} size={22}
+    color={colors.onSurfaceVariant} accessible={false} />;
+}
+
+function HomeShortcut({ icon, title, description, onPress }: {
+  icon: ComponentProps<typeof MaterialCommunityIcons>['name'];
+  title: string;
+  description?: string;
+  onPress: () => void;
+}) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  return (
+    <MotionPressable accessibilityRole="button" accessibilityLabel={description ? `${title}. ${description}` : title}
+      onPress={onPress} style={styles.shortcut}>
+      <MaterialCommunityIcons name={icon} size={22} color={colors.primary} accessible={false} />
+      <View style={styles.copy}>
+        <Text style={styles.rowTitle}>{title}</Text>
+        {description && <Text style={styles.detail}>{description}</Text>}
+      </View>
+      <RowChevron />
+    </MotionPressable>
+  );
+}
+
 const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
-  grid: { gap: 15, paddingTop: 5, paddingBottom: 4 },
-  tile: { borderRadius: 22, padding: 16, gap: 8, boxShadow: depth.compact },
-  tileTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 7 },
-  tileTitle: { fontSize: 17, fontWeight: '800', flexShrink: 1 },
-  start: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 13, paddingVertical: 9, borderRadius: 29, backgroundColor: colors.primary, boxShadow: depth.compact },
-  startIcon: { width: 41, height: 41, borderRadius: 21, backgroundColor: colors.primaryContainer, alignItems: 'center', justifyContent: 'center' },
-  startCopy: { flex: 1, gap: 3 },
-  startText: { color: colors.onPrimary, fontSize: 17, fontWeight: '800' },
+  grid: { gap: 14, paddingTop: 5, paddingBottom: 4 },
+  start: { minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16,
+    paddingVertical: 10, borderRadius: 28, backgroundColor: colors.primary, boxShadow: depth.raised },
+  copy: { flex: 1, minWidth: 0, gap: 3 },
+  startText: { color: colors.onPrimary, fontSize: 18, fontWeight: '800' },
   startContext: { color: colors.onPrimary, fontSize: 13 },
-  liftLabel: { fontSize: 15, fontWeight: '700' },
-  small: { fontSize: 13, lineHeight: 18 },
-  muscleLink: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 13,
-    paddingVertical: 9, borderRadius: 25, backgroundColor: colors.primaryContainer, boxShadow: depth.compact },
-  muscleIcon: { width: 41, height: 41, borderRadius: 21, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
-  muscleTitle: { color: colors.onPrimaryContainer, fontSize: 16, fontWeight: '800' },
-  muscleSubtitle: { color: colors.onPrimaryContainer, fontSize: 13 },
-  pair: { flexDirection: 'row', alignItems: 'stretch', gap: 13 },
-  stack: { flexDirection: 'column' },
-  smallTile: { flex: 1, minWidth: 0, padding: 13 },
-  fullWidth: { flex: 0 },
-  record: { backgroundColor: colors.tertiaryContainer },
-  recordText: { color: colors.onTertiaryContainer },
-  training: { backgroundColor: colors.surfaceHigh },
-  trainingText: { color: colors.onSurface },
-  dayCount: { fontSize: 14, fontWeight: '700' },
-  days: { flexDirection: 'row', gap: 3, paddingTop: 2 },
-  day: { flex: 1, minWidth: 0, alignItems: 'center', gap: 4 },
-  dayMarker: { width: '100%', height: 8, borderRadius: 4, backgroundColor: colors.surfaceContainer, boxShadow: depth.recessed },
-  dayTrained: { backgroundColor: colors.primary, boxShadow: depth.compact },
-  dayLabel: { color: colors.onSurfaceVariant, fontSize: 11, fontWeight: '600' },
-  heatmapRanges: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  heatmapRange: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 6,
-    borderRadius: 16, backgroundColor: colors.surfaceHigh, alignSelf: 'flex-start' },
-  heatmapRangeSelected: { backgroundColor: colors.primaryContainer },
-  heatmapRangeLabel: { color: colors.onPrimaryContainer, fontSize: 13, fontWeight: '800' },
+  lastWorkout: { borderRadius: 24, backgroundColor: colors.surfaceContainer, boxShadow: depth.compact },
+  lastRow: { minHeight: 76, flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16 },
+  sectionTitle: { color: colors.onSurface, fontSize: 18, fontWeight: '800' },
+  lastName: { color: colors.onSurface, fontSize: 16, fontWeight: '700', marginTop: 2 },
+  detail: { color: colors.onSurfaceVariant, fontSize: 13 },
+  calendar: { minHeight: 48, gap: 7, paddingVertical: 7, paddingHorizontal: 12 },
+  calendarRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  days: { flexDirection: 'row', gap: 4, paddingStart: 34, paddingEnd: 34 },
+  day: { flex: 1, minWidth: 0, alignItems: 'center', gap: 3 },
+  dayMarker: { height: 18, alignItems: 'center', justifyContent: 'center' },
+  dayTrained: { width: 18, height: 18, borderRadius: 9, backgroundColor: colors.primary,
+    alignItems: 'center', justifyContent: 'center' },
+  dayUntrained: { width: 8, height: 8, borderRadius: 4, borderWidth: 1, borderColor: colors.outline },
+  dayLabel: { color: colors.onSurfaceVariant, fontSize: 12, fontWeight: '600' },
+  dayLabelTrained: { color: colors.onSurface, fontWeight: '800' },
+  shortcuts: { borderRadius: 24, backgroundColor: colors.surfaceContainer, boxShadow: depth.recessed, paddingVertical: 3 },
+  shortcut: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 9 },
+  rowTitle: { color: colors.onSurface, fontSize: 16, fontWeight: '700' },
+  divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.outlineVariant, marginHorizontal: 16 },
 }));

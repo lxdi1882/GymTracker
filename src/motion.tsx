@@ -105,8 +105,8 @@ export function Reveal({ change, children, distance = 8, style }: {
   return <Animated.View style={[style, { opacity, transform: [{ translateY: offset }] }]}>{children}</Animated.View>;
 }
 
-export function Disclosure({ open, children, onOpened, spring = false }: {
-  open: boolean; children: ReactNode; onOpened?: () => void; spring?: boolean;
+export function Disclosure({ open, children, onOpened, spring = false, change }: {
+  open: boolean; children: ReactNode; onOpened?: () => void; spring?: boolean; change?: string | number;
 }) {
   const reduced = useContext(ReducedMotion);
   const [retained, setRetained] = useState(false);
@@ -159,7 +159,7 @@ export function Disclosure({ open, children, onOpened, spring = false }: {
       }
     });
     return () => animation.stop();
-  }, [height, measured, opacity, open, reduced, retained, spring]);
+  }, [change, height, measured, opacity, open, reduced, retained, spring]);
 
   if (!open && !retained) return null;
 
