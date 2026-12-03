@@ -15,7 +15,7 @@ import { defaultProfile, type Profile, type ProfileAction } from './training-pro
 import { WeeklyCheckIn } from './views/profile-screen';
 import { HomeProfile } from './views/home-profile';
 import type { WeeklyWorkouts } from './weekly-workouts';
-import { MuscleHeatmapCard } from './views/muscle-heatmap-card';
+import { HeatmapToggle, MuscleHeatmapCard } from './views/muscle-heatmap-card';
 import { trainingCoverageStatus } from './views/training-plan-ui';
 import type { PlanContext } from './training-plan';
 import { useHomeMuscleHeatmap } from './view-models/use-history-view-model';
@@ -23,6 +23,7 @@ import { useHomeMuscleHeatmap } from './view-models/use-history-view-model';
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const weekdays = new Intl.DateTimeFormat(undefined, { weekday: 'narrow' });
 const spokenDay = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
+const heatmapRanges = [{ value: 'week', label: 'This week' }, { value: 'today', label: 'Today' }] as const;
 
 export function HomeScreen({ draft, profile, trainingLevel, weeklyWorkouts, onProfile, onProfileChange, trainingPlan, trainingPlanFailed, recap, progressFailed, catalog, historyRevision, workoutHeatmapFullColorSets, onWorkout, onHistory, onGraphs, onMuscleGoals, onMuscleSplit, onRetry }: {
   profile?: Profile;
@@ -166,23 +167,8 @@ export function HomeScreen({ draft, profile, trainingLevel, weeklyWorkouts, onPr
         empty={heatmap.result.error ? 'Couldn’t load working sets.'
           : !heatmap.result.data ? 'Loading working sets…'
             : heatmap.range === 'week' ? 'No working sets logged this week.' : 'No working sets logged today.'}
-        controls={(
-          <>
-            <View style={styles.heatmapRanges}>
-              {([['week', 'This week'], ['today', 'Today']] as const).map(([value, label]) => (
-                <MotionPressable key={value} accessibilityRole="button" accessibilityState={{ selected: heatmap.range === value }}
-                  onPress={() => heatmap.setRange(value)} pressCorners={[24, 16]} style={[styles.heatmapRange, heatmap.range === value && styles.heatmapRangeSelected]}>
-                  <Text style={[styles.heatmapRangeLabel, heatmap.range === value && styles.heatmapRangeLabelSelected]}>{label}</Text>
-                </MotionPressable>
-              ))}
-            </View>
-            {heatmap.result.error && (
-              <MotionPressable accessibilityRole="button" onPress={heatmap.result.retry} style={styles.heatmapRange}>
-                <Text style={styles.heatmapRangeLabel}>Retry heatmap</Text>
-              </MotionPressable>
-            )}
-          </>
-        )} />
+        onRetry={heatmap.result.error ? heatmap.result.retry : undefined}
+        controls={<HeatmapToggle label="Heatmap date range" options={heatmapRanges} value={heatmap.range} onChange={heatmap.setRange} />} />
     </View>
   );
 }
@@ -240,10 +226,4 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   shortcut: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 9 },
   rowTitle: { color: colors.onSurface, fontSize: 16, fontWeight: '700' },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.outlineVariant, marginHorizontal: 16 },
-  heatmapRanges: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  heatmapRange: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 6,
-    borderRadius: 24, backgroundColor: colors.surfaceHigh, alignSelf: 'flex-start' },
-  heatmapRangeSelected: { backgroundColor: colors.primaryContainer, boxShadow: depth.recessed },
-  heatmapRangeLabel: { color: colors.onSurfaceVariant, fontSize: 13, fontWeight: '800' },
-  heatmapRangeLabelSelected: { color: colors.onPrimaryContainer },
 }));
