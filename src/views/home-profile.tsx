@@ -12,7 +12,7 @@ const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 const radius = 39;
 const circumference = 2 * Math.PI * radius;
 
-function TrainingLevelRing({ training }: { training?: TrainingLevel }) {
+function TrainingLevelRing({ training, compact }: { training?: TrainingLevel; compact: boolean }) {
   const { colors } = useTheme();
   const styles = useStyles();
   const reduced = useContext(ReducedMotion);
@@ -20,6 +20,7 @@ function TrainingLevelRing({ training }: { training?: TrainingLevel }) {
   const days = training?.days ?? 0;
   const total = training ? days + training.daysToNext : 5;
   const fraction = days / total;
+  const size = compact ? 68 : 92;
 
   useLayoutEffect(() => {
     if (reduced) {
@@ -34,22 +35,22 @@ function TrainingLevelRing({ training }: { training?: TrainingLevel }) {
   }, [fraction, progress, reduced]);
 
   return (
-    <View style={styles.level} accessible accessibilityRole={training ? 'progressbar' : undefined}
+    <View style={[styles.level, compact && styles.compactLevel]} accessible accessibilityRole={training ? 'progressbar' : undefined}
       accessibilityLabel={training ? `Training level ${training.level}` : 'Training level'}
       aria-valuemin={training ? 0 : undefined} aria-valuemax={training ? total : undefined} aria-valuenow={training?.days}
       aria-valuetext={training ? `${days} of ${total} training days toward level ${training.level + 1}` : undefined}>
-      <View style={styles.ring}>
-        <Svg width={92} height={92} viewBox="0 0 92 92" style={StyleSheet.absoluteFill} aria-hidden>
-          <Circle cx={46} cy={46} r={radius} stroke={colors.chartGrid} strokeWidth={6} fill="none" />
+      <View style={[styles.ring, { width: size, height: size }, compact && styles.compactRing]}>
+        <Svg width={size} height={size} viewBox="0 0 92 92" style={StyleSheet.absoluteFill} aria-hidden>
+          <Circle cx={46} cy={46} r={radius} stroke={compact ? colors.outlineVariant : colors.chartGrid} strokeWidth={6} fill="none" />
           <AnimatedCircle cx={46} cy={46} r={radius} origin="46, 46" rotation={-90}
-            stroke={colors.secondaryContainer} strokeWidth={6} strokeLinecap="round" fill="none"
+            stroke={compact ? colors.primary : colors.secondaryContainer} strokeWidth={6} strokeLinecap="round" fill="none"
             strokeDasharray={[circumference, circumference]}
             strokeDashoffset={progress.interpolate({ inputRange: [0, 1], outputRange: [circumference, 0] })} />
         </Svg>
-        <Text style={styles.levelLabel} maxFontSizeMultiplier={1.4}>Level</Text>
-        <Text style={styles.levelValue} maxFontSizeMultiplier={1.4}>{training?.level ?? '—'}</Text>
+        <Text style={[styles.levelLabel, compact && styles.compactLevelLabel]} maxFontSizeMultiplier={1.4}>Level</Text>
+        <Text style={[styles.levelValue, compact && styles.compactLevelValue]} maxFontSizeMultiplier={1.4}>{training?.level ?? '—'}</Text>
       </View>
-      {training && <Text style={styles.levelHint}>{training.daysToNext} {training.daysToNext === 1 ? 'day' : 'days'} to Level {training.level + 1}</Text>}
+      {training && !compact && <Text style={styles.levelHint}>{training.daysToNext} {training.daysToNext === 1 ? 'day' : 'days'} to Level {training.level + 1}</Text>}
     </View>
   );
 }
@@ -86,11 +87,7 @@ export function HomeProfile({ profile, training, streak, onOpen, actionLabel, co
             </View>
           </View>
         </MotionPressable>
-        {compact ? training && (
-          <View style={styles.levelChip}>
-            <Text style={styles.levelChipText}>Level {training.level}</Text>
-          </View>
-        ) : <TrainingLevelRing training={training} />}
+        {(!compact || training) && <TrainingLevelRing training={training} compact={compact} />}
       </View>
     </Reveal>
   );
@@ -108,9 +105,6 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   compactProfile: { flex: 1, minWidth: 104, minHeight: 48, justifyContent: 'center' },
   compactAvatar: { width: 68, height: 68, borderRadius: 34, borderColor: colors.outlineVariant,
     backgroundColor: colors.surfaceContainer, boxShadow: depth.compact },
-  levelChip: { maxWidth: '45%', borderRadius: 20, paddingHorizontal: 12, paddingVertical: 6,
-    backgroundColor: colors.surfaceContainer, boxShadow: depth.recessed },
-  levelChipText: { color: colors.onSurfaceVariant, fontSize: 13, fontWeight: '700' },
   initial: { color: colors.onPrimaryContainer, fontSize: 25, fontWeight: '900' },
   compactInitial: { color: colors.onSurface, fontSize: 30 },
   identityCopy: { flexShrink: 1, gap: 3 },
@@ -122,8 +116,12 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   streak: { color: colors.onSurfaceVariant, fontSize: 13, fontWeight: '600' },
   compactName: { color: colors.onSurface, fontSize: 18 },
   level: { width: 104, gap: 4, alignItems: 'center' },
-  ring: { width: 92, height: 92, alignItems: 'center', justifyContent: 'center' },
+  compactLevel: { width: 68 },
+  ring: { alignItems: 'center', justifyContent: 'center' },
+  compactRing: { borderRadius: 34, backgroundColor: colors.surfaceContainer, boxShadow: depth.recessed },
   levelLabel: { color: colors.chartLine, fontSize: 11, fontWeight: '700' },
   levelValue: { color: colors.chartInk, fontSize: 28, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  compactLevelLabel: { color: colors.onSurfaceVariant, fontSize: 10 },
+  compactLevelValue: { color: colors.onSurface, fontSize: 22, lineHeight: 24 },
   levelHint: { color: colors.chartInk, fontSize: 12, fontWeight: '600', textAlign: 'center' },
 }));
