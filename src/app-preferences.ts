@@ -1,20 +1,23 @@
 import type { WeightUnit } from './weight-units.ts';
 
 export const themeChoices = [
-  { value: 'system', label: 'System' },
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
-  { value: 'gruvbox', label: 'Gruvbox' },
-  { value: 'tokyo-night', label: 'Tokyo Night' },
-  { value: 'dracula', label: 'Dracula' },
-  { value: 'catppuccin-mocha', label: 'Catppuccin Mocha' },
-  { value: 'everforest', label: 'Everforest' },
-  { value: 'monochrome', label: 'Monochrome' },
-  { value: 'solarized-dark', label: 'Solarized Dark' },
-  { value: 'cyberpunk', label: 'Cyberpunk' },
-  { value: 'paper', label: 'Paper' },
-  { value: 'training-times', label: 'The Training Times' },
-  { value: 'last-rep', label: 'Last Rep!' },
+  { value: 'system', label: 'System', category: null },
+  { value: 'training-times', label: 'The Training Times', category: 'Flat' },
+  { value: 'last-rep', label: 'Last Rep!', category: 'Flat' },
+  { value: 'dot-matrix', label: 'Dot Matrix', category: 'Flat' },
+  { value: 'daylight', label: 'Daylight', category: 'Flat' },
+  { value: 'dusk', label: 'Dusk', category: 'Flat' },
+  { value: 'light', label: 'Light', category: 'Neumorphic' },
+  { value: 'dark', label: 'Dark', category: 'Neumorphic' },
+  { value: 'gruvbox', label: 'Gruvbox', category: 'Neumorphic' },
+  { value: 'tokyo-night', label: 'Tokyo Night', category: 'Neumorphic' },
+  { value: 'dracula', label: 'Dracula', category: 'Neumorphic' },
+  { value: 'catppuccin-mocha', label: 'Catppuccin Mocha', category: 'Neumorphic' },
+  { value: 'everforest', label: 'Everforest', category: 'Neumorphic' },
+  { value: 'monochrome', label: 'Monochrome', category: 'Neumorphic' },
+  { value: 'solarized-dark', label: 'Solarized Dark', category: 'Neumorphic' },
+  { value: 'cyberpunk', label: 'Cyberpunk', category: 'Neumorphic' },
+  { value: 'paper', label: 'Paper', category: 'Neumorphic' },
 ] as const;
 
 export type ThemeChoice = (typeof themeChoices)[number]['value'];

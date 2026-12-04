@@ -1,8 +1,11 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import { isLoaded, loadAsync } from 'expo-font';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentProps, ComponentRef } from 'react';
-import { I18nManager, Image, StyleSheet, Text, useWindowDimensions, View, type ScrollView } from 'react-native';
+import { Animated, I18nManager, Image, Platform, StyleSheet, Text, useWindowDimensions, View, type ScrollView } from 'react-native';
+import Svg, { Circle } from 'react-native-svg';
 
-import { MotionPressable, Reveal } from './motion';
+import { motion, MotionPressable, ReducedMotion, Reveal } from './motion';
 import type { WorkoutHeatmapFullColorSets } from './app-preferences';
 import { exerciseName, type Exercise } from './exercises';
 import { dateForDay, trainingDay, type HomeTrainingHistory } from './history';
@@ -15,7 +18,7 @@ import { defaultProfile, type Profile, type ProfileAction } from './training-pro
 import { WeeklyCheckIn } from './views/profile-screen';
 import { ComicPanelGutter, ComicSpread } from './views/comic-art';
 import { HomeProfile } from './views/home-profile';
-import type { WeeklyWorkouts } from './weekly-workouts';
+import { workoutWeek, type WeeklyWorkouts } from './weekly-workouts';
 import { HeatmapToggle, MuscleHeatmapCard } from './views/muscle-heatmap-card';
 import { trainingCoverageStatus } from './views/training-plan-ui';
 import type { PlanContext } from './training-plan';
@@ -23,14 +26,22 @@ import { useHomeMuscleHeatmap } from './view-models/use-history-view-model';
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const editionDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'full' });
+const headerDate = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 const weekdays = new Intl.DateTimeFormat(undefined, { weekday: 'narrow' });
 const countFormat = new Intl.NumberFormat();
 const compactVolumeFormat = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 const spokenDay = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
 const heatmapRanges = [{ value: 'week', label: 'This week' }, { value: 'today', label: 'Today' }] as const;
 const comicWorkoutArtwork = require('../assets/last-rep-clank.png');
+const dotMatrixFont = 'GymTrackerDots';
+const monoFont = Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' });
+const roundedFont = Platform.select({ ios: 'Arial Rounded MT Bold', android: 'sans-serif', default: 'ui-rounded, system-ui, sans-serif' });
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+const calendarRingRadius = 21;
+const calendarRingLength = 2 * Math.PI * calendarRingRadius;
 
-export function HomeScreen({ draft, profile, trainingLevel, weeklyWorkouts, onProfile, onProfileChange, trainingPlan, trainingPlanFailed, recap, progressFailed, catalog, historyRevision, workoutHeatmapFullColorSets, onWorkout, onHistory, onGraphs, onMuscleGoals, onMuscleSplit, onRetry, getScrollView }: {
+export function HomeScreen({ visible, draft, profile, trainingLevel, weeklyWorkouts, onProfile, onProfileChange, trainingPlan, trainingPlanFailed, recap, progressFailed, catalog, historyRevision, workoutHeatmapFullColorSets, onWorkout, onHistory, onGraphs, onMuscleGoals, onMuscleSplit, onRetry, getScrollView }: {
+  visible: boolean;
   profile?: Profile;
   weeklyWorkouts?: WeeklyWorkouts;
   trainingLevel?: TrainingLevel;
@@ -56,6 +67,21 @@ export function HomeScreen({ draft, profile, trainingLevel, weeklyWorkouts, onPr
   const { colors } = theme;
   const newspaper = theme === themes['training-times'];
   const comic = theme === themes['last-rep'];
+  const dotMatrix = theme === themes['dot-matrix'];
+  const daylight = theme === themes.daylight;
+  const dusk = theme === themes.dusk;
+  const showDate = dotMatrix || daylight || dusk;
+  const [dotsLoaded, setDotsLoaded] = useState(() => isLoaded(dotMatrixFont));
+  useEffect(() => {
+    if (!dotMatrix || dotsLoaded) return;
+    let active = true;
+    loadAsync(dotMatrixFont, require('../assets/doto-800.ttf')).then(() => {
+      if (active) setDotsLoaded(true);
+    }).catch(() => {
+      // Keep the readable system monospace fallback if the bundled font fails to load.
+    });
+    return () => { active = false; };
+  }, [dotMatrix, dotsLoaded]);
   const { width, fontScale } = useWindowDimensions();
   const splitComicPage = comic && width >= 355 && fontScale <= 1.25;
   const unit = useWeightUnit();
@@ -66,19 +92,24 @@ export function HomeScreen({ draft, profile, trainingLevel, weeklyWorkouts, onPr
   const last = training?.latest;
   const lastName = last?.routineName || (last?.exerciseId ? exerciseName(last.exerciseId, catalog) : 'Workout');
   const today = trainingDay(new Date());
+  const homeDate = dateForDay(today);
+  const startInk = daylight ? colors.onTertiaryContainer : colors.onPrimary;
+  const weeklyNumber = dotMatrix ? [styles.dotValue, dotsLoaded && styles.dotFont]
+    : daylight ? styles.daylightValue : dusk ? styles.duskValue : undefined;
   const recordDay = record && (record.day ?? trainingDay(new Date(record.completedAt)));
   const canRetry = progressFailed && !last;
   const trainingCount = training?.trainingDays.length ?? 0;
   const calendarSummary = weeklyWorkouts
     ? `${weeklyWorkouts.thisWeek} of ${weeklyWorkouts.goal} training days this week`
-    : training ? `${trainingCount} training ${trainingCount === 1 ? 'day' : 'days'} this week` : 'Open calendar';
+    : training ? `${trainingCount} training ${trainingCount === 1 ? 'day' : 'days'} this week` : 'Weekly goal progress unavailable';
   const goalMet = weeklyWorkouts && weeklyWorkouts.thisWeek >= weeklyWorkouts.goal;
-  const week = training ? Array.from({ length: 7 }, (_, index) => {
-    const date = dateForDay(training.weekStart);
+  const weekStart = workoutWeek(homeDate);
+  const week = Array.from({ length: 7 }, (_, index) => {
+    const date = dateForDay(weekStart);
     date.setDate(date.getDate() + index);
     const key = trainingDay(date);
-    return { key, date, trained: training.trainingDays.includes(key) };
-  }) : [];
+    return { key, date, trained: training?.trainingDays.includes(key) ?? false };
+  });
   const trainedLabels = week.filter(({ trained }) => trained).map(({ date }) => spokenDay.format(date));
 
   const storyPanels = (
@@ -119,41 +150,37 @@ export function HomeScreen({ draft, profile, trainingLevel, weeklyWorkouts, onPr
       {comic && !splitComicPage && <ComicPanelGutter />}
 
       <MotionPressable accessibilityRole="button"
-        accessibilityLabel={`Open workout calendar. ${calendarSummary}${(newspaper || comic) && goalMet ? '. Weekly goal met' : ''}${trainedLabels.length ? `. Trained on ${trainedLabels.join(', ')}` : ''}`}
+        accessibilityLabel={`Open workout calendar. ${calendarSummary}${goalMet ? '. Weekly goal met' : ''}${trainedLabels.length ? `. Trained on ${trainedLabels.join(', ')}` : ''}. Today is ${spokenDay.format(homeDate)}`}
         onPress={() => onHistory(training?.trainingDays.at(-1) ?? today)}
         style={[styles.calendar, newspaper && styles.printCalendar, comic && styles.comicCalendar,
           splitComicPage && styles.spreadCalendar]}>
         <View style={styles.calendarRow}>
           {!splitComicPage && <MaterialCommunityIcons name="calendar-week-outline" size={22} color={colors.primary} accessible={false} />}
-          <View style={styles.copy}>
-            <Text style={[styles.rowTitle, newspaper && styles.newspaperRowTitle, comic && styles.comicHeading]}>
-              {newspaper || comic ? 'The training week' : 'Calendar'}
-            </Text>
-            <Text style={styles.detail}>{splitComicPage && weeklyWorkouts
-              ? `${weeklyWorkouts.thisWeek} of ${weeklyWorkouts.goal} training days`
-              : calendarSummary}</Text>
-            {newspaper && goalMet && <Text style={styles.goalStamp}>Weekly goal met</Text>}
-            {comic && goalMet && <Text style={styles.comicGoal}>Goal met!</Text>}
-          </View>
+          <Text style={[styles.rowTitle, styles.calendarTitle, newspaper && styles.newspaperRowTitle,
+            comic && styles.comicHeading, splitComicPage && styles.spreadCalendarTitle]}>Weekly calendar</Text>
+          {weeklyWorkouts && <CalendarGoalRing count={weeklyWorkouts.thisWeek} goal={weeklyWorkouts.goal}
+            visible={visible} compact={splitComicPage} fontScale={fontScale} />}
           {!splitComicPage && <RowChevron />}
         </View>
-        {!!week.length && (
-          <View style={[styles.days, splitComicPage && styles.spreadDays]} accessible={false} aria-hidden
-            accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            {week.map(({ key, date, trained }) => (
-              <View key={key} style={styles.day}>
-                <View style={styles.dayMarker}>
-                  {trained ? (
-                    <View style={[styles.dayTrained, splitComicPage && styles.spreadDayTrained]}>
-                      <MaterialCommunityIcons name="check" size={splitComicPage ? 10 : 13} color={colors.onPrimary} accessible={false} />
-                    </View>
-                  ) : <View style={styles.dayUntrained} />}
-                </View>
-                <Text style={[styles.dayLabel, trained && styles.dayLabelTrained]}>{weekdays.format(date)}</Text>
+        <View style={[styles.days, splitComicPage && styles.spreadDays]} accessible={false} aria-hidden
+          accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          {week.map(({ key, date, trained }) => (
+            <View key={key} style={styles.day}>
+              <Text maxFontSizeMultiplier={1.4} style={styles.dayLabel}>{weekdays.format(date)}</Text>
+              <View style={[styles.dayNumber, splitComicPage && styles.spreadDayNumber,
+                trained && styles.dayTrained, key === today && styles.dayToday]}>
+                <Text maxFontSizeMultiplier={1.35} style={[styles.dayLabel, styles.dateNumber,
+                  splitComicPage && styles.spreadDayLabel, key === today && styles.dateToday]}>
+                  {countFormat.format(date.getDate())}
+                </Text>
               </View>
-            ))}
-          </View>
-        )}
+              <View style={styles.dayCheck}>
+                {trained && <MaterialCommunityIcons name="check" size={splitComicPage ? 10 : 13}
+                  color={colors.primary} accessible={false} />}
+              </View>
+            </View>
+          ))}
+        </View>
       </MotionPressable>
     </>
   );
@@ -163,20 +190,28 @@ export function HomeScreen({ draft, profile, trainingLevel, weeklyWorkouts, onPr
   return (
     <View style={[styles.grid, comic && styles.comicPage]}>
       {newspaper && <View style={styles.dateline}>
-        <Text style={styles.editionDate}>{editionDate.format(dateForDay(today))}</Text>
+        <Text style={styles.editionDate}>{editionDate.format(homeDate)}</Text>
+      </View>}
+      {showDate && <View style={[styles.dateRow, dusk && styles.duskDateRow]}>
+        {dotMatrix && <View aria-hidden style={styles.dateDot} />}
+        <Text accessibilityLabel={editionDate.format(homeDate)} style={[styles.headerDate, daylight && styles.daylightDate,
+          dusk && styles.duskDate, dotMatrix && styles.dotDate, dotMatrix && dotsLoaded && styles.dotFont]}>
+          {headerDate.format(homeDate)}
+        </Text>
       </View>}
       {comic ? <View style={[styles.comicPanel, styles.comicProfile]}>{profilePanel}</View> : profilePanel}
 
       <Reveal change={draft ? 'resume' : 'start'} distance={16}>
         <MotionPressable accessibilityRole="button" accessibilityLabel={draft ? `Resume workout, ${draft.name}` : 'Start workout'}
           accessibilityHint={draft ? `${draft.setCount} ${draft.setCount === 1 ? 'set' : 'sets'} logged` : undefined}
-          onPress={onWorkout} style={[styles.start, newspaper && styles.printStart, comic && styles.comicStart]}
+          onPress={onWorkout} style={[styles.start, newspaper && styles.printStart, comic && styles.comicStart,
+            daylight && styles.daylightStart]}
           pressCorners={newspaper || comic ? undefined : [28, 16]}>
-          {!comic && <MaterialCommunityIcons name="dumbbell" size={25} color={colors.onPrimary} accessible={false} />}
+          {!comic && <MaterialCommunityIcons name="dumbbell" size={25} color={startInk} accessible={false} />}
           <View style={styles.copy}>
-            <Text style={[styles.startText, comic && styles.comicAction]}>{draft ? 'Resume workout' : 'Start workout'}</Text>
+            <Text style={[styles.startText, comic && styles.comicAction, daylight && styles.daylightAction]}>{draft ? 'Resume workout' : 'Start workout'}</Text>
             {draft && (
-              <Text style={styles.startContext}>
+              <Text style={[styles.startContext, daylight && styles.daylightInk]}>
                 {draft.name} · {draft.setCount} {draft.setCount === 1 ? 'set' : 'sets'} logged
               </Text>
             )}
@@ -189,29 +224,31 @@ export function HomeScreen({ draft, profile, trainingLevel, weeklyWorkouts, onPr
             </View>
           ) : (
             <MaterialCommunityIcons name={I18nManager.isRTL ? 'arrow-left' : 'arrow-right'} size={22}
-              color={colors.onPrimary} accessible={false} />
+              color={startInk} accessible={false} />
           )}
         </MotionPressable>
       </Reveal>
 
       <View style={[styles.lastWorkout, styles.weekSummary, newspaper && styles.printColumn, comic && styles.comicPanel]}>
-        <Text accessibilityRole="header" style={[styles.sectionTitle, newspaper && styles.kicker, comic && styles.comicHeading, styles.weekCentered]}>
+        <Text accessibilityRole="header" style={[styles.sectionTitle, newspaper && styles.kicker, comic && styles.comicHeading,
+          dotMatrix && styles.dotWeekTitle, daylight && styles.daylightHeading, dusk && styles.duskHeading, styles.weekCentered]}>
           This week
         </Text>
         {recap ? (
           <View style={styles.weekStats}>
             <View style={styles.weekStat}>
-              <Text style={styles.weekValue} accessibilityLabel={formatWeight(recap.training.volumeKg, unit)}>
+              <Text style={[styles.weekValue, weeklyNumber]} accessibilityLabel={formatWeight(recap.training.volumeKg, unit)}>
                 {formatWeight(recap.training.volumeKg, unit, compactVolumeFormat)}
               </Text>
               <Text style={[styles.detail, styles.weekCentered]}>Volume</Text>
             </View>
             <View style={styles.weekStat}>
-              <Text style={styles.weekValue}>{countFormat.format(recap.progress.recordCount)}</Text>
+              <Text style={[styles.weekValue, weeklyNumber, (dotMatrix || dusk) && styles.accentValue,
+                daylight && styles.daylightRecord]}>{countFormat.format(recap.progress.recordCount)}</Text>
               <Text style={[styles.detail, styles.weekCentered]} accessibilityLabel="Personal records">PRs</Text>
             </View>
             <View style={styles.weekStat}>
-              <Text style={styles.weekValue}>{countFormat.format(recap.training.workingSets)}</Text>
+              <Text style={[styles.weekValue, weeklyNumber]}>{countFormat.format(recap.training.workingSets)}</Text>
               <Text style={[styles.detail, styles.weekCentered]}>Sets</Text>
             </View>
           </View>
@@ -243,6 +280,51 @@ export function HomeScreen({ draft, profile, trainingLevel, weeklyWorkouts, onPr
             : heatmap.range === 'week' ? 'No working sets logged this week.' : 'No working sets logged today.'}
         onRetry={heatmap.result.error ? heatmap.result.retry : undefined}
         controls={<HeatmapToggle label="Heatmap date range" options={heatmapRanges} value={heatmap.range} onChange={heatmap.setRange} />} />
+    </View>
+  );
+}
+
+function CalendarGoalRing({ count, goal, visible, compact, fontScale }: {
+  count: number;
+  goal: number;
+  visible: boolean;
+  compact: boolean;
+  fontScale: number;
+}) {
+  const { colors } = useTheme();
+  const styles = useStyles();
+  const reduced = useContext(ReducedMotion);
+  const fraction = Math.min(count / goal, 1);
+  const progress = useRef(new Animated.Value(fraction)).current;
+  const size = (compact ? 39 : 46) + 22 * Math.max(0, Math.min(fontScale, 1.8) - 1);
+
+  useLayoutEffect(() => {
+    if (reduced) {
+      progress.setValue(fraction);
+      return;
+    }
+    if (!visible) return;
+    const fill = Animated.timing(progress, {
+      toValue: fraction, duration: 360, easing: motion.enter, useNativeDriver: false, isInteraction: false,
+    });
+    fill.start();
+    return () => fill.stop();
+  }, [fraction, progress, reduced, visible]);
+
+  return (
+    <View aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+      style={[styles.calendarRing, { width: size, height: size }]}>
+      <Svg width={size} height={size} viewBox="0 0 48 48" style={StyleSheet.absoluteFill}>
+        <Circle cx={24} cy={24} r={calendarRingRadius} stroke={colors.outlineVariant} strokeWidth={3} fill="none" />
+        <AnimatedCircle cx={24} cy={24} r={calendarRingRadius} origin="24, 24" rotation={-90}
+          stroke={colors.primary} strokeLinecap="round" strokeWidth={3} fill="none"
+          strokeDasharray={[calendarRingLength, calendarRingLength]}
+          strokeDashoffset={progress.interpolate({ inputRange: [0, 1], outputRange: [calendarRingLength, 0] })}
+          strokeOpacity={progress.interpolate({ inputRange: [0, 0.06], outputRange: [0, 1], extrapolate: 'clamp' })} />
+      </Svg>
+      <Text maxFontSizeMultiplier={1.8} style={[styles.calendarCount, compact && styles.spreadCalendarCount]}>
+        {countFormat.format(count)}/{countFormat.format(goal)}
+      </Text>
     </View>
   );
 }
@@ -283,11 +365,23 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   comicPage: { gap: 9, paddingTop: 0 },
   dateline: { borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.onSurface, paddingVertical: 5, marginTop: -10 },
   editionDate: { color: colors.onSurfaceVariant, textAlign: 'center', fontSize: 12, fontWeight: '700', letterSpacing: 1, textTransform: 'uppercase' },
+  dateRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: -5 },
+  headerDate: { flexShrink: 1, color: colors.onSurface, fontSize: 14, fontWeight: '700' },
+  dateDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.primary },
+  dotDate: { fontFamily: monoFont, fontSize: 20, fontWeight: '400', textTransform: 'uppercase' },
+  dotFont: { fontFamily: dotMatrixFont, fontWeight: 'normal' },
+  daylightDate: { fontFamily: roundedFont, backgroundColor: colors.tertiaryContainer, color: colors.onTertiaryContainer,
+    paddingHorizontal: 11, paddingVertical: 4, borderRadius: 10 },
+  duskDateRow: { alignSelf: 'flex-start', borderBottomWidth: 1, borderColor: colors.primary, paddingBottom: 4 },
+  duskDate: { color: colors.primary, letterSpacing: 0.35 },
   start: { minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16,
     paddingVertical: 10, borderRadius: 28, backgroundColor: colors.primary, boxShadow: depth.raised },
   copy: { flex: 1, minWidth: 0, gap: 3 },
   startText: { color: colors.onPrimary, fontSize: 18, fontWeight: '800' },
   startContext: { color: colors.onPrimary, fontSize: 13 },
+  daylightStart: { backgroundColor: colors.tertiaryContainer },
+  daylightInk: { color: colors.onTertiaryContainer },
+  daylightAction: { color: colors.onTertiaryContainer, fontFamily: roundedFont },
   printStart: { borderRadius: 2 },
   comicStart: { borderRadius: 0, borderWidth: 2, borderColor: colors.onSurface, minHeight: 148,
     gap: 8, paddingEnd: 10, boxShadow: 'none', overflow: 'hidden' },
@@ -304,21 +398,30 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   spreadDivider: { marginHorizontal: 10 },
   spreadShortcut: { paddingHorizontal: 10, paddingVertical: 8 },
   spreadCalendar: { flex: 1, minWidth: 0, paddingStart: 25, paddingEnd: 8, paddingTop: 16,
-    justifyContent: 'center', backgroundColor: 'transparent' },
-  spreadDays: { paddingStart: 0, paddingEnd: 0, gap: 1, marginTop: 5 },
-  spreadDayTrained: { width: 13, height: 13, borderRadius: 7 },
+    justifyContent: 'center', backgroundColor: 'transparent', borderWidth: 0 },
+  spreadCalendarTitle: { fontSize: 13 },
+  spreadCalendarCount: { fontSize: 11 },
+  spreadDays: { gap: 1 },
+  spreadDayNumber: { minHeight: 21 },
+  spreadDayLabel: { fontSize: 10 },
   comicProfile: { backgroundColor: colors.secondaryContainer, paddingVertical: 6, paddingHorizontal: 10 },
   comicHeading: { fontStyle: 'italic', fontWeight: '900', textTransform: 'uppercase' },
-  comicCalendar: { paddingVertical: 12, backgroundColor: colors.surfaceHigh },
-  comicGoal: { alignSelf: 'flex-start', color: colors.onTertiaryContainer, backgroundColor: colors.tertiaryContainer,
-    borderWidth: 1.5, borderColor: colors.onSurface, marginTop: 4, paddingHorizontal: 7, paddingVertical: 2,
-    fontSize: 12, fontWeight: '900', fontStyle: 'italic', textTransform: 'uppercase' },
+  comicCalendar: { borderRadius: 2, borderWidth: 2, borderColor: colors.onSurface, backgroundColor: colors.surfaceHigh },
   lastWorkout: { borderRadius: 24, backgroundColor: colors.surfaceContainer, boxShadow: depth.compact },
   weekSummary: { padding: 14, gap: 9 },
   weekStats: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 8 },
   weekStat: { flexGrow: 1, flexBasis: 0, minWidth: 66, alignItems: 'center', gap: 2 },
   weekCentered: { textAlign: 'center' },
   weekValue: { color: colors.onSurface, fontSize: 20, fontWeight: '800', fontVariant: ['tabular-nums'], textAlign: 'center' },
+  dotWeekTitle: { fontFamily: monoFont, fontSize: 13, letterSpacing: 1, textTransform: 'uppercase' },
+  dotValue: { fontFamily: monoFont, fontSize: 23, fontWeight: '400' },
+  accentValue: { color: colors.primary },
+  daylightHeading: { fontFamily: roundedFont },
+  daylightValue: { fontFamily: roundedFont, fontSize: 23 },
+  daylightRecord: { color: colors.onTertiaryContainer, backgroundColor: colors.tertiaryContainer,
+    paddingHorizontal: 9, borderRadius: 7 },
+  duskHeading: { fontFamily: newspaperSerif },
+  duskValue: { fontFamily: newspaperSerif, fontSize: 23 },
   printColumn: { borderRadius: 0, borderTopWidth: 2, borderBottomWidth: 1, borderColor: colors.outline, boxShadow: 'none', backgroundColor: colors.surface },
   lastRow: { minHeight: 76, flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16 },
   sectionTitle: { color: colors.onSurface, fontSize: 18, fontWeight: '800' },
@@ -326,20 +429,24 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   headline: { fontFamily: newspaperSerif, fontSize: 24, fontWeight: '700' },
   lastName: { color: colors.onSurface, fontSize: 16, fontWeight: '700', marginTop: 2 },
   detail: { color: colors.onSurfaceVariant, fontSize: 13 },
-  calendar: { minHeight: 48, gap: 7, paddingVertical: 7, paddingHorizontal: 12 },
-  printCalendar: { borderWidth: 1, borderColor: colors.outline, paddingVertical: 12, backgroundColor: colors.surfaceContainer },
+  calendar: { minHeight: 48, gap: 8, paddingVertical: 10, paddingHorizontal: 13,
+    borderRadius: 24, borderWidth: 1, borderColor: colors.outlineVariant, backgroundColor: colors.surfaceContainer },
+  printCalendar: { borderRadius: 0, borderTopWidth: 2, borderColor: colors.outline },
   newspaperRowTitle: { fontFamily: newspaperSerif, fontSize: 20 },
-  goalStamp: { alignSelf: 'flex-start', color: colors.chartLine, borderColor: colors.chartLine, borderWidth: 1,
-    marginTop: 4, paddingHorizontal: 6, paddingVertical: 3, fontSize: 12, fontWeight: '800', textTransform: 'uppercase' },
-  calendarRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  days: { flexDirection: 'row', gap: 4, paddingStart: 34, paddingEnd: 34 },
-  day: { flex: 1, minWidth: 0, alignItems: 'center', gap: 3 },
-  dayMarker: { height: 18, alignItems: 'center', justifyContent: 'center' },
-  dayTrained: { width: 18, height: 18, borderRadius: 9, backgroundColor: colors.primary,
-    alignItems: 'center', justifyContent: 'center' },
-  dayUntrained: { width: 8, height: 8, borderRadius: 4, borderWidth: 1, borderColor: colors.outline },
+  calendarRow: { minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  calendarTitle: { flex: 1, minWidth: 0 },
+  calendarRing: { alignItems: 'center', justifyContent: 'center' },
+  calendarCount: { color: colors.onSurface, fontSize: 13, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  days: { flexDirection: 'row', gap: 4, borderTopWidth: 1, borderColor: colors.outlineVariant, paddingTop: 8 },
+  day: { flex: 1, minWidth: 0, alignItems: 'center', gap: 2 },
+  dayNumber: { width: '100%', maxWidth: 32, minHeight: 28, alignItems: 'center', justifyContent: 'center',
+    borderWidth: 1, borderRadius: 16, borderColor: 'transparent' },
+  dayTrained: { backgroundColor: colors.primaryContainer },
+  dayToday: { borderColor: colors.primary },
+  dayCheck: { height: 13 },
   dayLabel: { color: colors.onSurfaceVariant, fontSize: 12, fontWeight: '600' },
-  dayLabelTrained: { color: colors.onSurface, fontWeight: '800' },
+  dateNumber: { color: colors.onSurface, fontWeight: '700', fontVariant: ['tabular-nums'], textAlign: 'center' },
+  dateToday: { color: colors.primary, fontWeight: '800' },
   shortcuts: { borderRadius: 24, backgroundColor: colors.surfaceContainer, boxShadow: depth.recessed, paddingVertical: 3 },
   comicShortcutStrip: { flexDirection: 'row', gap: 2, paddingVertical: 0, backgroundColor: colors.onSurface },
   comicTile: { flex: 1, minWidth: 0, alignItems: 'flex-start', flexDirection: 'column', gap: 5, padding: 8, minHeight: 90 },

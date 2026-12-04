@@ -1,5 +1,5 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
+import { Fragment, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { themeChoices, type ThemeChoice, type WorkoutHeatmapFullColorSets } from '../app-preferences';
@@ -110,43 +110,48 @@ function ThemeDropdown({ value, disabled, onChange }: {
             contentContainerStyle={styles.themeMenuContent}>
             {themeOptions.map((option, index) => {
               const checked = option.value === value;
+              const startsCategory = option.category && option.category !== themeOptions[index - 1]?.category;
               return (
-                <Pressable key={option.value} ref={(node) => { rows.current[index] = node; }}
-                  accessibilityRole={web ? 'option' : 'radio'} accessibilityLabel={option.label}
-                  accessibilityState={{ checked, disabled }} aria-selected={web ? checked : undefined}
-                  disabled={disabled} tabIndex={web ? (index === focusedIndex && !disabled ? 0 : -1) : undefined}
-                  onLayout={checked ? ({ nativeEvent }) => {
-                    list.current?.scrollTo({ y: Math.max(0, nativeEvent.layout.y - 48), animated: false });
-                  } : undefined}
-                  onFocus={web ? () => setFocusedIndex(index) : undefined}
-                  onKeyDown={web ? (event) => {
-                    const { key } = event.nativeEvent;
-                    const count = themeOptions.length;
-                    let next = index;
-                    if (key === 'ArrowDown') next = (index + 1) % count;
-                    else if (key === 'ArrowUp') next = (index + count - 1) % count;
-                    else if (key === 'Home') next = 0;
-                    else if (key === 'End') next = count - 1;
-                    else return;
-                    event.preventDefault();
-                    rows.current[next]?.focus();
-                  } : undefined}
-                  onPress={() => {
-                    closeMenu();
-                    if (!checked) onChange(option.value);
-                  }}
-                  style={({ pressed, focused }: DropdownPressState) => [
-                    styles.themeOption, checked && styles.checked, pressed && styles.themePressed,
-                    focused && styles.themeFocus, focused && checked && styles.checkedThemeFocus,
-                  ]}>
-                  {option.swatch ? <ThemeSwatch swatch={option.swatch} /> : (
-                    <MaterialCommunityIcons name="theme-light-dark" size={20} color={colors.onSurfaceVariant}
-                      accessible={false} aria-hidden />
-                  )}
-                  <Text style={[styles.label, styles.themeLabel, checked && styles.checkedLabel]}>{option.label}</Text>
-                  {checked && <MaterialCommunityIcons name="check" size={20} color={colors.onPrimaryContainer}
-                    accessible={false} aria-hidden />}
-                </Pressable>
+                <Fragment key={option.value}>
+                  {startsCategory && <Text aria-hidden style={styles.themeCategory}>{option.category}</Text>}
+                  <Pressable ref={(node) => { rows.current[index] = node; }}
+                    accessibilityRole={web ? 'option' : 'radio'} accessibilityLabel={option.label}
+                    accessibilityHint={option.category ?? undefined}
+                    accessibilityState={{ checked, disabled }} aria-selected={web ? checked : undefined}
+                    disabled={disabled} tabIndex={web ? (index === focusedIndex && !disabled ? 0 : -1) : undefined}
+                    onLayout={checked ? ({ nativeEvent }) => {
+                      list.current?.scrollTo({ y: Math.max(0, nativeEvent.layout.y - 48), animated: false });
+                    } : undefined}
+                    onFocus={web ? () => setFocusedIndex(index) : undefined}
+                    onKeyDown={web ? (event) => {
+                      const { key } = event.nativeEvent;
+                      const count = themeOptions.length;
+                      let next = index;
+                      if (key === 'ArrowDown') next = (index + 1) % count;
+                      else if (key === 'ArrowUp') next = (index + count - 1) % count;
+                      else if (key === 'Home') next = 0;
+                      else if (key === 'End') next = count - 1;
+                      else return;
+                      event.preventDefault();
+                      rows.current[next]?.focus();
+                    } : undefined}
+                    onPress={() => {
+                      closeMenu();
+                      if (!checked) onChange(option.value);
+                    }}
+                    style={({ pressed, focused }: DropdownPressState) => [
+                      styles.themeOption, checked && styles.checked, pressed && styles.themePressed,
+                      focused && styles.themeFocus, focused && checked && styles.checkedThemeFocus,
+                    ]}>
+                    {option.swatch ? <ThemeSwatch swatch={option.swatch} /> : (
+                      <MaterialCommunityIcons name="theme-light-dark" size={20} color={colors.onSurfaceVariant}
+                        accessible={false} aria-hidden />
+                    )}
+                    <Text style={[styles.label, styles.themeLabel, checked && styles.checkedLabel]}>{option.label}</Text>
+                    {checked && <MaterialCommunityIcons name="check" size={20} color={colors.onPrimaryContainer}
+                      accessible={false} aria-hidden />}
+                  </Pressable>
+                </Fragment>
               );
             })}
           </ScrollView>
@@ -385,6 +390,8 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   themeValue: { color: colors.onSurfaceVariant, maxWidth: '54%' },
   themeMenu: { borderRadius: 16, backgroundColor: colors.surfaceHigh, boxShadow: depth.recessed },
   themeMenuContent: { padding: 4, gap: 2 },
+  themeCategory: { color: colors.onSurfaceVariant, fontSize: 13, fontWeight: '800', marginTop: 5,
+    paddingHorizontal: 10, paddingVertical: 5 },
   themeOption: {
     minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10,
     paddingHorizontal: 10, paddingVertical: 8, borderRadius: 12,

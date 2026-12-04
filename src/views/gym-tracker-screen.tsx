@@ -333,6 +333,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                           ) : <Text style={styles.body}>Opening workout log…</Text>
                         ) : route.tab === 'home' ? (
                           <HomeScreen
+                            visible={visible}
                             draft={draftSummary}
                             profile={profile}
                             trainingLevel={trainingProfile?.training}
