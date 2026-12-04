@@ -192,6 +192,7 @@ export function assessWorkout(workout: Workout, history: AssessmentWorkout[], pl
   let skips = 0;
   let requiredReps = 0;
   let missedReps = 0;
+  let missedRepsWithLoadFlexibility = 0;
   let wrongLoad = false;
   const baselines = new Set<string>();
 
@@ -204,11 +205,15 @@ export function assessWorkout(workout: Workout, history: AssessmentWorkout[], pl
     }
     targets += 1;
     requiredReps += target.minReps;
-    const credited = set && matchesSetTarget(set, target) ? Math.min(set.reps, target.minReps) : 0;
+    const matchesLoad = set !== undefined && matchesSetTarget(set, target);
+    const attemptedReps = Math.min(set?.reps ?? 0, target.minReps);
+    const credited = matchesLoad ? attemptedReps : 0;
     missedReps += target.minReps - credited;
+    const sameTrackingMode = set !== undefined && (set.pinLevel !== undefined) === (target.pinLevel !== undefined);
+    missedRepsWithLoadFlexibility += target.minReps - (sameTrackingMode ? attemptedReps : 0);
     if (credited === target.minReps) hits += 1;
     if (!set) skips += 1;
-    else if (!matchesSetTarget(set, target)) wrongLoad = true;
+    else if (!matchesLoad) wrongLoad = true;
   }
 
   let singleLiftPromotion = false;
@@ -286,8 +291,8 @@ export function assessWorkout(workout: Workout, history: AssessmentWorkout[], pl
 
   let grade: SessionGrade | null = null;
   if (targets && hits === targets) grade = qualifying.size >= 2 || (plannedLifts.size === 1 && singleLiftPromotion) ? 'SS' : qualifying.size ? 'S' : 'A';
-  else if (targets && qualifying.size && missedReps * 4 <= requiredReps) {
-    grade = completedSets === plan.length && missedReps * 10 <= requiredReps ? 'S' : 'A';
+  else if (targets && qualifying.size && missedRepsWithLoadFlexibility * 10 <= requiredReps * 3) {
+    grade = completedSets === plan.length && missedRepsWithLoadFlexibility * 10 <= requiredReps ? 'S' : 'A';
   }
   else if (targets && !wrongLoad && skips === 0 && (missedReps === 1 || missedReps / requiredReps <= 0.1)) grade = 'B';
   else if (targets) grade = missedReps * 2 >= requiredReps || skips * 2 >= targets ? 'D' : 'C';
@@ -331,9 +336,9 @@ export function describeSessionGrade(result: SessionAssessment) {
     : 'Hit every target and set records on two or more planned lifts.';
   if (result.grade === 'S' && result.hits === result.targets) return 'Hit every target and set a planned-lift record.';
   const label = result.targets === 1 ? 'working-set target' : 'working-set targets';
-  return result.hits === result.targets
-    ? `Hit all ${result.targets} ${label}.`
-    : `Hit ${result.hits} of ${result.targets} ${label}.`;
+  if (result.hits === result.targets) return `Hit all ${result.targets} ${label}.`;
+  const targets = `Hit ${result.hits} of ${result.targets} ${label}.`;
+  return result.grade === 'A' || result.grade === 'S' ? `${targets} Your PR boosted the grade.` : targets;
 }
 
 const highlightNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });

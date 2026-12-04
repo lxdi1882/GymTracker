@@ -1,4 +1,5 @@
 import { exerciseLoad } from './exercises.ts';
+import { compareWorkoutOrder } from './ranking.ts';
 import { profileContext, type Profile, type StrengthContext } from './training-profile.ts';
 import { isPinLevel, sameSetLoad, type Workout, type WorkoutDraft, type WorkoutExercise, type WorkoutSet } from './workout.ts';
 
@@ -58,44 +59,55 @@ export function matchesSetTarget(set: WorkoutSet, target: SetTarget, pinMode = t
   return sameSetLoad(set, pinMode ? { pinLevel: target.pinLevel } : { weightKg: target.weightKg });
 }
 
-export function comparableRoutineSets(lift: RoutineLift, candidates: WorkoutSet[][], pinMode = false) {
-  return candidates.find((sets) => sets.length === lift.setCount && sets.every((set, index) => {
+function matchesRoutineSets(lift: RoutineLift, sets: WorkoutSet[], pinMode: boolean) {
+  return sets.length === lift.setCount && sets.every((set, index) => {
     const target = lift.targets?.[index];
     return (set.routineSlot === undefined || set.routineSlot === index)
       && (set.pinLevel !== undefined) === pinMode
       && (setTargetLoad(target, pinMode) === undefined || matchesSetTarget(set, target!, pinMode));
-  })) ?? [];
+  });
 }
 
 export function comparableRoutineHistory(routine: Routine, history: (Workout & { assessment?: { plan: PlannedSet[] } })[], pinIds: readonly string[] = []) {
-  return Object.fromEntries(routine.lifts.map((lift) => [
-    lift.exerciseId,
-    comparableRoutineSets(lift, history.flatMap(({ exercises, assessment }) => {
+  const newestFirst = [...history].sort((left, right) => compareWorkoutOrder(right, left));
+  return Object.fromEntries(routine.lifts.map((lift) => {
+    const pinMode = pinIds.includes(lift.exerciseId);
+    const comparable: WorkoutSet[][] = [];
+    for (const { exercises, assessment } of newestFirst) {
       const past = exercises.find(({ exerciseId }) => exerciseId === lift.exerciseId);
-      if (!past) return [];
+      if (!past) continue;
       const slots = assessment?.plan.filter(({ exerciseId }) => exerciseId === lift.exerciseId);
-      const actual = past.sets.filter(({ isWarmup }) => !isWarmup);
-      if (!assessment?.plan.length) return [actual];
-      if (slots?.length !== lift.setCount) return [];
-      return [actual.filter((set) => slots.some(({ slot }) => set.routineSlot === slot))];
-    }), pinIds.includes(lift.exerciseId)),
-  ]));
+      if (assessment?.plan.length && slots?.length !== lift.setCount) continue;
+      const actual = past.sets.filter((set) => !set.isWarmup &&
+        (!assessment?.plan.length || slots?.some(({ slot }) => set.routineSlot === slot)));
+      if (matchesRoutineSets(lift, actual, pinMode)) comparable.push(actual);
+      if (comparable.length === 5) break;
+    }
+    return [lift.exerciseId, comparable];
+  }));
 }
 
-function resolveSetTarget(exerciseId: string, target: SetTarget | null | undefined, previous: WorkoutSet | undefined, pinMode: boolean): SetTarget {
+function resolveSetTarget(exerciseId: string, target: SetTarget | null | undefined, history: WorkoutSet[], pinMode: boolean): SetTarget {
+  const loads = history.map((set) => pinMode ? set.pinLevel! : set.weightKg).sort((left, right) => left - right);
+  // Use a logged load even between two values, so the target can use reps from that exact load.
+  const load = setTargetLoad(target, pinMode) ?? loads[Math.floor((loads.length - 1) / 2)]
+    ?? (!pinMode && exerciseLoad(exerciseId) === 'reps-only' ? 0 : undefined);
+  const reps = history.filter((set) => (pinMode ? set.pinLevel : set.weightKg) === load)
+    .map((set) => set.reps).sort((left, right) => left - right);
+  const lower = reps[Math.floor((reps.length - 1) / 2)];
+  const upper = reps[Math.floor(reps.length / 2)];
   return {
-    ...(pinMode ? { pinLevel: target?.pinLevel ?? previous?.pinLevel }
-      : { weightKg: target?.weightKg ?? previous?.weightKg ?? (exerciseLoad(exerciseId) === 'reps-only' ? 0 : undefined) }),
-    minReps: target?.minReps ?? previous?.reps,
-    maxReps: target?.maxReps,
+    ...(pinMode ? { pinLevel: load } : { weightKg: load }),
+    minReps: target?.minReps ?? lower,
+    maxReps: target?.minReps !== undefined || lower === upper ? target?.maxReps : upper,
   };
 }
 
-export function resolveRoutinePlan(routine: Routine, previous: RoutineSession['previous'], pinIds: readonly string[] = []): PlannedSet[] {
+export function resolveRoutinePlan(routine: Routine, history: Record<string, WorkoutSet[][]>, pinIds: readonly string[] = []): PlannedSet[] {
   return routine.lifts.flatMap(({ exerciseId, setCount, targets }) =>
     Array.from({ length: setCount }, (_, slot) => ({
       exerciseId, slot,
-      target: resolveSetTarget(exerciseId, targets?.[slot], previous[exerciseId]?.[slot], pinIds.includes(exerciseId)),
+      target: resolveSetTarget(exerciseId, targets?.[slot], history[exerciseId]?.map((sets) => sets[slot]) ?? [], pinIds.includes(exerciseId)),
     })));
 }
 
@@ -105,7 +117,7 @@ export function sessionSetTarget(active: RoutineSession, exerciseId: string, slo
   const plannedPin = active.pinLevelExerciseIds?.includes(exerciseId) ?? planned.target.pinLevel !== undefined;
   if (plannedPin === pinMode) return planned.target;
   const lift = active.routine.lifts.find((item) => item.exerciseId === exerciseId);
-  return resolveSetTarget(exerciseId, lift?.targets?.[slot], undefined, pinMode);
+  return resolveSetTarget(exerciseId, lift?.targets?.[slot], [], pinMode);
 }
 
 export function sessionPlan(active: RoutineSession | null | undefined, exercises: WorkoutExercise[], pinIds: readonly string[] = []) {

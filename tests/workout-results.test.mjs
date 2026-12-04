@@ -99,29 +99,51 @@ test('comparable high-rep records and eligible estimated-strength records are in
   assert.deepEqual(strength.highlights.map(({ kind }) => kind), ['weight', 'estimate']);
 });
 
-test('a planned-lift PR earns A at 75% of prescribed reps and S at 90% with every set attempted', () => {
+test('a planned-lift PR earns A at 70% of prescribed reps and S at 90% with every set attempted', () => {
   const previous = session(exercise(bench, [set(60, 8)]));
   const benchPR = exercise(bench, [set(75, 6, 0)]);
   const benchPlan = planFor(bench, 75, 4);
   const squatPlan = planFor(squat, 95, 12, 3);
-  const result = (lastReps) => grade(
-    session(benchPR, exercise(squat, [set(95, 12, 0), set(95, 12, 1), set(95, lastReps, 2)])),
+  const result = (lastReps, middleReps = 12) => grade(
+    session(benchPR, exercise(squat, [set(95, 12, 0), set(95, middleReps, 1), set(95, lastReps, 2)])),
     [...benchPlan, ...squatPlan], [previous],
   );
 
-  assert.equal(result(1).grade, 'C');
-  assert.equal(result(2).grade, 'A');
+  assert.equal(result(1, 10).grade, 'C');
+  assert.equal(result(1, 11).grade, 'A');
+  assert.equal(result(1).grade, 'A');
   assert.equal(result(7).grade, 'A');
   const partialS = result(8);
   assert.equal(partialS.grade, 'S');
-  assert.equal(describeSessionGrade(partialS), 'Hit 3 of 4 working-set targets.');
-  assert.equal(describeSessionGrade(result(2)), 'Hit 3 of 4 working-set targets.');
+  assert.equal(describeSessionGrade(partialS), 'Hit 3 of 4 working-set targets. Your PR boosted the grade.');
+  assert.equal(describeSessionGrade(result(2)), 'Hit 3 of 4 working-set targets. Your PR boosted the grade.');
 
   const shortenedPlan = squatPlan.map((entry, slot) => ({
     ...entry, target: { ...entry.target, minReps: slot === 2 ? 4 : 16 },
   }));
   const skipped = session(benchPR, exercise(squat, [set(95, 16, 0), set(95, 16, 1)]));
   assert.equal(grade(skipped, [...benchPlan, ...shortenedPlan], [previous]).grade, 'A');
+});
+
+test('qualifying PRs give planned sets rep credit at adjusted weights and pin levels', () => {
+  const previous = session(exercise(bench, [set(60, 8)]));
+  const plan = [
+    ...planFor(bench, 70, 6, 2),
+    ...planFor(squat, 95, 8),
+    { exerciseId: pulldown, slot: 0, target: { pinLevel: 6, minReps: 8 } },
+  ];
+  const workout = session(
+    exercise(bench, [set(75, 6, 0), set(60, 6, 1)]),
+    exercise(squat, [set(85, 8, 0)]),
+    exercise(pulldown, [{ ...set(0, 8, 0), pinLevel: 5 }]),
+  );
+
+  const result = grade(workout, plan, [previous]);
+  assert.deepEqual([result.grade, result.hits, result.targets], ['S', 0, 4]);
+  assert.equal(grade(workout, plan).grade, 'D');
+
+  workout.exercises[2].sets = [set(35, 8, 0)];
+  assert.equal(grade(workout, plan, [previous]).grade, 'A');
 });
 
 test('warm-ups, extra slots, and unmatched work structures cannot earn a medal record', () => {
@@ -239,4 +261,34 @@ test('explicit loads take precedence, fallback skips other loads and counts, and
   assert.equal(result.grade, 'A');
   assert.deepEqual(result.baselines, [pulldown]);
   assert.deepEqual([result.completedSets, result.targets], [2, 1]);
+});
+
+test('automatic targets use five comparable workouts and reps at the selected weight or pin', () => {
+  const routine = { id: 'routine', name: 'Bench and back', lifts: [
+    { exerciseId: bench, setCount: 2, targets: [null, { weightKg: 35, minReps: 6, maxReps: 8 }] },
+    { exerciseId: pulldown, setCount: 1 },
+  ] };
+  const historyRow = (day, benchWeight, reps, pinLevel) => ({
+    ...session(
+      exercise(bench, [{ ...set(20, 15), isWarmup: true }, set(benchWeight, reps, 0), set(35, 10, 1)]),
+      exercise(pulldown, [pinLevel === undefined ? set(40, reps, 0) : { ...set(0, reps, 0), pinLevel }]),
+    ),
+    completedAt: `2026-11-${day}T00:00:00.000Z`,
+  });
+  const history = [
+    historyRow(10, 40, 20, 5),
+    historyRow(16, 46, 5, 7),
+    historyRow(13, 40, 4, 5),
+    historyRow(14, 40, 5, 5),
+    historyRow(12, 40, 8, 5),
+    historyRow(15, 40, 6, 5),
+    { ...session(exercise(pulldown, [set(40, 20, 0)])), completedAt: '2026-11-17T00:00:00.000Z' },
+  ];
+  const pinIds = [pulldown];
+  const plan = resolveRoutinePlan(routine, comparableRoutineHistory(routine, history, pinIds), pinIds);
+  assert.deepEqual(plan.map(({ target }) => target), [
+    { weightKg: 40, minReps: 5, maxReps: 6 },
+    { weightKg: 35, minReps: 6, maxReps: 8 },
+    { pinLevel: 5, minReps: 5, maxReps: 6 },
+  ]);
 });

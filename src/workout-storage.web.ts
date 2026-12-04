@@ -585,7 +585,7 @@ export async function startRoutine(routine: Routine) {
   const previous = routinePrevious(state, routine, routine.lifts.map(({ exerciseId }) => exerciseId));
   delete state.focus;
   const now = new Date();
-  const history = savedRankWorkouts(state, now).sort((left, right) => compareWorkoutOrder(right, left));
+  const history = savedRankWorkouts(state, now);
   const pinLevelExerciseIds = readAppPreferences().pinLevelExerciseIds ?? [];
   state.activeRoutine = { routine, startedAt: now.getTime(), previous, pinLevelExerciseIds,
     plan: resolveRoutinePlan(routine, comparableRoutineHistory(routine, history, pinLevelExerciseIds), pinLevelExerciseIds), ...routineProfile(state.profile ?? defaultProfile) };
