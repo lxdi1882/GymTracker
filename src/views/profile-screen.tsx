@@ -3,10 +3,8 @@ import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { launchImageLibraryAsync } from 'expo-image-picker';
 import { useRef, useState } from 'react';
 import { Image, Linking, StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle, G, Line, Path, Text as SvgText } from 'react-native-svg';
 
 import { type Exercise, exerciseName } from '../exercises';
-import { dateForDay } from '../history';
 import { Disclosure, FocusInput, MotionPressable, Reveal } from '../motion';
 import { useWeightUnit } from '../weight-unit-context';
 import { formatWeight, parseWeightInput, weightInput, type WeightUnit } from '../weight-units';
@@ -15,9 +13,6 @@ import { ageBands, checkInWeek, profileContext, type Comparison, type Profile, t
 import { describeBadgeTarget, describeWorkingSet, hasGymBenchmark, rankedLifts } from '../workout-results';
 import type { loadTrainingProfile } from '../workout-storage';
 import { HomeProfile } from './home-profile';
-
-const shortDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
-const axisWeight = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 
 function parseBodyweight(value: string, unit: WeightUnit, originalKg?: number) {
   const kg = parseWeightInput(value, unit, originalKg);
@@ -88,74 +83,6 @@ export function WeeklyCheckIn({ profile, onChange }: { profile: Profile; onChang
           <Option label="Update" disabled={pending} onPress={() => { setInput({ value: weightInput(profile.bodyweightKg, unit), unit }); setEditing(true); }} />
           <Option label="Skip this week" disabled={pending} onPress={() => void submit('skip')} />
         </>}
-      </View>
-    </View>
-  );
-}
-
-function BodyweightHistory({ weighIns }: Pick<Profile, 'weighIns'>) {
-  const { colors } = useTheme();
-  const styles = useStyles();
-  const unit = useWeightUnit();
-  const points = [...weighIns].sort((left, right) => left.day.localeCompare(right.day)).slice(-26);
-  if (!points.length) return <Text style={styles.body}>Save your bodyweight in Edit profile to start tracking it.</Text>;
-  const first = points[0];
-  const latest = points[points.length - 1];
-  const latestDate = shortDate.format(dateForDay(latest.day));
-  const summary = (
-    <View style={styles.spread}>
-      <Text style={styles.latestWeight}>{formatWeight(latest.kg, unit)}</Text>
-      <Text style={styles.body}>Latest weigh-in · {latestDate}</Text>
-    </View>
-  );
-  if (points.length === 1) return (
-    <View style={styles.field}>
-      {summary}
-      <Text style={styles.body}>Your trend appears after a weigh-in on another day.</Text>
-    </View>
-  );
-
-  const timestamps = points.map(({ day }) => Date.parse(day));
-  const start = timestamps[0];
-  const end = timestamps[timestamps.length - 1];
-  const low = Math.min(...points.map(({ kg }) => kg));
-  const high = Math.max(...points.map(({ kg }) => kg));
-  const padding = Math.max(0.5, (high - low) * 0.12);
-  const min = Math.max(0, low - padding);
-  const max = high + padding;
-  const left = 65;
-  const right = 309;
-  const top = 12;
-  const bottom = 98;
-  const marks = points.map(({ day, kg }, index) => ({
-    day,
-    x: left + (right - left) * (end > start ? (timestamps[index] - start) / (end - start) : index / (points.length - 1)),
-    y: bottom - (bottom - top) * (kg - min) / (max - min),
-  }));
-  const trend = marks.map(({ x, y }, index) => `${index === 0 ? 'M' : 'L'}${x} ${y}`).join(' ');
-  return (
-    <View style={styles.field}>
-      {summary}
-      <View style={styles.chart} accessible accessibilityLabel={`Bodyweight history. ${points.map(({ day, kg }) => `${shortDate.format(dateForDay(day))}, ${formatWeight(kg, unit)}`).join('. ')}`}>
-        <Svg viewBox="0 0 320 110" width="100%" height={110} aria-hidden>
-          {[max, (min + max) / 2, min].map((kg, index) => {
-            const y = top + (bottom - top) * index / 2;
-            return (
-              <G key={index}>
-                <Line x1={left} x2={right} y1={y} y2={y} stroke={colors.outlineVariant} />
-                <SvgText x={left - 8} y={y + 4} textAnchor="end" fontSize={12} fill={colors.onSurfaceVariant}>
-                  {formatWeight(kg, unit, axisWeight)}
-                </SvgText>
-              </G>
-            );
-          })}
-          <Path d={trend} stroke={colors.primary} strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" fill="none" />
-          {marks.map(({ day, x, y }) => <Circle key={day} cx={x} cy={y} r={day === latest.day ? 4.5 : 3} fill={colors.primary} />)}
-        </Svg>
-      </View>
-      <View style={styles.spread} aria-hidden>
-        <Text style={styles.body}>{shortDate.format(dateForDay(first.day))}</Text>
-        <Text style={styles.body}>{latestDate}</Text>
       </View>
     </View>
   );
@@ -337,10 +264,6 @@ export function ProfileScreen({ profile, progress, catalog, onChange, onProgress
         <MotionPressable accessibilityRole="link" onPress={() => void Linking.openURL('https://www.gymstreak.com/research/strength-standards')}
           style={styles.source}><Text style={styles.linkText}>GymStreak benchmark tables · CC BY 4.0</Text></MotionPressable>
       </View>
-      <View style={styles.card}>
-        <Text accessibilityRole="header" style={styles.title}>Bodyweight history</Text>
-        <BodyweightHistory weighIns={profile.weighIns} />
-      </View>
     </View>
   );
 }
@@ -363,10 +286,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   input: { minHeight: 48, paddingHorizontal: 12, backgroundColor: colors.surface, boxShadow: depth.recessed,
     color: colors.onSurface, fontSize: 16 },
   error: { color: colors.error, fontSize: 14 },
-  spread: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  latestWeight: { color: colors.onSurface, fontSize: 22, fontWeight: '800', fontVariant: ['tabular-nums'] },
   photo: { width: 68, height: 68, borderRadius: 34 },
-  chart: { borderRadius: 20, backgroundColor: colors.surface, boxShadow: depth.recessed, padding: 8 },
   ranks: { gap: 8, paddingTop: 4 },
   rank: { borderRadius: 20, backgroundColor: colors.surfaceHigh, boxShadow: depth.compact },
   rankOpen: { boxShadow: depth.recessed },

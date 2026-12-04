@@ -55,6 +55,8 @@ export function sameSetLoad(left: Pick<WorkoutSet, 'weightKg' | 'pinLevel'>,
   return left.pinLevel === right.pinLevel && (left.pinLevel !== undefined || left.weightKg === right.weightKg);
 }
 
+export const recapPinKgPerLevel = 5;
+
 export function formatSetLoad(set: Pick<WorkoutSet, 'weightKg' | 'pinLevel'>, unit: WeightUnit) {
   return set.pinLevel === undefined ? formatWeight(set.weightKg, unit) : `Pin ${set.pinLevel}`;
 }

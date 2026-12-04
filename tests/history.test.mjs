@@ -101,22 +101,29 @@ test('Home loads distinct training days and one compact last-workout summary', a
   let now = new Date(2026, 10, 15, 12);
   const store = await createWorkoutRepository(adapter, () => now);
   assert.deepEqual(await store.getHomeTrainingHistory(), {
-    weekStart: '2026-11-09', trainingDays: [], latest: null,
+    weekStart: '2026-11-09', trainingDays: [], workingSets: 0, volumeKg: 0, latest: null,
   });
 
   for (const [day, hour] of [[15, 12], [16, 12], [16, 18], [18, 12]]) {
     now = new Date(2026, 10, day, hour);
     await store.addSet('barbell-squat', { weightKg: 60, reps: 5 });
     await store.addSet('deadlift', { weightKg: 80, reps: 4 });
+    if (day === 18) {
+      await store.addSet('barbell-squat', { weightKg: 20, reps: 5, isWarmup: true });
+      await store.addSet('lying-leg-raise', { weightKg: 0, bodyweightKg: 70, reps: 5 });
+      await store.addSet('leg-extension', { weightKg: 0, pinLevel: 4, reps: 10 });
+    }
     await store.finishDraft();
   }
   queries.length = 0;
   const recap = await store.getHomeTrainingHistory();
   assert.equal(recap.weekStart, '2026-11-16');
   assert.deepEqual(recap.trainingDays, ['2026-11-16', '2026-11-18']);
-  assert.deepEqual({ ...recap.latest }, { day: '2026-11-18', totalSets: 2, exerciseId: 'barbell-squat' });
+  assert.equal(recap.workingSets, 8);
+  assert.equal(recap.volumeKg, 2410);
+  assert.deepEqual({ ...recap.latest }, { day: '2026-11-18', totalSets: 5, exerciseId: 'barbell-squat' });
   assert.equal(queries.length, 2);
-  assert.match(plan(queries[0]), /SEARCH workout_sessions USING COVERING INDEX workout_training_day_idx/);
+  assert.match(plan(queries[0]), /SEARCH s USING INDEX workout_training_day_idx/);
   assert.match(plan(queries[1]), /SEARCH s USING INDEX workout_history_idx/);
 });
 

@@ -24,6 +24,8 @@ import { useHomeMuscleHeatmap } from './view-models/use-history-view-model';
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const editionDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'full' });
 const weekdays = new Intl.DateTimeFormat(undefined, { weekday: 'narrow' });
+const countFormat = new Intl.NumberFormat();
+const compactVolumeFormat = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 const spokenDay = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
 const heatmapRanges = [{ value: 'week', label: 'This week' }, { value: 'today', label: 'Today' }] as const;
 const comicWorkoutArtwork = require('../assets/last-rep-clank.png');
@@ -192,6 +194,30 @@ export function HomeScreen({ draft, profile, trainingLevel, weeklyWorkouts, onPr
         </MotionPressable>
       </Reveal>
 
+      <View style={[styles.lastWorkout, styles.weekSummary, newspaper && styles.printColumn, comic && styles.comicPanel]}>
+        <Text accessibilityRole="header" style={[styles.sectionTitle, newspaper && styles.kicker, comic && styles.comicHeading, styles.weekCentered]}>
+          This week
+        </Text>
+        {recap ? (
+          <View style={styles.weekStats}>
+            <View style={styles.weekStat}>
+              <Text style={styles.weekValue} accessibilityLabel={formatWeight(recap.training.volumeKg, unit)}>
+                {formatWeight(recap.training.volumeKg, unit, compactVolumeFormat)}
+              </Text>
+              <Text style={[styles.detail, styles.weekCentered]}>Volume</Text>
+            </View>
+            <View style={styles.weekStat}>
+              <Text style={styles.weekValue}>{countFormat.format(recap.progress.recordCount)}</Text>
+              <Text style={[styles.detail, styles.weekCentered]} accessibilityLabel="Personal records">PRs</Text>
+            </View>
+            <View style={styles.weekStat}>
+              <Text style={styles.weekValue}>{countFormat.format(recap.training.workingSets)}</Text>
+              <Text style={[styles.detail, styles.weekCentered]}>Sets</Text>
+            </View>
+          </View>
+        ) : <Text style={[styles.detail, styles.weekCentered]}>{progressFailed ? 'Couldn’t load weekly stats.' : 'Loading…'}</Text>}
+      </View>
+
       {comic ? <View style={[styles.comicPanel, splitComicPage && styles.comicSpread]}>
         {splitComicPage && <ComicSpread />}
         {storyPanels}
@@ -288,6 +314,11 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
     borderWidth: 1.5, borderColor: colors.onSurface, marginTop: 4, paddingHorizontal: 7, paddingVertical: 2,
     fontSize: 12, fontWeight: '900', fontStyle: 'italic', textTransform: 'uppercase' },
   lastWorkout: { borderRadius: 24, backgroundColor: colors.surfaceContainer, boxShadow: depth.compact },
+  weekSummary: { padding: 14, gap: 9 },
+  weekStats: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 8 },
+  weekStat: { flexGrow: 1, flexBasis: 0, minWidth: 66, alignItems: 'center', gap: 2 },
+  weekCentered: { textAlign: 'center' },
+  weekValue: { color: colors.onSurface, fontSize: 20, fontWeight: '800', fontVariant: ['tabular-nums'], textAlign: 'center' },
   printColumn: { borderRadius: 0, borderTopWidth: 2, borderBottomWidth: 1, borderColor: colors.outline, boxShadow: 'none', backgroundColor: colors.surface },
   lastRow: { minHeight: 76, flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16 },
   sectionTitle: { color: colors.onSurface, fontSize: 18, fontWeight: '800' },

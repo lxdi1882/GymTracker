@@ -13,7 +13,9 @@ import {
   checkWorkoutSet,
   elapsedWorkoutMs,
   emptyWorkoutDraft,
+  recapPinKgPerLevel,
   sameWorkoutExercises,
+  workingSetVolume,
   type Workout,
   type WorkoutCursor,
   type WorkoutDraft,
@@ -527,10 +529,15 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
     getHomeTrainingHistory: () => queued(async (): Promise<HomeTrainingHistory> => {
       const now = clock();
       const weekStart = localDay(new Date(weekBoundaries(now).start));
-      const days = await db.all<{ day: string }>(`
-        SELECT DISTINCT training_day AS day FROM workout_sessions
-        WHERE training_day >= ? AND training_day <= ? ORDER BY training_day
-      `, weekStart, localDay(now));
+      const weeklySets = await db.all<{ day: string } & ({ exerciseId: null } | {
+        exerciseId: string; reps: number; weightKg: number; bodyweightKg: number | null; pinLevel: number | null;
+      })>(`
+        SELECT s.training_day AS day, e.exercise_id AS exerciseId, e.reps, e.weight_kg AS weightKg,
+          e.bodyweight_kg AS bodyweightKg, e.pin_level AS pinLevel
+        FROM workout_sessions s
+        LEFT JOIN set_entries e ON e.session_id = s.id AND e.is_warmup = 0
+        WHERE s.training_day BETWEEN ? AND ? AND s.completed_at <= ? ORDER BY s.training_day
+      `, weekStart, localDay(now), now.toISOString());
       const latest = await db.first<Omit<NonNullable<HomeTrainingHistory['latest']>, 'routineName'> & { routineName: string | null }>(`
         SELECT s.training_day AS day, rd.routine_name AS routineName,
           (SELECT COUNT(*) FROM set_entries e WHERE e.session_id = s.id) AS totalSets,
@@ -541,10 +548,19 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
         WHERE s.completed_at <= ?
         ORDER BY s.completed_at DESC, s.id DESC LIMIT 1
       `, now.toISOString());
-      const trainingDays = days.map(({ day }) => day);
-      if (!latest) return { weekStart, trainingDays, latest };
+      const trainingDays = [...new Set(weeklySets.map(({ day }) => day))];
+      let workingSets = 0;
+      let volumeKg = 0;
+      for (const entry of weeklySets) {
+        if (entry.exerciseId === null) continue;
+        const { exerciseId, reps, weightKg, bodyweightKg, pinLevel } = entry;
+        workingSets++;
+        volumeKg += workingSetVolume(exerciseId, { reps, weightKg, bodyweightKg: bodyweightKg ?? undefined,
+          pinLevel: pinLevel ?? undefined }, recapPinKgPerLevel);
+      }
+      if (!latest) return { weekStart, trainingDays, workingSets, volumeKg, latest };
       const { routineName, ...workout } = latest;
-      return { weekStart, trainingDays, latest: { ...workout, ...(routineName ? { routineName } : {}) } };
+      return { weekStart, trainingDays, workingSets, volumeKg, latest: { ...workout, ...(routineName ? { routineName } : {}) } };
     }),
 
     getHistoryMonth: (month: string) => queued(async (): Promise<HistoryDay[]> => {

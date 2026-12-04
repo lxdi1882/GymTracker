@@ -24,6 +24,8 @@ type Destination =
   | { tab: 'settings' }
   | { tab: 'muscle-goals' }
   | { tab: 'muscle-split' }
+  | { tab: 'graphs' }
+  | { tab: 'graph-bodyweight' }
   | { tab: 'graph-exercises'; selected?: string }
   | { tab: 'history'; day?: string; workoutId?: string }
   | { tab: 'progress'; exerciseId: string; target?: LiftChartTarget };
@@ -58,6 +60,7 @@ export function useGymTrackerViewModel() {
   const [recap, setRecap] = useState<{ progress: WeeklyProgress; training: HomeTrainingHistory } | null>(null);
   const [trainingProfile, setTrainingProfile] = useState<Awaited<ReturnType<typeof loadTrainingProfile>> | null>();
   const [profile, setProfile] = useState<Awaited<ReturnType<typeof loadProfile>>>();
+  const [profileFailed, setProfileFailed] = useState(false);
   const [sessionResult, setSessionResult] = useState<Awaited<ReturnType<typeof finishRankedWorkout>> | null>(null);
   const [progressFailed, setProgressFailed] = useState(false);
   const [recapAttempt, setRecapAttempt] = useState(0);
@@ -142,7 +145,10 @@ export function useGymTrackerViewModel() {
   useEffect(() => {
     if (!loaded) return;
     let active = true;
-    void loadProfile().then((value) => { if (active) setProfile(value); }).catch(() => {});
+    setProfileFailed(false);
+    void loadProfile().then((value) => { if (active) setProfile(value); }).catch(() => {
+      if (active) setProfileFailed(true);
+    });
     return () => { active = false; };
   }, [loaded, recapAttempt]);
 
@@ -381,10 +387,12 @@ export function useGymTrackerViewModel() {
     loaded, busy, error, progressFailed, trainingPlan, trainingPlanFailed, changeGoal,
     routineGoals: !trainingPlanFailed && trainingPlan?.day === currentDay ? trainingPlan : undefined,
     retryTrainingPlan: () => setTrainingPlanAttempt((attempt) => attempt + 1),
-    profile, trainingProfile, saveProfile, sessionResult, closeSessionResult,
+    profile, profileFailed, trainingProfile, saveProfile, sessionResult, closeSessionResult,
     currentWeek, weeklyWorkouts, weeklyWorkoutsFailed, retryWeeklyWorkouts, changeWeeklyWorkoutGoal,
     openMuscleSplit: () => followLink({ tab: 'muscle-split' }),
     openMuscleGoals: () => followLink({ tab: 'muscle-goals' }),
+    openGraphs: () => followLink({ tab: 'graphs' }),
+    openBodyweightGraph: () => followLink({ tab: 'graph-bodyweight' }),
     openGraphExercises: (selected?: string) => followLink({ tab: 'graph-exercises', selected }),
     selectTab, openSettings, openWorkout, openHistory, openProgress, removeSet, finishWorkout,
     retryWorkoutLog,

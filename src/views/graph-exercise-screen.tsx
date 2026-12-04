@@ -38,14 +38,18 @@ export function GraphExerciseScreen({ catalog, selected, revision, app, onSelect
     return () => { active = false; };
   }, [attempt, revision]);
 
-  const ordered = useMemo(() => groupExerciseMachines(catalog).map(({ exercise, machines }) => ({
-    exercise,
-    machines,
-    pinned: pins.has(exercise.id),
-    sets: machines.reduce((sum, { id }) => sum + (counts?.get(id) ?? 0), 0),
-    muscles: muscleLabel(exercise),
-  })).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.sets - a.sets
-    || a.exercise.name.localeCompare(b.exercise.name) || a.exercise.id.localeCompare(b.exercise.id)), [catalog, counts, pins]);
+  const ordered = useMemo(() => {
+    if (!counts) return [];
+    const setCount = (id: string) => counts.get(id) ?? 0;
+    return groupExerciseMachines(catalog).flatMap(({ exercise, machines }) => {
+      const loggedMachines = machines.filter(({ id }) => setCount(id) > 0)
+        .sort((a, b) => setCount(b.id) - setCount(a.id));
+      if (!loggedMachines.length) return [];
+      return [{ exercise, machines: loggedMachines, pinned: pins.has(exercise.id),
+        sets: loggedMachines.reduce((sum, { id }) => sum + setCount(id), 0), muscles: muscleLabel(exercise) }];
+    }).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.sets - a.sets
+      || a.exercise.name.localeCompare(b.exercise.name) || a.exercise.id.localeCompare(b.exercise.id));
+  }, [catalog, counts, pins]);
   const matches = ordered.filter(({ machines, muscles }) => machines.some(({ name }) => matchesExerciseSearch(`${name} ${muscles}`, query)));
 
   function togglePin(id: string) {
@@ -80,34 +84,30 @@ export function GraphExerciseScreen({ catalog, selected, revision, app, onSelect
         <MotionPressable accessibilityRole="button" onPress={() => { setCounts(undefined); setAttempt((value) => value + 1); }} style={styles.message}>
           <Text style={styles.status}>Couldn’t load set counts. Tap to retry.</Text>
         </MotionPressable>
-      ) : counts ? (
-        <Text style={styles.status}>Pinned first · All-time working sets</Text>
-      ) : (
+      ) : !counts && (
         <View style={styles.loading} accessibilityState={{ busy: true }}>
           <ActivityIndicator color={colors.primary} />
           <Text style={styles.status}>Loading set counts…</Text>
         </View>
       )}
-      <FlatList
+      {counts && <FlatList
         style={styles.list}
         contentContainerStyle={styles.results}
         data={matches}
         keyExtractor={({ exercise }) => exercise.id}
         keyboardShouldPersistTaps="handled"
-        ListEmptyComponent={<Text style={styles.status}>{query.trim() ? 'No exercises match your search.' : 'No exercises available.'}</Text>}
+        ListEmptyComponent={<Text style={styles.status}>{query.trim() ? 'No logged exercises match your search.' : 'No working sets logged yet.'}</Text>}
         renderItem={({ item: { exercise, machines, sets, pinned, muscles } }) => {
-          const current = !!selected && baseExerciseId(selected) === exercise.id;
-          const last = lastMachineByExercise?.[exercise.id];
-          const bySets = [...machines].sort((a, b) => (counts?.get(b.id) ?? 0) - (counts?.get(a.id) ?? 0));
-          const recent = machines.find(({ id }) => id === last && (!counts || !sets || (counts.get(id) ?? 0) > 0));
+          const current = machines.find(({ id }) => id === selected);
+          const recent = machines.find(({ id }) => id === lastMachineByExercise?.[exercise.id]);
           const searchMatch = query.trim() && !matchesExerciseSearch(`${exercise.name} ${muscles}`, query)
-            ? bySets.find(({ name }) => matchesExerciseSearch(`${name} ${muscles}`, query)) : undefined;
-          const chartId = searchMatch?.id ?? (current ? selected : recent?.id ?? bySets[0].id);
+            ? machines.find(({ name }) => matchesExerciseSearch(`${name} ${muscles}`, query)) : undefined;
+          const chartId = (searchMatch ?? current ?? recent ?? machines[0]).id;
           return (
             <View style={[styles.row, current && styles.current]}>
               <MotionPressable
                 accessibilityRole="button"
-                accessibilityState={{ selected: current }}
+                accessibilityState={{ selected: !!current }}
                 android_ripple={{ color: colors.primaryContainer }}
                 onPress={() => onSelect(chartId)}
                 style={styles.exercise}
@@ -115,7 +115,7 @@ export function GraphExerciseScreen({ catalog, selected, revision, app, onSelect
                 <View style={styles.copy}>
                   <Text style={styles.name}>{exercise.name}</Text>
                   <Text style={styles.detail}>{muscles}</Text>
-                  {counts && <Text style={styles.detail}>{sets} {sets === 1 ? 'set' : 'sets'}</Text>}
+                  <Text style={styles.detail}>{sets} {sets === 1 ? 'set' : 'sets'}</Text>
                 </View>
                 {current && <MaterialCommunityIcons name="check" size={20} color={colors.primary} accessible={false} />}
               </MotionPressable>
@@ -133,7 +133,7 @@ export function GraphExerciseScreen({ catalog, selected, revision, app, onSelect
             </View>
           );
         }}
-      />
+      />}
     </View>
   );
 }

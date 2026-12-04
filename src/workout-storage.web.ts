@@ -9,7 +9,7 @@ import { exercises, namedMachine, type Exercise } from './exercises.ts';
 import { assessWorkout, badgesFromHistory, legacyBenchmarkVersion, profileLiftHistory, type AssessmentWorkout, type SessionAssessment, type SessionResult } from './workout-results.ts';
 import { defaultProfile, profileContext, updateProfile, type Profile, type ProfileAction } from './training-profile.ts';
 import { countWorkoutWeeks, scheduleWorkoutGoal, summarizeWeeklyWorkouts, type WeeklyWorkoutGoals } from './weekly-workouts.ts';
-import { checkWorkoutExercises, checkWorkoutSet, sameWorkoutExercises, type Workout, type WorkoutCursor, type WorkoutDraft, type WorkoutExercise, type WorkoutSet } from './workout.ts';
+import { checkWorkoutExercises, checkWorkoutSet, recapPinKgPerLevel, sameWorkoutExercises, workingSetVolume, type Workout, type WorkoutCursor, type WorkoutDraft, type WorkoutExercise, type WorkoutSet } from './workout.ts';
 
 const key = 'gym-tracker.workout-log';
 const pageSize = 30;
@@ -352,16 +352,32 @@ export async function saveWeeklyWorkoutGoal(goal: number) {
 }
 
 export async function loadHomeTrainingHistory(): Promise<HomeTrainingHistory> {
-  const { start, through } = weekBoundaries(new Date());
+  const now = new Date();
+  const { start, through } = weekBoundaries(now);
   const weekStart = trainingDay(new Date(start));
+  const today = trainingDay(now);
   const workouts = readLog().workouts.filter((workout) => workout.completedAt <= through);
-  const dates = workouts
-    .filter(({ completedAt }) => completedAt >= start)
-    .map(workoutDay);
+  const dates = new Set<string>();
+  let workingSets = 0;
+  let volumeKg = 0;
+  for (const workout of workouts) {
+    const day = workoutDay(workout);
+    if (day < weekStart || day > today) continue;
+    dates.add(day);
+    for (const { exerciseId, sets } of workout.exercises) {
+      for (const set of sets) {
+        if (set.isWarmup) continue;
+        workingSets++;
+        volumeKg += workingSetVolume(exerciseId, set, recapPinKgPerLevel);
+      }
+    }
+  }
   const last = workouts[0];
   return {
     weekStart,
-    trainingDays: [...new Set(dates)].sort(),
+    trainingDays: [...dates].sort(),
+    workingSets,
+    volumeKg,
     latest: last ? {
       day: workoutDay(last),
       totalSets: last.exercises.reduce((total, { sets }) => total + sets.length, 0),

@@ -53,6 +53,7 @@ export type StrengthRecord = WorkoutSet & {
 export type WeeklyProgress = {
   improvements: (StrengthChange & { gain: number })[];
   records: StrengthRecord[];
+  recordCount: number;
   comparedCount: number;
 };
 
@@ -86,6 +87,7 @@ export function weeklyProgress(changes: StrengthChange[], records: StrengthRecor
     })).filter(({ gain }) => gain > 0).sort((left, right) => right.gain - left.gain).slice(0, 3),
     records: [...bestRecords.values()]
       .sort((left, right) => right.completedAt.localeCompare(left.completedAt)).slice(0, 3),
+    recordCount: bestRecords.size,
     comparedCount: comparable.length,
   };
 }

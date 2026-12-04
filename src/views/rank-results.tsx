@@ -14,7 +14,7 @@ import { useWeightUnit } from '../weight-unit-context';
 import { formatWeight } from '../weight-units';
 import { createThemedStyles, newspaperSerif, themes, useTheme } from '../theme';
 import type { Comparison } from '../training-profile';
-import { formatSessionMinutes, workingVolume } from '../workout';
+import { formatSessionMinutes, recapPinKgPerLevel, workingVolume } from '../workout';
 import { ComicBurst, ComicHalftone } from './comic-art';
 import { MuscleGoalReveal } from './muscle-goal-reveal';
 import { MuscleHeatmapCard } from './muscle-heatmap-card';
@@ -22,7 +22,6 @@ import { WorkoutSetReplay, type ReplayVolume } from './workout-set-replay';
 
 const replayDelay = 330;
 const revealDelay = 1970;
-const recapPinKgPerLevel = 5;
 
 function LevelProgress({ training, newTrainingDay }: {
   training: TrainingLevel;

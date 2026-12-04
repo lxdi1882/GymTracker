@@ -8,6 +8,8 @@ import type { SessionAssessment } from './workout-results.ts';
 export type HomeTrainingHistory = {
   weekStart: string;
   trainingDays: string[];
+  workingSets: number;
+  volumeKg: number;
   latest: { day: string; totalSets: number; exerciseId: string | null; routineName?: string } | null;
 };
 
