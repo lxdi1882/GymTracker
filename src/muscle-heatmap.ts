@@ -53,7 +53,7 @@ const compoundProfiles: readonly [readonly string[], Allocation][] = [
     { quads: 60, glutes: 25, adductors: 15 }],
   [['dumbbell-bulgarian-split-squat', 'dumbbell-walking-lunge', 'dumbbell-step-up'],
     { quads: 45, glutes: 40, hamstrings: 15 }],
-  [['deadlift'], { glutes: 30, hamstrings: 25, lowerBack: 25, quads: 20 }],
+  [['deadlift'], { glutes: 27, hamstrings: 27, lowerBack: 27, quads: 19 }],
   [['sumo-deadlift'], { glutes: 30, quads: 25, adductors: 20, hamstrings: 15, lowerBack: 10 }],
   [['trap-bar-deadlift'], { quads: 35, glutes: 30, hamstrings: 20, lowerBack: 15 }],
   [['romanian-deadlift', 'dumbbell-romanian-deadlift', 'barbell-good-morning'],

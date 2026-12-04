@@ -90,6 +90,17 @@ test('two co-primary muscles each receive full credit in the weekly map', () => 
   ]);
 });
 
+test('conventional deadlifts give full heatmap credit to glutes, hamstrings, and lower back', () => {
+  const counts = workoutHeatmapCounts([{ exerciseId: 'deadlift', sets: [
+    { weightKg: 60, reps: 5, isWarmup: true }, { weightKg: 100, reps: 5 },
+  ] }]);
+  const { total, regions } = muscleHeatmap(counts, exercises, 'full-primary');
+  assert.equal(total, 1);
+  assert.deepEqual(regions.map(({ region, sets }) => [region, sets]), [
+    ['glutes', 1], ['hamstrings', 1], ['lowerBack', 1], ['forearms', 0.25], ['quads', 0.19],
+  ]);
+});
+
 test('weekly grip work adds fractional forearm credit alongside direct forearm work', () => {
   const counts = [
     { exerciseId: 'pull-up', workingSets: 3 },
