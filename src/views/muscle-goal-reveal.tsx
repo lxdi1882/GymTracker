@@ -13,6 +13,7 @@ export const sweepSpring = { stiffness: 380, damping: 31.2, mass: 1 };
 const landingSpring = { stiffness: 800, damping: 33.9, mass: 1 };
 const ringStagger = 165;
 const ringFillDuration = 280;
+const recapScrollLeadIn = 320;
 
 function makeRing() {
   const segments = 128;
@@ -104,7 +105,7 @@ function GoalRing({ gain, index, active, last, fontScale, card, getScrollView, o
       useNativeDriver: nativeMotion, isInteraction: false,
     });
     const startFill = (scrolled: boolean) => {
-      const delay = index === 0 ? 220 : scrolled ? 90 : 0;
+      const delay = index === 0 ? (scrolled ? recapScrollLeadIn : 220) : scrolled ? 90 : 0;
       fill = Animated.timing(sweep, {
         toValue: 1, delay, duration: ringFillDuration, easing: motion.enter,
         useNativeDriver: false, isInteraction: false,
@@ -122,7 +123,7 @@ function GoalRing({ gain, index, active, last, fontScale, card, getScrollView, o
     const anchor = index === 0 ? card.current : tile.current;
     if (scroll && anchor) {
       revealScrollAnchor(scroll, anchor, {
-        alignStart: index === 0, animated: false, isCurrent: () => current, onReady: startFill,
+        alignStart: index === 0, animated: true, isCurrent: () => current, onReady: startFill,
       });
     } else startFill(false);
     return () => {
