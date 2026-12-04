@@ -13,6 +13,7 @@ import { describeBadgeTarget, describeHighlight, describeSessionGrade, describeW
 import { useWeightUnit } from '../weight-unit-context';
 import { formatWeight } from '../weight-units';
 import { createThemedStyles, newspaperSerif, themes, useTheme } from '../theme';
+import type { Comparison } from '../training-profile';
 import { formatSessionMinutes, workingVolume } from '../workout';
 import { ComicBurst, ComicHalftone } from './comic-art';
 import { MuscleGoalReveal } from './muscle-goal-reveal';
@@ -196,9 +197,10 @@ function ResultVolume({ label, progress, total, style }: {
   );
 }
 
-export function SessionResults({ result, catalog, workoutHeatmapFullColorSets, onClose, onHistory }: {
+export function SessionResults({ result, catalog, profileSex, workoutHeatmapFullColorSets, onClose, onHistory }: {
   result: SessionResult;
   catalog: Exercise[];
+  profileSex?: Comparison['sex'];
   workoutHeatmapFullColorSets: WorkoutHeatmapFullColorSets;
   onClose: () => void;
   onHistory: () => void;
@@ -336,7 +338,7 @@ export function SessionResults({ result, catalog, workoutHeatmapFullColorSets, o
                   getScrollView={getScrollView} onComplete={setGoalsRevealed} />
               )}
               <MuscleHeatmapCard title="Muscles worked" counts={heatmapCounts} catalog={catalog} getScrollView={getScrollView}
-                fullColorSets={workoutHeatmapFullColorSets} empty="No working sets in this workout." />
+                profileSex={profileSex} fullColorSets={workoutHeatmapFullColorSets} empty="No working sets in this workout." />
               {(supportingHeadline || supportingHighlights.length > 0 || result.baselines.length > 0) && <AfterVolume>
                 {supportingHeadline && <Text accessibilityRole="header" style={styles.strong}>{supportingHeadline}</Text>}
                 {featuredBadge && <Text style={styles.meta}>{name(featuredBadge.exerciseId)}

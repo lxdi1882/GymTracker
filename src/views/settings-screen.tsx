@@ -3,12 +3,13 @@ import { useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { themeChoices, type ThemeChoice, type WorkoutHeatmapFullColorSets } from '../app-preferences';
-import { MotionPressable } from '../motion';
+import { Disclosure, MotionPressable } from '../motion';
 import { createThemedStyles, themes, useTheme } from '../theme';
 import type { Muscle, PlanContext } from '../training-plan';
 import type { Profile, ProfileAction } from '../training-profile';
 import type { useAppPreferences } from '../view-models/use-app-preferences';
 import { maxWeeklyWorkoutGoal, type WeeklyWorkouts } from '../weekly-workouts';
+import { muscleMapLicense } from './muscle-heatmap-anatomy';
 import { MuscleGoalSettings } from './training-plan-ui';
 
 const themeOptions = themeChoices.map((choice) => ({
@@ -285,6 +286,7 @@ export function SettingsScreen({ app, profile, onProfileChange, onRetryProfile, 
   const styles = useStyles();
   const [savingHaptics, setSavingHaptics] = useState(false);
   const [hapticError, setHapticError] = useState('');
+  const [showHeatmapLicense, setShowHeatmapLicense] = useState(false);
   const pendingHaptics = useRef(false);
   const { preferences, ready, loading, saving, error, retry, change } = app;
   const disabled = !ready || saving;
@@ -337,6 +339,13 @@ export function SettingsScreen({ app, profile, onProfileChange, onRetryProfile, 
             <Choices label="Sets for full heatmap color" options={heatmapOptions}
               value={preferences.workoutHeatmapFullColorSets} disabled={disabled}
               onChange={(workoutHeatmapFullColorSets) => void change({ workoutHeatmapFullColorSets })} />
+            <MotionPressable accessibilityRole="button" accessibilityState={{ expanded: showHeatmapLicense }}
+              onPress={() => setShowHeatmapLicense((open) => !open)} style={styles.option}>
+              <Text style={styles.label}>MuscleMap license</Text>
+            </MotionPressable>
+            <Disclosure open={showHeatmapLicense}>
+              <Text selectable style={styles.description}>{muscleMapLicense}</Text>
+            </Disclosure>
           </View>
         </>
       )}

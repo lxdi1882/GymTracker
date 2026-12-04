@@ -37,6 +37,18 @@ test('bodyweight sets count without a load and warm-ups contribute nothing', () 
   ]);
 });
 
+test('chair knee raises and lying leg raises credit hip flexors from working sets', () => {
+  const counts = workoutHeatmapCounts([
+    { exerciseId: 'captains-chair-knee-raise', sets: [{ reps: 12, weightKg: 0 }, { reps: 8, weightKg: 0, isWarmup: true }] },
+    { exerciseId: 'lying-leg-raise', sets: [{ reps: 15, weightKg: 0 }] },
+    { exerciseId: 'barbell-hip-thrust', sets: [{ reps: 10, weightKg: 40 }] },
+  ]);
+  const { regions } = muscleHeatmap(counts, exercises, 'full-primary');
+  assert.deepEqual(regions.find(({ region }) => region === 'hipFlexors')?.lifts.map(({ id, sets }) => [id, sets]), [
+    ['lying-leg-raise', 1], ['captains-chair-knee-raise', 0.4],
+  ]);
+});
+
 test('custom targets map to their catalog muscle and unknown targets remain visible', () => {
   const custom = { id: 'custom-1', name: 'Custom raise', muscleGroup: 'Shoulders', subTarget: 'Lateral delts', isDefault: false };
   const missing = { id: 'custom-2', name: 'Imported exercise', muscleGroup: '', subTarget: '', isDefault: false };

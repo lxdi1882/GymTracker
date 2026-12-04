@@ -453,7 +453,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
             />
           )}
           {sessionResult && (
-            <SessionResults result={sessionResult} catalog={catalog}
+            <SessionResults result={sessionResult} catalog={catalog} profileSex={profile?.comparison?.sex}
               workoutHeatmapFullColorSets={workoutHeatmapFullColorSets}
               onClose={() => closeSessionResult(false)} onHistory={() => closeSessionResult(true)} />
           )}

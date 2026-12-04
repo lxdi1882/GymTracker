@@ -98,8 +98,8 @@ export async function initialize(db: Sqlite) {
   // Keep the previous table intact. The schema version makes the backfill one-time.
   await inTransaction(db, async () => {
     const version = await db.first<{ user_version: number }>('PRAGMA user_version');
-    if (version?.user_version === 11) return;
-    if (!version || ![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].includes(version.user_version)) {
+    if (version?.user_version === 12) return;
+    if (!version || ![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].includes(version.user_version)) {
       throw new Error('Unsupported gym tracker database version.');
     }
 
@@ -170,7 +170,7 @@ export async function initialize(db: Sqlite) {
         routine_id TEXT, routine_name TEXT, note TEXT
       ) WITHOUT ROWID;
     `);
-    if (version.user_version > 0 && version.user_version < 9) {
+    if (version.user_version > 0) {
       await db.run(`
         INSERT OR IGNORE INTO exercises (id, name, muscle_group, sub_target, is_default)
         SELECT json_extract(value, '$.id'), json_extract(value, '$.name'),
@@ -189,7 +189,7 @@ export async function initialize(db: Sqlite) {
         session_id TEXT PRIMARY KEY REFERENCES workout_sessions (id) ON DELETE CASCADE,
         detail TEXT NOT NULL CHECK (json_valid(detail))
       ) WITHOUT ROWID;
-      PRAGMA user_version = 11;
+      PRAGMA user_version = 12;
     `);
   });
 }

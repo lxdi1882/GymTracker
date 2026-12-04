@@ -210,6 +210,7 @@ export function HomeScreen({ draft, profile, trainingLevel, weeklyWorkouts, onPr
       </View>
 
       <MuscleHeatmapCard title="Muscle heatmap" getScrollView={getScrollView} compact catalog={catalog} counts={heatmap.result.data}
+        profileSex={profile?.comparison?.sex}
         weekly={heatmap.range === 'week'} fullColorSets={workoutHeatmapFullColorSets}
         empty={heatmap.result.error ? 'Couldn’t load working sets.'
           : !heatmap.result.data ? 'Loading working sets…'

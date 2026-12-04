@@ -99,7 +99,7 @@ test('migrates existing phone history and drafts once across SQLite restarts', a
     assert.deepEqual(workouts.map(({ id }) => id), ['old-draft', 'old-session']);
     assert.deepEqual(draft, []);
     assert.equal(reopened.prepare('SELECT COUNT(*) AS n FROM workouts').get().n, 2);
-    assert.equal(reopened.prepare('PRAGMA user_version').get().user_version, 11);
+    assert.equal(reopened.prepare('PRAGMA user_version').get().user_version, 12);
   } finally {
     reopened.close();
   }
@@ -780,6 +780,24 @@ test('the v8 catalog migration preserves custom names, saved routines, workout h
   assert.deepEqual(activeRoutine.routine, routine);
   assert.deepEqual(routines, [routine]);
   assert.equal((await upgraded.getWorkout(workout.id)).exercises[0].exerciseId, custom.id);
+});
+
+test('an existing v11 catalog gains the new leg and knee raises without clearing its draft', async (t) => {
+  const { db, sql, store } = await sandbox(t);
+  const ids = ['captains-chair-knee-raise', 'lying-leg-raise'];
+  for (const id of ids) db.prepare('DELETE FROM exercises WHERE id = ?').run(id);
+  db.exec('PRAGMA user_version = 11');
+  await store.addSet(squat, set(40));
+
+  const upgraded = await createWorkoutRepository(sql);
+  const { catalog, draft } = await upgraded.loadWorkoutContext();
+  assert.deepEqual(catalog.filter(({ id }) => ids.includes(id)).map(({ id, isDefault }) => [id, isDefault]),
+    ids.map((id) => [id, true]));
+  assert.deepEqual(draft, [{ exerciseId: squat, sets: [set(40)] }]);
+  await upgraded.addSet('lying-leg-raise', set(0, 15));
+  assert.deepEqual((await upgraded.loadWorkoutContext()).draft[1], {
+    exerciseId: 'lying-leg-raise', sets: [set(0, 15)],
+  });
 });
 
 test('normal routine restoration uses saved targets after a deload and freezes the workout plan across edits', async (t) => {

@@ -239,7 +239,7 @@ function EditProfile({ profile, onChange, onDone }: {
       <Text style={styles.body}>Bodyweight ({unit})</Text>
       <FocusInput accessibilityLabel={`Profile bodyweight (${unit})`} value={weight} onChangeText={setWeight} editable={!pending}
         keyboardType="decimal-pad" focusColor={colors.primary} style={styles.input} />
-      <Text style={styles.body}>Optional comparison group for strength ranks</Text>
+      <Text style={styles.body}>Optional comparison group for strength ranks and muscle map</Text>
       <View style={styles.actions}>
         {(['female', 'male'] as const).map((group) => <Option key={group} label={group === 'female' ? 'Female' : 'Male'}
           selected={sex === group} disabled={pending} onPress={() => setSex(group)} />)}

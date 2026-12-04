@@ -63,7 +63,8 @@ const compoundProfiles: readonly [readonly string[], Allocation][] = [
     { frontDelts: 45, sideDelts: 25, triceps: 25, upperBack: 5 }],
   [['landmine-press'], { frontDelts: 50, triceps: 30, chest: 20 }],
   [['cable-face-pull'], { rearDelts: 60, upperBack: 40 }],
-  [['hanging-leg-raise', 'hanging-knee-raise'], { abs: 60, hipFlexors: 40 }],
+  [['hanging-leg-raise', 'hanging-knee-raise', 'captains-chair-knee-raise'], { abs: 60, hipFlexors: 40 }],
+  [['lying-leg-raise'], { hipFlexors: 60, abs: 40 }],
   [['ab-wheel-rollout'], { abs: 80, lats: 20 }],
 ];
 

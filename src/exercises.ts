@@ -87,6 +87,8 @@ const addedExerciseDefinitions: [id: string, name: string, muscleGroup: string, 
   ["dumbbell-wrist-curl", "Dumbbell Wrist Curl", "Arms", "Forearms", "per-hand"],
   ["dumbbell-reverse-wrist-curl", "Dumbbell Reverse Wrist Curl", "Arms", "Forearms", "per-hand"],
   ["hanging-leg-raise", "Hanging Leg Raise", "Core", "Abs", "reps-only"],
+  ["captains-chair-knee-raise", "Captain's Chair Knee Raise", "Core", "Abs", "reps-only"],
+  ["lying-leg-raise", "Lying Leg Raise", "Core", "Hip Flexors", "reps-only"],
   ["reverse-crunch", "Reverse Crunch", "Core", "Abs", "reps-only"],
   ["ab-wheel-rollout", "Ab Wheel Rollout", "Core", "Abs", "reps-only"],
 ];

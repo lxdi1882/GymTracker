@@ -1,23 +1,21 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { useContext, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View, useWindowDimensions, type ScrollView } from 'react-native';
-import Svg, { G, Path } from 'react-native-svg';
+import { Fragment, useContext, useMemo, useRef, useState, type ComponentRef, type KeyboardEvent, type ReactNode } from 'react';
+import { Platform, StyleSheet, Text, View, useWindowDimensions, type ScrollView } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 
 import type { WorkoutHeatmapFullColorSets } from '../app-preferences';
 import type { Exercise } from '../exercises';
 import { Disclosure, MotionPressable, ReducedMotion, Reveal } from '../motion';
 import { heatmapOpacity, heatmapProgress, heatmapRegions, muscleHeatmap, weeklyHeatmapSetTarget, type HeatmapCounts, type HeatmapRegion } from '../muscle-heatmap';
 import { createThemedStyles, themes, useTheme } from '../theme';
+import type { Comparison } from '../training-profile';
 
 import { bodyViews } from './muscle-heatmap-anatomy';
 import { revealScrollAnchor } from './scroll-view-anchor';
 
 const bodySides = ['Front', 'Back'] as const;
 type BodySide = (typeof bodySides)[number];
-// Extend small targets into the blank space beside the figure. Painted muscle shapes
-// sit above these paths, so each adjacent muscle keeps its own touch area.
-const shoulderTouchArea = 'M-12 16 H34 V40 L31 49 L28 60 H-12Z';
-const calfTouchArea = 'M23 144 L44 144 L43 176 H24Z';
+type BodyModel = keyof typeof bodyViews;
 
 const sideOptions = bodySides.map((side) => ({ value: side, label: side, accessibilityLabel: `${side} view` }));
 
@@ -59,7 +57,8 @@ function heatmapFill(sets: number, colorLimit: number, colors: ReturnType<typeof
   };
 }
 
-function BodyDiagram({ side, creditedSets, colorLimit, selected, onSelect, height, single }: {
+function BodyDiagram({ model, side, creditedSets, colorLimit, selected, onSelect, height, single }: {
+  model: BodyModel;
   side: BodySide;
   creditedSets: ReadonlyMap<HeatmapRegion, number>;
   colorLimit: number;
@@ -70,51 +69,74 @@ function BodyDiagram({ side, creditedSets, colorLimit, selected, onSelect, heigh
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
-  const drawing = bodyViews[side];
+  const drawing = bodyViews[model][side];
+  const web = Platform.OS === 'web';
+  const mapLabel = `${model} ${side.toLowerCase()} muscle map`;
+  const decorative = web ? { 'aria-hidden': true } : undefined;
+  const selectionIndex = drawing.regions.findIndex(([region]) => region === selected);
+  const regionLabel = (region: HeatmapRegion) => `${heatmapRegions[region]}, ${setLabel(creditedSets.get(region) ?? 0)} credited`;
+
+  function moveSelection(direction: number) {
+    const count = drawing.regions.length;
+    const next = selectionIndex < 0 ? (direction === 1 ? 0 : count - 1) : (selectionIndex + direction + count) % count;
+    onSelect(drawing.regions[next][0]);
+  }
+
   return (
-    <View style={[styles.figure, single && styles.singleFigure]} aria-hidden importantForAccessibility="no-hide-descendants">
-      <Svg width="100%" height={height} viewBox="-12 0 134 208" accessible={false}>
-        <Path d={drawing.neutral} fill={colors.outline} fillOpacity={0.78} />
-        {[false, true].map((mirrored) => (
-          <G key={String(mirrored)} transform={mirrored ? 'translate(110 0) scale(-1 1)' : undefined}>
-            <Path d={drawing.neutralPaired} fill={colors.outline} fillOpacity={0.78} />
-            {single && (
-              <>
-                <Path d={shoulderTouchArea} fill="transparent" onPress={() => onSelect('sideDelts')} />
-                {side === 'Back' && <Path d={calfTouchArea} fill="transparent" onPress={() => onSelect('calves')} />}
-              </>
-            )}
-            {drawing.regions.map(([region, path, paired]) => {
-              if (mirrored && !paired) return null;
-              const sets = creditedSets.get(region) ?? 0;
-              const fill = heatmapFill(sets, colorLimit, colors);
-              const active = selected === region;
-              const calf = region === 'calves';
-              return (
-                <G key={`${region}-${paired}`}>
-                  <Path d={path} fill={calf && sets > 0 ? colors.surfaceHigh : colors.outline}
-                    fillOpacity={calf && sets > 0 ? 1 : 0.78}
-                    stroke={calf && active ? colors.surface : undefined} strokeWidth={calf && active ? 2.6 : 0} />
-                  <Path d={path} fill={sets ? fill.color : 'transparent'} fillOpacity={fill.opacity}
-                    stroke={active ? colors.onSurface : calf && sets > 0 ? fill.color : 'transparent'}
-                    strokeOpacity={!active && calf ? fill.opacity : 1}
-                    strokeWidth={active ? 0.9 : region === 'sideDelts' ? 2 : calf ? 1 : 0}
-                    strokeLinejoin="round" onPress={() => onSelect(region)} />
-                </G>
-              );
-            })}
-          </G>
+    <View style={[styles.figure, single && styles.singleFigure]} accessible={!web}
+      accessibilityRole={web ? undefined : 'adjustable'}
+      accessibilityLabel={web ? undefined : mapLabel}
+      accessibilityValue={web ? undefined : { text: selectionIndex >= 0 ? regionLabel(drawing.regions[selectionIndex][0]) : 'Choose a muscle' }}
+      accessibilityActions={web ? undefined : [{ name: 'increment' }, { name: 'decrement' }]}
+      onAccessibilityAction={web ? undefined : ({ nativeEvent }) => {
+        moveSelection(nativeEvent.actionName === 'increment' ? 1 : -1);
+      }}>
+      <Svg width="100%" height={height} viewBox={drawing.viewBox} accessible={false}
+        {...(web ? { role: 'group', 'aria-label': mapLabel } : undefined)}>
+        <Path d={drawing.neutral} fill={colors.outline} fillOpacity={0.58} pointerEvents="none" {...decorative} />
+        {/* Exact shapes win over padded outlines and the larger targets for small regions. */}
+        {drawing.regions.map(([region, path]) => (
+          <Path key={`padding-${region}`} d={path} fill="none" stroke="transparent" strokeWidth={90}
+            strokeLinecap="round" strokeLinejoin="round" onPress={() => onSelect(region)} {...decorative} />
         ))}
+        {drawing.touchAreas.map(([region, path]) => (
+          <Path key={`target-${region}`} d={path} fill="transparent" onPress={() => onSelect(region)} {...decorative} />
+        ))}
+        {drawing.regions.map(([region, path]) => {
+          const sets = creditedSets.get(region) ?? 0;
+          const fill = heatmapFill(sets, colorLimit, colors);
+          const active = selected === region;
+          const shape = { d: path, fill: colors.outline, stroke: colors.surface, strokeWidth: 3, strokeLinejoin: 'round' as const };
+          return (
+            <Fragment key={region}>
+              {web ? (
+                <path {...shape} role="button" tabIndex={0} aria-label={regionLabel(region)} aria-pressed={active}
+                  onClick={() => onSelect(region)} onKeyDown={(event: KeyboardEvent<SVGPathElement>) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      onSelect(region);
+                    }
+                  }} />
+              ) : <Path {...shape} onPress={() => onSelect(region)} />}
+              {(sets > 0 || active) && (
+                <Path d={path} fill={sets ? fill.color : 'none'} fillOpacity={fill.opacity}
+                  stroke={active ? colors.onSurface : colors.surface} strokeWidth={active ? 6 : 3}
+                  strokeLinejoin="round" pointerEvents="none" {...decorative} />
+              )}
+            </Fragment>
+          );
+        })}
       </Svg>
       {!single && <Text style={styles.caption}>{side}</Text>}
     </View>
   );
 }
 
-export function MuscleHeatmapCard({ title, counts, catalog, compact = false, weekly = false, fullColorSets, empty, controls, onRetry, getScrollView }: {
+export function MuscleHeatmapCard({ title, counts, catalog, profileSex, compact = false, weekly = false, fullColorSets, empty, controls, onRetry, getScrollView }: {
   title: string;
   counts?: HeatmapCounts;
   catalog: Exercise[];
+  profileSex?: Comparison['sex'];
   compact?: boolean;
   weekly?: boolean;
   fullColorSets: WorkoutHeatmapFullColorSets;
@@ -127,31 +149,36 @@ export function MuscleHeatmapCard({ title, counts, catalog, compact = false, wee
   const { colors } = theme;
   const comicHomePanel = compact && theme === themes['last-rep'];
   const styles = useStyles();
-  const { width, height, fontScale } = useWindowDimensions();
-  const single = width < 480;
-  const overlayControls = single && fontScale <= 1.2;
-  const figureHeight = Math.min(compact ? 212 : 236, Math.max(176, height * 0.37));
+  const { width } = useWindowDimensions();
+  const single = width < 560;
+  const figureHeight = single ? Math.min(500, Math.max(350, width * 1.18)) : 450;
   const colorLimit = weekly ? weeklyHeatmapSetTarget : fullColorSets;
   const map = useMemo(() => counts && muscleHeatmap(counts, catalog, 'full-primary'), [counts, catalog]);
   const creditedSets = useMemo(() => new Map(map?.regions.map(({ region, sets }) => [region, sets])), [map]);
+  const [expanded, setExpanded] = useState(true);
+  const model: BodyModel = profileSex === 'female' ? 'Female' : 'Male';
   const [selected, setSelected] = useState<HeatmapRegion | null>(null);
   const [side, setSide] = useState<BodySide>('Front');
-  const [breakdownOpen, setBreakdownOpen] = useState(false);
   const reduced = useContext(ReducedMotion);
   const detailAnchor = useRef<ComponentRef<typeof View>>(null);
   const scrollRequest = useRef<symbol | null>(null);
   const detail = map?.regions.find(({ region }) => region === selected);
+  const unmapped = creditedSets.get('unmapped');
   const selectedSets = detail?.sets ?? 0;
   const showColorThreshold = weekly && selected !== null && selected !== 'unmapped';
 
   function select(region: HeatmapRegion) {
-    const other = side === 'Front' ? 'Back' : 'Front';
-    if (single && !bodyViews[side].regions.some(([key]) => key === region) && bodyViews[other].regions.some(([key]) => key === region)) {
-      setSide(other);
+    const next = selected === region ? null : region;
+    scrollRequest.current = next ? Symbol() : null;
+    setSelected(next);
+  }
+
+  function changeSide(option: BodySide) {
+    setSide(option);
+    if (selected && !bodyViews[model][option].regions.some(([region]) => region === selected)) {
+      scrollRequest.current = null;
+      setSelected(null);
     }
-    const nextSelection = selected === region ? null : region;
-    scrollRequest.current = nextSelection ? Symbol() : null;
-    setSelected(nextSelection);
   }
 
   function revealSelection() {
@@ -196,67 +223,58 @@ export function MuscleHeatmapCard({ title, counts, catalog, compact = false, wee
   return (
     <View style={[styles.card, comicHomePanel && styles.comicPanel]}>
       <View style={styles.header}>
-        <Text accessibilityRole="header" style={[styles.title, comicHomePanel && styles.comicTitle]}>{title}</Text>
-        {controls}
-      </View>
-      {onRetry && (
-        <MotionPressable accessibilityRole="button" onPress={onRetry} style={styles.row}>
-          <Text style={styles.accent}>Retry heatmap</Text>
+        <MotionPressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ expanded }}
+          style={styles.cardToggle} onPress={() => {
+            scrollRequest.current = null;
+            setExpanded((open) => !open);
+          }}>
+          <Text style={[styles.title, comicHomePanel && styles.comicTitle]}>{title}</Text>
+          <MaterialCommunityIcons name={expanded ? 'chevron-up' : 'chevron-down'} size={20}
+            color={colors.primary} accessible={false} />
         </MotionPressable>
-      )}
-      {!map?.total ? <Text style={styles.caption}>{empty}</Text> : (
-        <>
-          <View style={[styles.diagramWell, overlayControls && styles.diagramWithOverlay]}>
-            {single && (
-              <View style={[styles.sideControls, overlayControls && styles.sideControlsOverlay]}>
-                <HeatmapToggle label="Body view" options={sideOptions} value={side} onChange={(option) => {
-                  setSide(option);
-                  if (selected && !bodyViews[option].regions.some(([region]) => region === selected)) {
-                    scrollRequest.current = null;
-                    setSelected(null);
-                  }
-                }} />
-              </View>
-            )}
-            <Reveal change={`${single ? side : 'both'}:${weekly}`} distance={5} style={styles.diagrams}>
-              {(single ? [side] : bodySides).map((view) => (
-                <BodyDiagram key={view} side={view} creditedSets={creditedSets} colorLimit={colorLimit}
-                  selected={selected} onSelect={select} height={figureHeight} single={single} />
-              ))}
-            </Reveal>
-          </View>
-          {!breakdownOpen && detailCard}
-          <View style={styles.breakdown}>
-            <MotionPressable accessibilityRole="button" accessibilityState={{ expanded: breakdownOpen }} style={styles.row}
-              onPress={() => setBreakdownOpen((open) => !open)} pressCorners={[16, 12]}>
-              <Text style={[styles.accent, styles.rowCopy]}>Muscle breakdown</Text>
-              <MaterialCommunityIcons name={breakdownOpen ? 'chevron-up' : 'chevron-down'} size={19}
-                color={colors.primary} accessible={false} />
+        {expanded && controls}
+      </View>
+      {expanded && (
+        <View style={styles.cardContent}>
+          {onRetry && (
+            <MotionPressable accessibilityRole="button" onPress={onRetry} style={styles.row}>
+              <Text style={styles.accent}>Retry heatmap</Text>
             </MotionPressable>
-            <Disclosure open={breakdownOpen} spring>
-              <View style={styles.regions}>
-                {map.regions.map(({ region, sets }) => (
-                  <Pressable key={region} accessibilityRole="button"
-                    accessibilityLabel={`${heatmapRegions[region]}, ${setLabel(sets)} credited`}
-                    aria-pressed={selected === region}
-                    onPress={() => select(region)}
-                    style={({ pressed }) => [styles.row, (pressed || selected === region) && styles.rowSelected]}>
-                    <Text style={[styles.regionLabel, styles.rowCopy]}>{heatmapRegions[region]}</Text>
-                    <Text style={styles.caption}>{setLabel(sets)}</Text>
-                  </Pressable>
-                ))}
+          )}
+          {!map?.total ? <Text style={styles.caption}>{empty}</Text> : (
+            <>
+              <View style={styles.diagramWell}>
+                {single && (
+                  <View style={styles.diagramControls}>
+                    <HeatmapToggle label="Body view" options={sideOptions} value={side} onChange={changeSide} />
+                  </View>
+                )}
+                <Reveal change={`${model}:${single ? side : 'both'}:${weekly}`} distance={5} style={styles.diagrams}>
+                  {(single ? [side] : bodySides).map((view) => (
+                    <BodyDiagram key={view} model={model} side={view} creditedSets={creditedSets} colorLimit={colorLimit}
+                      selected={selected} onSelect={select} height={figureHeight} single={single} />
+                  ))}
+                </Reveal>
               </View>
-            </Disclosure>
-          </View>
-          {breakdownOpen && detailCard}
-        </>
+              {!!unmapped && (
+                <MotionPressable accessibilityRole="button" accessibilityState={{ expanded: selected === 'unmapped' }}
+                  onPress={() => select('unmapped')} style={styles.row}>
+                  <Text style={styles.accent}>Unmapped · {setLabel(unmapped)}</Text>
+                </MotionPressable>
+              )}
+              {detailCard}
+            </>
+          )}
+        </View>
       )}
     </View>
   );
 }
 
 const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
-  card: { borderRadius: 24, padding: 14, gap: 7, backgroundColor: colors.surfaceContainer, boxShadow: depth.compact },
+  card: { borderRadius: 24, paddingHorizontal: 14, paddingVertical: 6, backgroundColor: colors.surfaceContainer, boxShadow: depth.compact },
+  cardContent: { gap: 7, paddingBottom: 8 },
+  cardToggle: { flexGrow: 1, flexShrink: 1, minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 7 },
   comicPanel: { borderRadius: 2, borderWidth: 2, borderColor: colors.onSurface, boxShadow: 'none' },
   comicTitle: { fontStyle: 'italic', fontWeight: '900', textTransform: 'uppercase' },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', columnGap: 8 },
@@ -272,19 +290,12 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   segmentLabel: { color: colors.onSurfaceVariant, fontSize: 12, textAlign: 'center', fontWeight: '600' },
   segmentLabelSelected: { color: colors.onPrimaryContainer, fontWeight: '800' },
   diagramWell: { borderRadius: 20, padding: 5, backgroundColor: colors.surface, boxShadow: depth.recessed },
-  diagramWithOverlay: { paddingTop: 18 },
+  diagramControls: { alignItems: 'flex-end', paddingHorizontal: 5 },
   diagrams: { flexDirection: 'row', justifyContent: 'center', gap: 10 },
-  figure: { flex: 1, maxWidth: 172, alignItems: 'center', gap: 2 },
-  singleFigure: { maxWidth: 150 },
-  sideControls: { alignItems: 'flex-end', paddingHorizontal: 5 },
-  sideControlsOverlay: { position: 'absolute', zIndex: 1, top: 2, end: 6, paddingHorizontal: 0 },
-  breakdown: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.outlineVariant },
-  regions: { borderRadius: 16, backgroundColor: colors.surfaceHigh, boxShadow: depth.recessed, paddingHorizontal: 6, paddingVertical: 2 },
+  figure: { flex: 1, maxWidth: 300, alignItems: 'center', gap: 2 },
+  singleFigure: { maxWidth: 340 },
   row: { minHeight: 48, flexDirection: 'row', gap: 7, alignItems: 'center', paddingHorizontal: 8, paddingVertical: 4 },
-  rowSelected: { borderRadius: 12, backgroundColor: colors.primaryContainer },
-  rowCopy: { flex: 1, minWidth: 0 },
   accent: { color: colors.primary, fontSize: 13, fontWeight: '800' },
-  regionLabel: { fontSize: 13, fontWeight: '700', color: colors.onSurface },
   detail: { borderRadius: 12, padding: 9, gap: 4, backgroundColor: colors.surfaceContainer, boxShadow: depth.recessed },
   detailTitle: { fontSize: 13, fontWeight: '800', color: colors.onSurface },
 }));
