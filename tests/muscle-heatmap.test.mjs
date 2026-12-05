@@ -132,14 +132,14 @@ test('short heatmaps reach full color at the selected set count', () => {
   assert.equal(heatmapProgress(4, 3), 1);
 });
 
-test('one credited set always renders at ten percent opacity', () => {
+test('any credited sets show a soft fill and opacity increases to full color', () => {
   for (const cap of [2, 3, weeklyHeatmapSetTarget]) {
     assert.equal(heatmapOpacity(0, cap), 0);
-    assert.equal(heatmapOpacity(0.5, cap), 0.05);
-    assert.equal(heatmapOpacity(1, cap), 0.1);
+    assert.ok(heatmapOpacity(0.01, cap) >= 0.18);
+    assert.ok(heatmapOpacity(0.5, cap) < heatmapOpacity(1, cap));
+    assert.equal(heatmapOpacity(1, cap), 0.28);
+    assert.ok(heatmapOpacity(1.5, cap) > heatmapOpacity(1, cap));
     assert.equal(heatmapOpacity(cap, cap), 1);
     assert.equal(heatmapOpacity(cap + 1, cap), 1);
   }
-  assert.equal(heatmapOpacity(2, 3), 0.55);
-  assert.equal(heatmapOpacity(5, weeklyHeatmapSetTarget), 0.5);
 });

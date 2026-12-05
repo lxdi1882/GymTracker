@@ -111,8 +111,10 @@ export function heatmapProgress(sets: number, fullColorSets: number) {
 }
 
 export function heatmapOpacity(sets: number, fullColorSets: number) {
-  const oneSetOpacity = 0.1;
-  if (sets <= 1) return sets * oneSetOpacity;
+  if (sets <= 0) return 0;
+  const minimumOpacity = 0.18;
+  const oneSetOpacity = 0.28;
+  if (sets <= 1) return minimumOpacity + (oneSetOpacity - minimumOpacity) * sets;
   return oneSetOpacity + (1 - oneSetOpacity) * heatmapProgress(sets - 1, fullColorSets - 1);
 }
 
