@@ -4,6 +4,7 @@ import test from 'node:test';
 import { changeProfile, discardRoutine, loadProfile, addWorkoutSet, logTimedSet, removeDraftSet, loadWorkoutContext, deleteHistoryWorkout, updateHistoryWorkout, finishDraft, finishRankedWorkout, loadTrainingPlan, loadTrainingProfile, saveMuscleGoal, startRoutine, loadHistoryDay, loadHistoryMonth, loadHistoryWorkout, loadWorkoutLog, loadWorkoutPage, removeWorkoutSet } from '../src/workout-storage.web.ts';
 import { loadAppPreferences, saveAppPreferences, loadHistoryMonthOverview, loadLiftPerformance, loadLiftRecords, saveNamedMachine, loadWeeklyWorkouts, loadWorkingSetCounts, saveWeeklyWorkoutGoal } from '../src/workout-storage.web.ts';
 import { isRestDay } from '../src/weekly-workouts.ts';
+import { deleteRoutine, saveRoutine } from '../src/workout-storage.web.ts';
 
 test('browser preview preserves old local history and keeps logging after switching storage on Android', async () => {
   const key = 'gym-tracker.workout-log';
@@ -231,6 +232,33 @@ test('browser discards a populated routine draft and preserves profile, routines
   assert.deepEqual(after.routines, before.routines);
   assert.equal((await loadProfile()).haptics, false);
   assert.deepEqual((await loadWorkoutLog()).workouts.map(({ id }) => id), [saved.id]);
+});
+
+test('browser deletes only the selected routine and keeps its completed workout', async (t) => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) },
+  });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+    else delete globalThis.localStorage;
+  });
+
+  const exerciseId = 'barbell-squat';
+  const routine = { id: 'squat-day', name: 'Squat day', lifts: [{ exerciseId, setCount: 1 }] };
+  const other = { ...routine, id: 'other-squat-day' };
+  await saveRoutine(routine);
+  await saveRoutine(other);
+  await startRoutine(routine);
+  await logTimedSet(exerciseId, { weightKg: 60, reps: 5, routineSlot: 0 });
+  const { workout } = await finishRankedWorkout({ note: 'Paused reps.' });
+  const history = await loadHistoryWorkout(workout.id);
+
+  assert.deepEqual(await deleteRoutine(routine.id), [other]);
+  assert.deepEqual((await loadWorkoutContext()).routines, [other]);
+  assert.deepEqual(await loadHistoryWorkout(workout.id), history);
 });
 
 test('browser keeps named machine targets, pin records, and weighted history independent', async (t) => {

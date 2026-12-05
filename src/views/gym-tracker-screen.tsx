@@ -18,7 +18,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, Image as SvgImage, Pattern, Rect } from 'react-native-svg';
 
 import { MotionPressable, ReducedMotion, motion, nativeMotion } from '../motion';
@@ -31,6 +31,7 @@ import { BodyweightGraphScreen, GraphsScreen } from './graphs-screen';
 import { HistoryScreen } from './history-screen';
 import { MuscleSplitScreen } from './muscle-split-screen';
 import { ProfileScreen } from './profile-screen';
+import { ProfileHero } from './profile-showcase';
 import { SettingsScreen } from './settings-screen';
 import { WeeklyMuscleGoalsScreen } from './training-plan-ui';
 import { ProgressScreen } from './progress-screen';
@@ -54,6 +55,7 @@ const titles = { home: 'Home', workout: 'Workout', 'muscle-split': 'Muscle split
 const hiddenScene = Platform.OS === 'web' ? { opacity: 0, visibility: 'hidden' as const } : { opacity: 0 };
 const paperGrain = require('../../assets/paper-grain.png');
 const paperGrainTileSize = 192;
+const shellMaxWidth = 600;
 
 function PaperGrain() {
   return (
@@ -86,7 +88,9 @@ export function GymTrackerScreen() {
   return (
     <ThemeContext.Provider value={themes[activeTheme]}>
       <WeightUnitContext.Provider value={weightUnit}>
-        <GymTrackerContent app={app} />
+        <SafeAreaProvider>
+          <GymTrackerContent app={app} />
+        </SafeAreaProvider>
       </WeightUnitContext.Provider>
     </ThemeContext.Provider>
   );
@@ -106,9 +110,15 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
     selectTab, openSettings, openWorkout, openHistory, openProgress, openGraphs, openGraphExercises, openBodyweightGraph, openMuscleSplit, openMuscleGoals, removeSet, finishWorkout,
     retryWorkoutLog, retryProgress,
     routines, activeRoutine, routinePicker, beginRoutine, saveRoutineTemplate, addRoutineLift, swapRoutineLift, addNamedMachine, addRoutineSlot, logRoutineSlot, discardWorkout,
-    closeRoutinePicker, startEmptyWorkout,
+    deleteRoutineTemplate, closeRoutinePicker, startEmptyWorkout,
   } = useGymTrackerViewModel();
   const { width, fontScale } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const profileTopInset = width <= shellMaxWidth && !error ? insets.top : 0;
+  const profileAtStatusBar = tab === 'profile' && profileTopInset > 0;
+  const profileCoverHeight = useRef(0);
+  const [scrolledProfileKey, setScrolledProfileKey] = useState<number>();
+  const coverAtStatusBar = profileAtStatusBar && scrolledProfileKey !== activeRoute.key;
   const compactHeader = width < 370 || fontScale >= 1.5;
   const editor = useRoutineSetInput(activeRoutine?.startedAt, draft, activeRoutine?.bodyweightKg);
   const machineLoad: MachineLoadPreferences = {
@@ -239,247 +249,255 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
   const restSince = lastTimed?.set.loggedAtMs ?? null;
 
   return (
-    <ReducedMotion.Provider value={reduceMotion}>
-      <SafeAreaProvider>
-        <SafeAreaView edges={tab === 'settings' ? ['top', 'left', 'right', 'bottom'] : ['top', 'left', 'right']} style={styles.screen}>
-          <StatusBar style={colors.statusBar} />
-          {Platform.OS === 'android' && <NavigationBar style={colors.statusBar} />}
-          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.layout}>
-            <View style={styles.shell}>
-              {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-              <Animated.View style={[styles.layout, { opacity: screenOpacity, transform: [{ translateX: screenOffset }] }]}>
-                {routes.map((route, index) => {
-                  const visible = route.key === activeRoute.key;
-                  const parentTab = routes[index - 1]?.tab;
-                  const workoutRoute = route.tab === 'workout' && loaded;
-                  const heading = route.tab !== 'home' && (
-                    <View style={[styles.topBar, workoutRoute && compactHeader && styles.compactTopBar]}>
-                      {parentTab && (
-                        <MotionPressable accessibilityRole="button" accessibilityLabel={`Back to ${titles[parentTab]}`}
-                          onPress={closeRoute} style={styles.headerButton}>
-                          <View style={styles.headerButtonFace}>
-                            <MaterialCommunityIcons name={I18nManager.isRTL ? 'arrow-right' : 'arrow-left'} size={19}
-                              color={colors.primary} accessible={false} aria-hidden />
+    <SafeAreaView edges={profileAtStatusBar ? ['left', 'right']
+      : tab === 'settings' ? ['top', 'left', 'right', 'bottom'] : ['top', 'left', 'right']} style={styles.screen}>
+      <ReducedMotion.Provider value={reduceMotion}>
+        <StatusBar style={coverAtStatusBar ? 'light' : colors.statusBar} />
+        {Platform.OS === 'android' && <NavigationBar style={colors.statusBar} />}
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.layout}>
+          <View style={styles.shell}>
+            {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+            <Animated.View style={[styles.layout, { opacity: screenOpacity, transform: [{ translateX: screenOffset }] }]}>
+              {routes.map((route, index) => {
+                const visible = route.key === activeRoute.key;
+                const parentTab = routes[index - 1]?.tab;
+                const workoutRoute = route.tab === 'workout' && loaded;
+                const heading = route.tab !== 'home' && route.tab !== 'profile' && (
+                  <View style={[styles.topBar, workoutRoute && compactHeader && styles.compactTopBar]}>
+                    {parentTab && (
+                      <MotionPressable accessibilityRole="button" accessibilityLabel={`Back to ${titles[parentTab]}`}
+                        onPress={closeRoute} style={styles.headerButton}>
+                        <View style={styles.headerButtonFace}>
+                          <MaterialCommunityIcons name={I18nManager.isRTL ? 'arrow-right' : 'arrow-left'} size={19}
+                            color={colors.primary} accessible={false} aria-hidden />
+                        </View>
+                      </MotionPressable>
+                    )}
+                    <Text accessibilityRole="header" style={[styles.appTitle, (isPaper || isNewspaper) && styles.serifTitle,
+                      workoutRoute && compactHeader && styles.compactTitle]}>
+                      {titles[route.tab]}
+                    </Text>
+                    {workoutRoute && totalSets > 0 && (
+                      <MotionPressable accessibilityRole="button" accessibilityLabel="Finish workout" disabled={busy}
+                        onPress={() => { editor.close(); setWorkoutExit('save'); }} style={styles.finishWorkout}>
+                        <MaterialCommunityIcons name="check" size={18} color={colors.primary} accessible={false} />
+                        <Text style={styles.accent}>{compactHeader ? 'Finish' : 'Finish workout'}</Text>
+                      </MotionPressable>
+                    )}
+                  </View>
+                );
+                return (
+                  <Animated.View key={route.key} style={[StyleSheet.absoluteFill, !visible && hiddenScene,
+                    route.tab === 'muscle-goals' && visible && {
+                      opacity: goalsExit.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 0.85, 0] }),
+                      transform: [
+                        { translateY: goalsExit.interpolate({ inputRange: [0, 1], outputRange: [0, 54] }) },
+                        { scale: goalsExit.interpolate({ inputRange: [0, 1], outputRange: [1, 0.91] }) },
+                      ],
+                    }]}
+                    pointerEvents={visible ? 'auto' : 'none'}
+                    aria-hidden={!visible} accessibilityElementsHidden={!visible}
+                    importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}>
+                    {route.tab === 'graph-exercises' ? (
+                      <GraphExerciseScreen
+                        heading={heading}
+                        catalog={catalog}
+                        selected={route.selected}
+                        revision={historyRevision}
+                        app={app}
+                        onSelect={chooseProgressExercise}
+                      />
+                    ) : <ScrollView ref={(view) => {
+                      if (view) scrollViews.current.set(route.key, view);
+                      else scrollViews.current.delete(route.key);
+                    }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={route.tab !== 'workout'}
+                      onLayout={route.tab === 'workout' && visible ? ({ nativeEvent }) => {
+                        workoutScroll.current.height = nativeEvent.layout.height;
+                      } : undefined}
+                      automaticallyAdjustContentInsets={route.tab === 'profile' ? false : undefined}
+                      onScroll={route.tab === 'workout' && visible ? ({ nativeEvent }) => {
+                        workoutScroll.current.offset = nativeEvent.contentOffset.y;
+                      } : route.tab === 'profile' && visible && profileAtStatusBar ? ({ nativeEvent }) => {
+                      const beyondCover = profileCoverHeight.current > 0
+                        && nativeEvent.contentOffset.y >= profileCoverHeight.current - profileTopInset;
+                        setScrolledProfileKey(beyondCover ? route.key : undefined);
+                      } : undefined}
+                      scrollEventThrottle={16}
+                      contentContainerStyle={[styles.content, route.tab === 'workout' && styles.workoutContent,
+                        route.tab === 'profile' && styles.profileContent]}>
+                      {heading}
+                      {workoutRoute && visible && !keyboardOpen && (
+                        <WorkoutTimers draft={activeRoutine && !totalSets ? { ...draftState, runningSinceMs: activeRoutine.startedAt } : draftState}
+                          totalSets={totalSets} restSince={restSince} onOpen={() => setShowLog(true)} />
+                      )}
+                      {route.tab === 'settings' ? (
+                        <SettingsScreen app={app} profile={profile} onProfileChange={saveProfile} onRetryProfile={retryProgress}
+                          trainingPlan={trainingPlan} trainingPlanFailed={trainingPlanFailed}
+                          weeklyWorkouts={weeklyWorkouts} weeklyWorkoutsFailed={weeklyWorkoutsFailed}
+                          onRetryWeeklyWorkouts={retryWeeklyWorkouts} onWeeklyWorkoutGoal={changeWeeklyWorkoutGoal}
+                          onRetryTrainingPlan={retryTrainingPlan} onGoal={changeGoal} />
+                      ) : route.tab === 'profile' ? (
+                        <>
+                          <ProfileHero profile={profile} training={trainingProfile?.training} topInset={profileTopInset}
+                            onSettings={openSettings} onLayout={({ nativeEvent }) => {
+                              profileCoverHeight.current = nativeEvent.layout.height;
+                            }} />
+                          <View style={styles.profileBody}>
+                            <ProfileScreen profile={profile} progress={trainingProfile} catalog={catalog}
+                              onProgress={openProgress} onRetry={retryProgress} />
                           </View>
-                        </MotionPressable>
-                      )}
-                      <Text accessibilityRole="header" style={[styles.appTitle, (isPaper || isNewspaper) && styles.serifTitle,
-                        workoutRoute && compactHeader && styles.compactTitle]}>
-                        {titles[route.tab]}
-                      </Text>
-                      {route.tab === 'profile' && (
-                        <MotionPressable accessibilityRole="button" accessibilityLabel="Settings" onPress={openSettings}
-                          style={[styles.headerButton, styles.settingsButton]}>
-                          <View style={styles.headerButtonFace}>
-                            <MaterialCommunityIcons name="cog-outline" size={19} color={colors.primary} accessible={false} aria-hidden />
-                          </View>
-                        </MotionPressable>
-                      )}
-                      {workoutRoute && totalSets > 0 && (
-                        <MotionPressable accessibilityRole="button" accessibilityLabel="Finish workout" disabled={busy}
-                          onPress={() => { editor.close(); setWorkoutExit('save'); }} style={styles.finishWorkout}>
-                          <MaterialCommunityIcons name="check" size={18} color={colors.primary} accessible={false} />
-                          <Text style={styles.accent}>{compactHeader ? 'Finish' : 'Finish workout'}</Text>
-                        </MotionPressable>
-                      )}
-                    </View>
-                  );
-                  return (
-                    <Animated.View key={route.key} style={[StyleSheet.absoluteFill, !visible && hiddenScene,
-                      route.tab === 'muscle-goals' && visible && {
-                        opacity: goalsExit.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 0.85, 0] }),
-                        transform: [
-                          { translateY: goalsExit.interpolate({ inputRange: [0, 1], outputRange: [0, 54] }) },
-                          { scale: goalsExit.interpolate({ inputRange: [0, 1], outputRange: [1, 0.91] }) },
-                        ],
-                      }]}
-                      pointerEvents={visible ? 'auto' : 'none'}
-                      aria-hidden={!visible} accessibilityElementsHidden={!visible}
-                      importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}>
-                      {route.tab === 'graph-exercises' ? (
-                        <GraphExerciseScreen
-                          heading={heading}
+                        </>
+                      ) : !loaded || (app.loading && !app.ready) ? (
+                        error ? (
+                          <MotionPressable accessibilityRole="button" onPress={retryWorkoutLog} disabled={busy}
+                            style={[styles.action, busy && styles.disabled]}>
+                            <Text style={styles.actionText}>Retry</Text>
+                          </MotionPressable>
+                        ) : <Text style={styles.body}>Opening workout log…</Text>
+                      ) : route.tab === 'home' ? (
+                        <HomeScreen
+                          visible={visible}
+                          today={currentDay}
+                          draft={draftSummary}
+                          profile={profile}
+                          trainingLevel={trainingProfile?.training}
+                          weeklyWorkouts={weeklyWorkouts}
+                          onProfile={() => selectTab('profile')}
+                          onProfileChange={saveProfile}
+                          trainingPlan={trainingPlan}
+                          trainingPlanFailed={trainingPlanFailed}
+                          recap={recap}
+                          progressFailed={progressFailed}
                           catalog={catalog}
-                          selected={route.selected}
-                          revision={historyRevision}
-                          app={app}
-                          onSelect={chooseProgressExercise}
+                          historyRevision={historyRevision}
+                          workoutHeatmapFullColorSets={workoutHeatmapFullColorSets}
+                          onWorkout={openWorkout}
+                          onHistory={openHistory}
+                          onGraphs={openGraphs}
+                          onMuscleGoals={openMuscleGoals}
+                          onMuscleSplit={openMuscleSplit}
+                          onRetry={retryProgress}
+                          getScrollView={() => visible ? scrollViews.current.get(route.key) : undefined}
                         />
-                      ) : <ScrollView ref={(view) => {
-                        if (view) scrollViews.current.set(route.key, view);
-                        else scrollViews.current.delete(route.key);
-                      }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={route.tab !== 'workout'}
-                        onLayout={route.tab === 'workout' && visible ? ({ nativeEvent }) => {
-                          workoutScroll.current.height = nativeEvent.layout.height;
-                        } : undefined}
-                        onScroll={route.tab === 'workout' && visible ? ({ nativeEvent }) => {
-                          workoutScroll.current.offset = nativeEvent.contentOffset.y;
-                        } : undefined}
-                        scrollEventThrottle={16}
-                        contentContainerStyle={[styles.content, route.tab === 'workout' && styles.workoutContent]}>
-                        {heading}
-                        {workoutRoute && visible && !keyboardOpen && (
-                          <WorkoutTimers draft={activeRoutine && !totalSets ? { ...draftState, runningSinceMs: activeRoutine.startedAt } : draftState}
-                            totalSets={totalSets} restSince={restSince} onOpen={() => setShowLog(true)} />
-                        )}
-                        {route.tab === 'settings' ? (
-                          <SettingsScreen app={app} profile={profile} onProfileChange={saveProfile} onRetryProfile={retryProgress}
-                            trainingPlan={trainingPlan} trainingPlanFailed={trainingPlanFailed}
-                            weeklyWorkouts={weeklyWorkouts} weeklyWorkoutsFailed={weeklyWorkoutsFailed}
-                            onRetryWeeklyWorkouts={retryWeeklyWorkouts} onWeeklyWorkoutGoal={changeWeeklyWorkoutGoal}
-                            onRetryTrainingPlan={retryTrainingPlan} onGoal={changeGoal} />
-                        ) : !loaded || (app.loading && !app.ready) ? (
-                          error ? (
-                            <MotionPressable accessibilityRole="button" onPress={retryWorkoutLog} disabled={busy}
-                              style={[styles.action, busy && styles.disabled]}>
-                              <Text style={styles.actionText}>Retry</Text>
-                            </MotionPressable>
-                          ) : <Text style={styles.body}>Opening workout log…</Text>
-                        ) : route.tab === 'home' ? (
-                          <HomeScreen
-                            visible={visible}
-                            today={currentDay}
-                            draft={draftSummary}
-                            profile={profile}
-                            trainingLevel={trainingProfile?.training}
-                            weeklyWorkouts={weeklyWorkouts}
-                            onProfile={() => selectTab('profile')}
-                            onProfileChange={saveProfile}
-                            trainingPlan={trainingPlan}
-                            trainingPlanFailed={trainingPlanFailed}
-                            recap={recap}
-                            progressFailed={progressFailed}
-                            catalog={catalog}
-                            historyRevision={historyRevision}
-                            workoutHeatmapFullColorSets={workoutHeatmapFullColorSets}
-                            onWorkout={openWorkout}
-                            onHistory={openHistory}
-                            onGraphs={openGraphs}
-                            onMuscleGoals={openMuscleGoals}
-                            onMuscleSplit={openMuscleSplit}
-                            onRetry={retryProgress}
-                            getScrollView={() => visible ? scrollViews.current.get(route.key) : undefined}
-                          />
-                        ) : route.tab === 'profile' ? (
-                          <ProfileScreen profile={profile} progress={trainingProfile} catalog={catalog}
-                            onProgress={openProgress} onRetry={retryProgress} />
-                        ) : route.tab === 'graphs' ? (
-                          <GraphsScreen onExercises={() => openGraphExercises()} onBodyweight={openBodyweightGraph} />
-                        ) : route.tab === 'graph-bodyweight' ? (
-                          <BodyweightGraphScreen profile={profile} failed={profileFailed} onRetry={retryProgress} />
-                        ) : route.tab === 'muscle-split' ? (
-                          <MuscleSplitScreen catalog={catalog} revision={historyRevision} />
-                        ) : route.tab === 'muscle-goals' ? (
-                          <WeeklyMuscleGoalsScreen plan={trainingPlan} failed={trainingPlanFailed} onRetry={retryTrainingPlan} />
-                        ) : route.tab === 'workout' ? (
-                          activeRoutine && (
-                            <RoutineWorkout active={activeRoutine} draft={draft} catalog={catalog} busy={busy || app.saving} editor={editor} machineLoad={machineLoad}
-                              onLog={logRoutineSlot} onRemove={removeSet} onAddSet={addRoutineSlot}
-                              onAddExercise={() => { editor.close(); setChoosing({}); }}
-                              onDiscard={() => {
-                                editor.close();
-                                if (totalSets) setWorkoutExit('discard');
-                                else void discardWorkout();
-                              }}
-                              onSwap={(exerciseId) => { editor.close(); setChoosing({ swapFrom: exerciseId }); }}
-                              onJump={(y) => scrollViews.current.get(route.key)?.scrollTo({ y, animated: !reduceMotion })}
-                              onReveal={(y) => {
-                                const { offset, height } = workoutScroll.current;
-                                const available = height - (keypadOpen ? 0 : 245);
-                                if (y < offset || y + 62 > offset + available) {
-                                  scrollViews.current.get(route.key)?.scrollTo({ y: Math.max(0, y - 12), animated: !reduceMotion });
-                                }
-                              }} />
-                          )
-                        ) : route.tab === 'history' ? (
-                          <HistoryScreen catalog={catalog} initialDay={route.day}
-                            initialWorkoutId={route.workoutId} onProgress={openProgress}
-                            firstTrainingWeek={weeklyWorkouts?.firstWeek} currentWeek={currentWeek}
-                            revision={historyRevision} onChanged={onHistoryChanged}
-                            onWorkoutJump={(y) => scrollViews.current.get(route.key)?.scrollTo({ y, animated: !reduceMotion })} />
-                        ) : (
-                          <ProgressScreen
-                            catalog={catalog}
-                            exerciseId={route.exerciseId}
-                            liftHistories={trainingProfile?.lifts}
-                            target={route.target}
-                            pinMode={machineLoad.pinIds.includes(route.exerciseId)}
-                            revision={historyRevision}
-                            onChooseExercise={() => openGraphExercises(route.exerciseId)}
-                            onChooseMachine={chooseProgressMachine}
-                            onHistory={openHistory}
-                          />
-                        )}
-                      </ScrollView>}
-                    </Animated.View>
-                  );
-                })}
-              </Animated.View>
-            </View>
-            {keypadOpen && <RoutineKeypad editor={editor} busy={busy} />}
-            {!keyboardOpen && !keypadOpen && tab !== 'settings' && (
-              <BottomNavigation
-                current={tab === 'progress' || tab === 'graphs' || tab === 'graph-exercises' || tab === 'graph-bodyweight'
-                  || tab === 'workout' || tab === 'muscle-split' || tab === 'muscle-goals'
-                  ? routes[0].tab === 'history' ? 'history' : routes[0].tab === 'profile' ? 'profile' : 'home'
-                  : tab}
-                disabled={busy || !loaded || app.loading}
-                reduceMotion={reduceMotion}
-                onSelect={(next) => {
-                  if (next === 'home' && tab === 'muscle-goals') closeRoute();
-                  else selectTab(next);
-                }}
-              />
-            )}
-          </KeyboardAvoidingView>
-          {isPaper && <PaperGrain />}
-          {showLog && tab === 'workout' && (
-            <SessionLogSheet draft={draftState} catalog={catalog} restSince={restSince}
-              busy={busy} error={error} onRemove={removeSet} onClose={() => setShowLog(false)} />
-          )}
-          {routinePicker && (
-            <RoutinePicker machinePicker={machinePicker} machineLoad={machineLoad} routines={routines} catalog={catalog} goals={routineGoals} busy={busy} onStart={beginRoutine}
-              onSave={saveRoutineTemplate} onEmpty={startEmptyWorkout} onClose={closeRoutinePicker} />
-          )}
-          {showWorkout && workoutExit === 'save' && (
-            <WorkoutFinishSheet busy={busy} canUpdate={routineChanged} onSave={finishWorkout}
-              onClose={() => setWorkoutExit(undefined)} />
-          )}
-          {showWorkout && workoutExit === 'discard' && (
-            <WorkoutDiscardSheet busy={busy} onDiscard={discardWorkout} onClose={() => setWorkoutExit(undefined)} />
-          )}
-          {choosing && (
-            <ExercisePicker
-              swapping={swapping}
-              catalog={catalog}
-              excluded={usedRoutineExercises || undefined}
-              machinePicker={machinePicker}
-              onSelect={async (id) => {
-                setChoosing(undefined);
-                if (swapping) {
-                  if (!await swapRoutineLift(swapping.id, id)) return;
-                  editor.clearLift(swapping.id);
-                } else if (!await addRoutineLift(id)) return;
-                machinePicker.remember(id);
+                      ) : route.tab === 'graphs' ? (
+                        <GraphsScreen onExercises={() => openGraphExercises()} onBodyweight={openBodyweightGraph} />
+                      ) : route.tab === 'graph-bodyweight' ? (
+                        <BodyweightGraphScreen profile={profile} failed={profileFailed} onRetry={retryProgress} />
+                      ) : route.tab === 'muscle-split' ? (
+                        <MuscleSplitScreen catalog={catalog} revision={historyRevision} />
+                      ) : route.tab === 'muscle-goals' ? (
+                        <WeeklyMuscleGoalsScreen plan={trainingPlan} failed={trainingPlanFailed} onRetry={retryTrainingPlan} />
+                      ) : route.tab === 'workout' ? (
+                        activeRoutine && (
+                          <RoutineWorkout active={activeRoutine} draft={draft} catalog={catalog} busy={busy || app.saving} editor={editor} machineLoad={machineLoad}
+                            onLog={logRoutineSlot} onRemove={removeSet} onAddSet={addRoutineSlot}
+                            onAddExercise={() => { editor.close(); setChoosing({}); }}
+                            onDiscard={() => {
+                              editor.close();
+                              if (totalSets) setWorkoutExit('discard');
+                              else void discardWorkout();
+                            }}
+                            onSwap={(exerciseId) => { editor.close(); setChoosing({ swapFrom: exerciseId }); }}
+                            onJump={(y) => scrollViews.current.get(route.key)?.scrollTo({ y, animated: !reduceMotion })}
+                            onReveal={(y) => {
+                              const { offset, height } = workoutScroll.current;
+                              const available = height - (keypadOpen ? 0 : 245);
+                              if (y < offset || y + 62 > offset + available) {
+                                scrollViews.current.get(route.key)?.scrollTo({ y: Math.max(0, y - 12), animated: !reduceMotion });
+                              }
+                            }} />
+                        )
+                      ) : route.tab === 'history' ? (
+                        <HistoryScreen catalog={catalog} initialDay={route.day}
+                          initialWorkoutId={route.workoutId} onProgress={openProgress}
+                          firstTrainingWeek={weeklyWorkouts?.firstWeek} currentWeek={currentWeek}
+                          revision={historyRevision} onChanged={onHistoryChanged}
+                          onWorkoutJump={(y) => scrollViews.current.get(route.key)?.scrollTo({ y, animated: !reduceMotion })} />
+                      ) : (
+                        <ProgressScreen
+                          catalog={catalog}
+                          exerciseId={route.exerciseId}
+                          liftHistories={trainingProfile?.lifts}
+                          target={route.target}
+                          pinMode={machineLoad.pinIds.includes(route.exerciseId)}
+                          revision={historyRevision}
+                          onChooseExercise={() => openGraphExercises(route.exerciseId)}
+                          onChooseMachine={chooseProgressMachine}
+                          onHistory={openHistory}
+                        />
+                      )}
+                    </ScrollView>}
+                  </Animated.View>
+                );
+              })}
+            </Animated.View>
+          </View>
+          {keypadOpen && <RoutineKeypad editor={editor} busy={busy} />}
+          {!keyboardOpen && !keypadOpen && tab !== 'settings' && (
+            <BottomNavigation
+              current={tab === 'progress' || tab === 'graphs' || tab === 'graph-exercises' || tab === 'graph-bodyweight'
+                || tab === 'workout' || tab === 'muscle-split' || tab === 'muscle-goals'
+                ? routes[0].tab === 'history' ? 'history' : routes[0].tab === 'profile' ? 'profile' : 'home'
+                : tab}
+              disabled={busy || !loaded || app.loading}
+              reduceMotion={reduceMotion}
+              onSelect={(next) => {
+                if (next === 'home' && tab === 'muscle-goals') closeRoute();
+                else selectTab(next);
               }}
-              onClose={() => setChoosing(undefined)}
             />
           )}
-          {sessionResult && (
-            <SessionResults result={sessionResult} catalog={catalog} profileSex={profile?.comparison?.sex}
-              workoutHeatmapFullColorSets={workoutHeatmapFullColorSets}
-              onClose={() => closeSessionResult(false)} onHistory={() => closeSessionResult(true)} />
-          )}
-        </SafeAreaView>
-      </SafeAreaProvider>
-    </ReducedMotion.Provider>
+        </KeyboardAvoidingView>
+        {isPaper && <PaperGrain />}
+        {profileAtStatusBar && !coverAtStatusBar && (
+          <View pointerEvents="none" style={[styles.profileStatusBar, { height: profileTopInset }]} />
+        )}
+        {showLog && tab === 'workout' && (
+          <SessionLogSheet draft={draftState} catalog={catalog} restSince={restSince}
+            busy={busy} error={error} onRemove={removeSet} onClose={() => setShowLog(false)} />
+        )}
+        {routinePicker && (
+          <RoutinePicker machinePicker={machinePicker} machineLoad={machineLoad} routines={routines} catalog={catalog} goals={routineGoals} busy={busy} onStart={beginRoutine}
+            onSave={saveRoutineTemplate} onDelete={deleteRoutineTemplate} onEmpty={startEmptyWorkout} onClose={closeRoutinePicker} />
+        )}
+        {showWorkout && workoutExit === 'save' && (
+          <WorkoutFinishSheet busy={busy} canUpdate={routineChanged} onSave={finishWorkout}
+            onClose={() => setWorkoutExit(undefined)} />
+        )}
+        {showWorkout && workoutExit === 'discard' && (
+          <WorkoutDiscardSheet busy={busy} onDiscard={discardWorkout} onClose={() => setWorkoutExit(undefined)} />
+        )}
+        {choosing && (
+          <ExercisePicker
+            swapping={swapping}
+            catalog={catalog}
+            excluded={usedRoutineExercises || undefined}
+            machinePicker={machinePicker}
+            onSelect={async (id) => {
+              setChoosing(undefined);
+              if (swapping) {
+                if (!await swapRoutineLift(swapping.id, id)) return;
+                editor.clearLift(swapping.id);
+              } else if (!await addRoutineLift(id)) return;
+              machinePicker.remember(id);
+            }}
+            onClose={() => setChoosing(undefined)}
+          />
+        )}
+        {sessionResult && (
+          <SessionResults result={sessionResult} catalog={catalog} profileSex={profile?.comparison?.sex}
+            workoutHeatmapFullColorSets={workoutHeatmapFullColorSets}
+            onClose={() => closeSessionResult(false)} onHistory={() => closeSessionResult(true)} />
+        )}
+      </ReducedMotion.Provider>
+    </SafeAreaView>
   );
 }
 
 const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.surface },
   layout: { flex: 1 },
-  shell: { flex: 1, width: '100%', maxWidth: 600, alignSelf: 'center' },
+  shell: { flex: 1, width: '100%', maxWidth: shellMaxWidth, alignSelf: 'center' },
   finishWorkout: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 48, maxWidth: '52%', marginStart: 'auto', paddingHorizontal: 12, borderRadius: 16, backgroundColor: colors.primaryContainer },
   topBar: {
     minHeight: 48,
@@ -490,13 +508,15 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   headerButton: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   headerButtonFace: { width: 36, minHeight: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center',
     backgroundColor: colors.surfaceHigh, boxShadow: depth.recessed },
-  settingsButton: { marginStart: 'auto' },
   compactTopBar: { gap: 4 },
   compactTitle: { fontSize: 20 },
   appTitle: { minWidth: 0, flexShrink: 1, color: colors.onSurface, fontSize: 22, fontWeight: '700' },
   serifTitle: { fontFamily: newspaperSerif },
   content: { gap: 16, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 24 },
   workoutContent: { paddingTop: 12, paddingBottom: 22 },
+  profileContent: { paddingHorizontal: 0, paddingTop: 0 },
+  profileBody: { paddingHorizontal: 20 },
+  profileStatusBar: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: colors.surface },
   body: { color: colors.onSurface, fontSize: 16 },
   accent: { color: colors.primary, fontSize: 14, fontWeight: '700', flexShrink: 1 },
   action: {

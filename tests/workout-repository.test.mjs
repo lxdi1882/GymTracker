@@ -48,7 +48,7 @@ async function sandbox(t) {
 test('app preferences persist separately from the existing profile and workout draft', async (t) => {
   const { sql, store } = await sandbox(t);
   assert.deepEqual(await store.getAppPreferences(), {
-    theme: 'system', weightUnit: 'kg', reduceMotion: false, workoutHeatmapFullColorSets: 3,
+    theme: 'dot-matrix', weightUnit: 'kg', reduceMotion: false, workoutHeatmapFullColorSets: 3,
   });
 
   const preferences = {
@@ -688,6 +688,23 @@ test('routines preserve planned slots, prefill by routine, and save names and no
   setNow(at(21));
   const repeated = await store.startRoutine(upper);
   assert.deepEqual(repeated.previous[squat], [set(77, 5), set(72, 5)]);
+});
+
+test('deleting a saved routine persists and preserves its workout history', async (t) => {
+  const { store, sql } = await sandbox(t);
+  const routine = { id: 'squat-day', name: 'Squat day', lifts: [{ exerciseId: squat, setCount: 1 }] };
+  const other = { ...routine, id: 'other-squat-day' };
+  await store.saveRoutine(routine);
+  await store.saveRoutine(other);
+  await store.startRoutine(routine);
+  await store.addSet(squat, { ...set(60), routineSlot: 0 });
+  const { workout } = await store.finishRankedWorkout({ note: 'Paused reps.' });
+  const history = await store.getWorkout(workout.id);
+
+  assert.deepEqual(await store.deleteRoutine(routine.id), [other]);
+  const reopened = await createWorkoutRepository(sql);
+  assert.deepEqual((await reopened.loadWorkoutContext()).routines, [other]);
+  assert.deepEqual(await reopened.getWorkout(workout.id), history);
 });
 
 test('a legacy draft resumes in the workout layout without becoming a saved routine', async (t) => {

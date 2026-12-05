@@ -40,7 +40,7 @@ export type AppPreferences = {
 };
 
 export const defaultPreferences: AppPreferences = {
-  theme: 'system',
+  theme: 'dot-matrix',
   weightUnit: 'kg',
   reduceMotion: false,
   workoutHeatmapFullColorSets: 3,

@@ -596,6 +596,13 @@ export async function saveRoutine(routine: Routine) {
   return state.routines;
 }
 
+export async function deleteRoutine(id: string) {
+  const state = readLog();
+  state.routines = (state.routines ?? []).filter((routine) => routine.id !== id);
+  writeLog(state);
+  return state.routines;
+}
+
 export async function startRoutine(routine: Routine) {
   checkRoutine(routine, routineExerciseIds());
   const state = readLog();

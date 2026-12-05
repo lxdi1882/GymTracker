@@ -16,7 +16,7 @@ import { isPinLevel } from '../workout';
 import { MachineLoadChoice, type MachineLoadPreferences } from './machine-load-choice';
 import { MachineOptions, type MachinePicker } from './machine-options';
 
-export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, goals, busy, onStart, onSave, onEmpty, onClose }: {
+export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, goals, busy, onStart, onSave, onDelete, onEmpty, onClose }: {
   machinePicker: MachinePicker;
   machineLoad: MachineLoadPreferences;
   routines: Routine[];
@@ -25,6 +25,7 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
   busy: boolean;
   onStart: (routine: Routine) => Promise<boolean>;
   onSave: (routine: Routine) => Promise<boolean>;
+  onDelete: (id: string) => Promise<boolean>;
   onEmpty: () => void;
   onClose: () => void;
 }) {
@@ -32,6 +33,7 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
   const styles = useStyles();
   const unit = useWeightUnit();
   const [editing, setEditing] = useState<Routine>();
+  const [deleting, setDeleting] = useState<Routine>();
   const [targetFields, setTargetFields] = useState<Record<string, string>>({});
   const [targetLifts, setTargetLifts] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState('');
@@ -111,19 +113,38 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
       {(dismiss) => (
         <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.sheet}>
           <View style={styles.row}>
-            <Text accessibilityRole="header" style={styles.title}>{group?.exercise.name ?? (editing ? 'Edit routine' : 'Start workout')}</Text>
-            <MotionPressable accessibilityRole="button" accessibilityLabel={group ? 'Back to editing routine' : editing ? 'Back to routines' : 'Close routines'}
+            <Text accessibilityRole="header" style={styles.title}>
+              {deleting ? 'Delete routine?' : group?.exercise.name ?? (editing ? 'Edit routine' : 'Start workout')}
+            </Text>
+            <MotionPressable accessibilityRole="button" accessibilityLabel={group ? 'Back to editing routine' : editing || deleting ? 'Back to routines' : 'Close routines'}
               style={styles.icon} disabled={busy} onPress={() => {
                 if (group) { Keyboard.dismiss(); setMachineGroup(undefined); }
+                else if (deleting) { setDeleting(undefined); setError(''); }
                 else if (editing) { setEditing(undefined); setError(''); }
                 else dismiss();
               }}>
-              <MaterialCommunityIcons name={editing ? 'arrow-left' : 'close'} color={colors.primary} size={23} accessible={false} />
+              <MaterialCommunityIcons name={editing || deleting ? 'arrow-left' : 'close'} color={colors.primary} size={23} accessible={false} />
             </MotionPressable>
           </View>
           {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.list}>
-            {group ? (
+          <ScrollView key={deleting ? 'confirm-delete' : 'routine-picker'} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.list}>
+            {deleting ? (
+              <>
+                <Text style={styles.lift}>{deleting.name}</Text>
+                <Text style={styles.label}>This removes the saved routine. Completed workouts stay in your history.</Text>
+                <MotionPressable accessibilityRole="button" disabled={busy}
+                  onPress={() => { setDeleting(undefined); setError(''); }} style={styles.secondary}>
+                  <Text style={styles.lift}>Keep routine</Text>
+                </MotionPressable>
+                <MotionPressable accessibilityRole="button" disabled={busy} onPress={async () => {
+                  setError('');
+                  if (await onDelete(deleting.id)) setDeleting(undefined);
+                  else setError('Couldn’t delete the routine. Try again.');
+                }} style={[styles.secondary, busy && styles.inactive]}>
+                  <Text style={[styles.lift, styles.error]}>{busy ? 'Deleting…' : 'Delete routine'}</Text>
+                </MotionPressable>
+              </>
+            ) : group ? (
               <Reveal change={group.exercise.id} distance={8}>
                 <MachineOptions key={group.exercise.id} machines={group.machines.filter(({ id }) => !used.has(id))}
                   selected={machinePicker.lastUsed[group.exercise.id] ?? group.exercise.id} excluded={used} onSelect={addLift}
@@ -246,6 +267,10 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
                           onPress={() => editRoutine(routine)} style={styles.icon}>
                           <MaterialCommunityIcons name="pencil-outline" size={21} color={colors.primary} accessible={false} />
                         </MotionPressable>
+                        <MotionPressable accessibilityRole="button" accessibilityLabel={`Delete ${routine.name}`} disabled={busy}
+                          onPress={() => { setDeleting(routine); setError(''); }} style={[styles.icon, styles.deleteIcon]}>
+                          <MaterialCommunityIcons name="trash-can-outline" size={21} color={colors.error} accessible={false} />
+                        </MotionPressable>
                       </View>
                     </View>
                   );
@@ -281,6 +306,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   targetField: { flex: 1, gap: 3 },
   title: { color: colors.onSurface, fontSize: 25, fontWeight: '900', flexShrink: 1 },
   icon: { width: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 20 },
+  deleteIcon: { width: 48, minHeight: 48 },
   list: { gap: 8, paddingBottom: 12 },
   tile: { borderRadius: 22, backgroundColor: colors.primaryContainer, paddingHorizontal: 12, paddingVertical: 6 },
   goalPreview: { paddingHorizontal: 4, paddingVertical: 4 },

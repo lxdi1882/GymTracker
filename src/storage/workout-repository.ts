@@ -445,6 +445,12 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       return routines;
     })),
 
+    deleteRoutine: (id: string) => queued(() => inTransaction(db, async () => {
+      const routines = (await readRoutines()).filter((routine) => routine.id !== id);
+      await writeTrainingSetting('routines', routines);
+      return routines;
+    })),
+
     startRoutine: (routine: Routine) => queued(() => inTransaction(db, async () => {
       await validateRoutine(routine);
       if ((await readDraft())?.exercises.length || await readActiveRoutine()) throw new Error('Resume the current workout first.');

@@ -171,6 +171,10 @@ export async function saveRoutine(routine: Routine) {
   return (await getWorkoutRepository()).saveRoutine(routine);
 }
 
+export async function deleteRoutine(id: string) {
+  return (await getWorkoutRepository()).deleteRoutine(id);
+}
+
 export async function startRoutine(routine: Routine) {
   return (await getWorkoutRepository()).startRoutine(routine);
 }

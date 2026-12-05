@@ -11,7 +11,7 @@ import { type ProfileAction } from '../training-profile';
 import { workoutWeek, type WeeklyWorkouts } from '../weekly-workouts';
 import { emptyWorkoutDraft, lastTimedSet, type WorkoutDraft, type WorkoutSet } from '../workout';
 import {
-  discardRoutine, saveNamedMachine, saveRoutine, startRoutine, startUnplannedWorkout, swapActiveRoutineExercise, updateActiveRoutine, finishRankedWorkout, logTimedSet, loadTrainingProfile, loadProfile, changeProfile, loadHomeTrainingHistory, loadWeeklyProgress, loadTrainingPlan, loadWorkoutContext, removeDraftSet, saveMuscleGoal, loadWeeklyWorkouts, saveWeeklyWorkoutGoal,
+  deleteRoutine, discardRoutine, saveNamedMachine, saveRoutine, startRoutine, startUnplannedWorkout, swapActiveRoutineExercise, updateActiveRoutine, finishRankedWorkout, logTimedSet, loadTrainingProfile, loadProfile, changeProfile, loadHomeTrainingHistory, loadWeeklyProgress, loadTrainingPlan, loadWorkoutContext, removeDraftSet, saveMuscleGoal, loadWeeklyWorkouts, saveWeeklyWorkoutGoal,
 } from '../workout-storage';
 
 
@@ -245,6 +245,10 @@ export function useGymTrackerViewModel() {
     return run(async () => { setRoutines(await saveRoutine(routine)); }, 'Couldn’t save the routine. Check its name and exercises.');
   }
 
+  function deleteRoutineTemplate(id: string) {
+    return run(async () => { setRoutines(await deleteRoutine(id)); }, 'Couldn’t delete the routine. Try again.');
+  }
+
   function addRoutineLift(exerciseId: string) {
     if (!activeRoutine || plannedExerciseIds(activeRoutine).has(exerciseId)) return Promise.resolve(false);
     const routine = activeRoutine.routine;
@@ -382,7 +386,7 @@ export function useGymTrackerViewModel() {
     draftSummary: activeRoutine ? { name: activeRoutine.routine.name, setCount: totalSets }
       : draft.length ? { name: exerciseName(draft[draft.length - 1].exerciseId, catalog), setCount: totalSets } : null,
     routines, activeRoutine, routinePicker, beginRoutine, saveRoutineTemplate, addRoutineLift, swapRoutineLift, addNamedMachine, addRoutineSlot, logRoutineSlot, discardWorkout,
-    closeRoutinePicker: () => setRoutinePicker(false),
+    deleteRoutineTemplate, closeRoutinePicker: () => setRoutinePicker(false),
     startEmptyWorkout,
     loaded, busy, error, progressFailed, trainingPlan, trainingPlanFailed, changeGoal,
     routineGoals: !trainingPlanFailed && trainingPlan?.day === currentDay ? trainingPlan : undefined,

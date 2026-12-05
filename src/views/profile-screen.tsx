@@ -12,7 +12,7 @@ import { createThemedStyles, useTheme } from '../theme';
 import { ageBands, checkInWeek, profileBioLimit, profileContext, type Comparison, type Profile, type ProfileAction } from '../training-profile';
 import { describeBadgeTarget, describeWorkingSet, hasGymBenchmark, rankedLifts } from '../workout-results';
 import type { loadTrainingProfile } from '../workout-storage';
-import { ProfileActivity, ProfileHeader } from './profile-showcase';
+import { ProfileActivity, ProfileStats } from './profile-showcase';
 
 function parseBodyweight(value: string, unit: WeightUnit, originalKg?: number) {
   const kg = parseWeightInput(value, unit, originalKg);
@@ -223,7 +223,7 @@ export function ProfileScreen({ profile, progress, catalog, onProgress, onRetry 
 
   return (
     <View style={styles.sections}>
-      <ProfileHeader profile={profile} progress={progress} />
+      <ProfileStats summary={progress?.summary} />
       {progress && <ProfileActivity workoutsByDay={progress.summary.workoutsByDay} today={new Date()} />}
       <View style={styles.card}>
         <Text accessibilityRole="header" style={styles.title}>Strength ranks</Text>

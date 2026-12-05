@@ -1,17 +1,16 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import type { ComponentProps } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle } from 'react-native-svg';
+import { Image, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import Svg, { Circle, Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
+import { MotionPressable } from '../motion';
 import { trainingDay } from '../history';
 import type { TrainingLevel } from '../ranking';
 import { createThemedStyles, useTheme } from '../theme';
 import type { Profile, summarizeProfileWorkouts } from '../training-profile';
 import { useWeightUnit } from '../weight-unit-context';
 import { formatWeight } from '../weight-units';
-import type { loadTrainingProfile } from '../workout-storage';
 
-type Progress = Awaited<ReturnType<typeof loadTrainingProfile>>;
 type Summary = ReturnType<typeof summarizeProfileWorkouts>;
 type Icon = ComponentProps<typeof MaterialCommunityIcons>['name'];
 const statNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
@@ -28,13 +27,70 @@ export function ProfileCover({ photo }: { photo?: string }) {
   );
 }
 
-export function ProfileHeader({ profile, progress }: {
-  profile: Profile; progress?: Progress;
+export function ProfileHero({ profile, training, topInset, onSettings, onLayout }: {
+  profile?: Profile;
+  training?: TrainingLevel;
+  topInset: number;
+  onSettings: () => void;
+  onLayout: (event: LayoutChangeEvent) => void;
 }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
+  const showFade = colors.statusBar === 'light';
+  const gradientColor = showFade ? colors.surface : '#080d11';
+  const handle = profile?.name.toLowerCase().replace(/^@+/, '').replace(/\s+/g, '');
+
+  return (
+    <View onLayout={onLayout} style={[styles.cover, !showFade && styles.lightCover, {
+      minHeight: 176 + topInset, paddingTop: 8 + topInset, paddingBottom: showFade ? 28 : 16,
+    }]}>
+      <ProfileCover photo={profile?.coverPhoto} />
+      <Svg width="100%" height={showFade ? 54 : 72} style={styles.coverFade} pointerEvents="none" aria-hidden>
+        <Defs>
+          <LinearGradient id="profileCoverFade" x1="0%" y1="0%" x2="0%" y2="100%">
+            <Stop offset="0%" stopColor={gradientColor} stopOpacity={0} />
+            <Stop offset="48%" stopColor={gradientColor} stopOpacity={showFade ? 0.06 : 0.08} />
+            <Stop offset="77%" stopColor={gradientColor} stopOpacity={showFade ? 0.48 : 0.24} />
+            <Stop offset="100%" stopColor={gradientColor} stopOpacity={showFade ? 1 : 0.4} />
+          </LinearGradient>
+        </Defs>
+        <Rect width="100%" height="100%" fill="url(#profileCoverFade)" />
+      </Svg>
+      <MotionPressable accessibilityRole="button" accessibilityLabel="Settings" onPress={onSettings} style={styles.settingsButton}>
+        <View style={styles.settingsButtonFace}>
+          <MaterialCommunityIcons name="cog-outline" size={19} color="#fff" accessible={false} aria-hidden />
+        </View>
+      </MotionPressable>
+      {profile && (
+        <View style={styles.coverContent}>
+          <View style={styles.coverIdentityRow}>
+            <View style={styles.avatar} aria-hidden>
+              {profile.photo
+                ? <Image source={{ uri: profile.photo }} style={styles.avatarPhoto} accessible={false} />
+                : <Text style={styles.initial}>{Array.from(profile.name)[0]?.toUpperCase()}</Text>}
+            </View>
+            <View style={styles.identity}>
+              <Text accessibilityRole="header" numberOfLines={2} style={styles.name}>{profile.name}</Text>
+              {handle ? <Text style={styles.handle} numberOfLines={1}>@{handle}</Text> : null}
+              {profile.bio ? <Text style={styles.bio}>{profile.bio}</Text> : null}
+            </View>
+          </View>
+          {training && (
+            <View style={styles.coverLevel} accessible
+              accessibilityLabel={`Level ${training.level}. ${training.daysToNext} training ${training.daysToNext === 1 ? 'day' : 'days'} to the next level.`}>
+              <LevelRing training={training} />
+              <Text style={styles.coverLevelText}>Level {training.level.toLocaleString()}</Text>
+            </View>
+          )}
+        </View>
+      )}
+    </View>
+  );
+}
+
+export function ProfileStats({ summary }: { summary?: Summary }) {
   const styles = useStyles();
   const unit = useWeightUnit();
-  const summary = progress?.summary;
-  const training = progress?.training;
   const minutes = Math.floor((summary?.durationSeconds ?? 0) / 60);
   const hours = Math.floor(minutes / 60);
   const days = Math.floor(hours / 24);
@@ -43,37 +99,12 @@ export function ProfileHeader({ profile, progress }: {
       : summary?.durationSeconds && !minutes ? '<1m' : `${minutes}m`;
   const volume = summary && (unit === 'kg' && summary.volumeKg >= 1000
     ? `${statNumber.format(summary.volumeKg / 1000)} t` : formatWeight(summary.volumeKg, unit, compactWeight));
-  const handle = profile.name.toLowerCase().replace(/^@+/, '').replace(/\s+/g, '');
 
   return (
-    <View style={styles.header}>
-      <View style={styles.cover}>
-        <ProfileCover photo={profile.coverPhoto} />
-        <View style={styles.coverIdentityRow}>
-          <View style={styles.avatar} aria-hidden>
-            {profile.photo
-              ? <Image source={{ uri: profile.photo }} style={styles.avatarPhoto} accessible={false} />
-              : <Text style={styles.initial}>{Array.from(profile.name)[0]?.toUpperCase()}</Text>}
-          </View>
-          <View style={styles.identity}>
-            <Text accessibilityRole="header" numberOfLines={2} style={styles.name}>{profile.name}</Text>
-            {handle ? <Text style={styles.handle} numberOfLines={1}>@{handle}</Text> : null}
-            {profile.bio ? <Text style={styles.bio}>{profile.bio}</Text> : null}
-          </View>
-        </View>
-        {training && (
-          <View style={styles.coverLevel} accessible
-            accessibilityLabel={`Level ${training.level}. ${training.daysToNext} training ${training.daysToNext === 1 ? 'day' : 'days'} to the next level.`}>
-            <LevelRing training={training} />
-            <Text style={styles.coverLevelText}>Level {training.level.toLocaleString()}</Text>
-          </View>
-        )}
-      </View>
-      <View style={styles.statRow} role="group" aria-label="Profile stats">
-        <Stat icon="dumbbell" label="Workouts" value={summary?.workouts.toLocaleString() ?? '—'} />
-        <Stat icon="timer-outline" value={summary ? time : '—'} accessibilityLabel={`Gym time, ${summary ? time : '—'}`} />
-        <Stat icon="trending-up" value={volume ?? '—'} accessibilityLabel={`Volume, ${volume ?? '—'}`} />
-      </View>
+    <View style={styles.statRow} role="group" aria-label="Profile stats">
+      <Stat icon="dumbbell" label="Workouts" value={summary?.workouts.toLocaleString() ?? '—'} />
+      <Stat icon="timer-outline" value={summary ? time : '—'} accessibilityLabel={`Gym time, ${summary ? time : '—'}`} />
+      <Stat icon="trending-up" value={volume ?? '—'} accessibilityLabel={`Volume, ${volume ?? '—'}`} />
     </View>
   );
 }
@@ -148,9 +179,14 @@ export function ProfileActivity({ workoutsByDay, today }: { workoutsByDay: Summa
 }
 
 const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
-  header: { gap: 12 },
-  cover: { minHeight: 136, borderRadius: 18, overflow: 'hidden', backgroundColor: '#182024', boxShadow: depth.compact,
-    flexDirection: 'row', alignItems: 'flex-end', padding: 12, gap: 8 },
+  cover: { overflow: 'hidden', backgroundColor: '#182024', paddingHorizontal: 20, gap: 8 },
+  lightCover: { borderBottomLeftRadius: 18, borderBottomRightRadius: 18,
+    boxShadow: '0 3px 6px rgba(16, 24, 36, 0.16), 0 10px 22px rgba(16, 24, 36, 0.13)' },
+  coverFade: { position: 'absolute', bottom: 0, left: 0 },
+  settingsButton: { width: 48, minHeight: 48, alignSelf: 'flex-end', alignItems: 'flex-end', justifyContent: 'center' },
+  settingsButtonFace: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: '#141a20dd', boxShadow: '0 2px 8px rgba(0, 0, 0, 0.28)' },
+  coverContent: { marginTop: 'auto', flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   coverImage: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
   coverShade: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(8, 13, 17, 0.60)' },
   coverIdentityRow: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 },
