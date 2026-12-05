@@ -17,6 +17,17 @@ type Icon = ComponentProps<typeof MaterialCommunityIcons>['name'];
 const statNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 const compactWeight = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 
+export function ProfileCover({ photo }: { photo?: string }) {
+  const styles = useStyles();
+  return (
+    <View aria-hidden pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <Image source={photo ? { uri: photo } : require('../../assets/profile-cover.jpg')}
+        style={styles.coverImage} resizeMode="cover" accessible={false} />
+      <View style={styles.coverShade} />
+    </View>
+  );
+}
+
 export function ProfileHeader({ profile, progress }: {
   profile: Profile; progress?: Progress;
 }) {
@@ -37,9 +48,7 @@ export function ProfileHeader({ profile, progress }: {
   return (
     <View style={styles.header}>
       <View style={styles.cover}>
-        <Image source={profile.coverPhoto ? { uri: profile.coverPhoto } : require('../../assets/profile-cover.jpg')}
-          style={styles.coverImage} resizeMode="cover" accessible={false} />
-        <View style={styles.coverShade} pointerEvents="none" />
+        <ProfileCover photo={profile.coverPhoto} />
         <View style={styles.coverIdentityRow}>
           <View style={styles.avatar} aria-hidden>
             {profile.photo
@@ -47,7 +56,7 @@ export function ProfileHeader({ profile, progress }: {
               : <Text style={styles.initial}>{Array.from(profile.name)[0]?.toUpperCase()}</Text>}
           </View>
           <View style={styles.identity}>
-            <Text accessibilityRole="header" style={styles.name}>{profile.name}</Text>
+            <Text accessibilityRole="header" numberOfLines={2} style={styles.name}>{profile.name}</Text>
             {handle ? <Text style={styles.handle} numberOfLines={1}>@{handle}</Text> : null}
             {profile.bio ? <Text style={styles.bio}>{profile.bio}</Text> : null}
           </View>
@@ -143,19 +152,20 @@ export function ProfileActivity({ workoutsByDay, today }: { workoutsByDay: Summa
 
 const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   header: { gap: 12 },
-  cover: { minHeight: 136, borderRadius: 18, overflow: 'hidden', backgroundColor: '#182024', padding: 12, gap: 4 },
+  cover: { minHeight: 136, borderRadius: 18, overflow: 'hidden', backgroundColor: '#182024',
+    flexDirection: 'row', alignItems: 'flex-end', padding: 12, gap: 8 },
   coverImage: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
   coverShade: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(8, 13, 17, 0.60)' },
-  coverIdentityRow: { flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  coverIdentityRow: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 },
   identity: { flex: 1, minWidth: 0, gap: 2 },
   avatar: { width: 66, height: 66, borderRadius: 33, borderWidth: 2, borderColor: '#ffffff80',
     overflow: 'hidden', backgroundColor: colors.primaryContainer, alignItems: 'center', justifyContent: 'center' },
   avatarPhoto: { width: '100%', height: '100%' },
   initial: { color: colors.onPrimaryContainer, fontSize: 30, fontWeight: '800' },
-  name: { color: '#fff', fontSize: 24, fontWeight: '900' },
+  name: { color: '#fff', fontSize: 20, lineHeight: 24, fontWeight: '900' },
   handle: { color: '#e3e7eb', fontSize: 14, lineHeight: 18 },
   bio: { color: '#f1f2f3', fontSize: 13, lineHeight: 18, marginTop: 3 },
-  coverLevel: { alignSelf: 'flex-end', flexDirection: 'row', alignItems: 'center', gap: 5,
+  coverLevel: { flexDirection: 'row', alignItems: 'center', gap: 5,
     paddingHorizontal: 8, paddingVertical: 4, borderRadius: 100, backgroundColor: '#141a20cc' },
   coverLevelText: { color: '#fff', fontSize: 12, fontWeight: '800', flexShrink: 1 },
   statRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

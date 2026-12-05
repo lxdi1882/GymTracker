@@ -263,9 +263,9 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                   frontPage && styles.newspaperTitle, comicCover && styles.comicTitle, showWorkout && compactHeader && styles.compactTitle]}>
                   {frontPage ? 'The Training Times' : comicCover ? 'Last Rep!' : titles[tab]}
                 </Text>
-                {(tab === 'home' || tab === 'profile') && (
+                {tab === 'profile' && (
                   <MotionPressable accessibilityRole="button" accessibilityLabel="Settings" onPress={openSettings}
-                    style={[styles.back, styles.settingsButton, comicCover && styles.comicSettings]}>
+                    style={[styles.back, styles.settingsButton]}>
                     <MaterialCommunityIcons name="cog-outline" size={23} color={colors.primary} accessible={false} aria-hidden />
                   </MotionPressable>
                 )}
@@ -498,7 +498,6 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   comicMastheadDots: { position: 'absolute', top: -40, end: -12, width: 175, height: 175, opacity: 0.4 },
   comicTitle: { color: colors.error, fontSize: 39, fontWeight: '900', fontStyle: 'italic', letterSpacing: -1,
     textTransform: 'uppercase', textShadowColor: colors.onSurface, textShadowOffset: { width: 2, height: 2 }, textShadowRadius: 0 },
-  comicSettings: { borderWidth: 2, borderColor: colors.onSurface, borderRadius: 2, backgroundColor: colors.surfaceContainer, boxShadow: 'none' },
   content: { gap: 16, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 24 },
   workoutContent: { paddingTop: 12, paddingBottom: 22 },
   body: { color: colors.onSurface, fontSize: 16 },
