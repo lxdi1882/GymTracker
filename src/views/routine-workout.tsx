@@ -149,6 +149,7 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
   const [invalid, setInvalid] = useState<{ key: string; message: string }>();
   const rowOffsets = useRef<Record<string, number>>({});
   const positions = useRef<Record<string, number>>({});
+  const contentOffset = useRef(0);
   const completed = draft.reduce((count, lift) => count + lift.sets.length, 0);
   const latest = lastTimedSet(draft);
   const planned = active.plan?.length;
@@ -162,7 +163,7 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
     const key = inputKey(slot);
     if (!editor.focus || inputKey(editor.focus.slot) !== key) {
       const lift = positions.current[slot.exerciseId] ?? 0;
-      onReveal(lift + (rowOffsets.current[key] ?? 0));
+      onReveal(contentOffset.current + lift + (rowOffsets.current[key] ?? 0));
     }
     if (invalid?.key === key) setInvalid(undefined);
     editor.open(slot, field);
@@ -190,7 +191,7 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
   }
 
   return (
-    <View style={styles.list}>
+    <View style={styles.list} onLayout={({ nativeEvent }) => { contentOffset.current = nativeEvent.layout.y; }}>
       <View style={styles.header}>
         <View style={styles.grow}>
           {!active.unplanned && <Text accessibilityRole="header" style={styles.title}>{active.routine.name}</Text>}
@@ -198,7 +199,7 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
         </View>
         {next && completed > 0 && (
           <MotionPressable accessibilityRole="button" accessibilityLabel="Jump to next unfinished exercise" style={styles.action}
-            onPress={() => onJump(positions.current[next.exerciseId] ?? 0)}>
+            onPress={() => onJump(contentOffset.current + (positions.current[next.exerciseId] ?? 0))}>
             <Text style={styles.accent}>Next unfinished</Text>
           </MotionPressable>
         )}

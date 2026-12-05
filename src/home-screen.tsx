@@ -25,8 +25,7 @@ import type { PlanContext } from './training-plan';
 import { useHomeMuscleHeatmap } from './view-models/use-history-view-model';
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
-const editionDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'full' });
-const headerDate = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+const homeDateFormat = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 const weekdays = new Intl.DateTimeFormat(undefined, { weekday: 'narrow' });
 const countFormat = new Intl.NumberFormat();
 const compactVolumeFormat = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
@@ -40,8 +39,9 @@ const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 const calendarRingRadius = 21;
 const calendarRingLength = 2 * Math.PI * calendarRingRadius;
 
-export function HomeScreen({ visible, draft, profile, trainingLevel, weeklyWorkouts, onProfile, onProfileChange, trainingPlan, trainingPlanFailed, recap, progressFailed, catalog, historyRevision, workoutHeatmapFullColorSets, onWorkout, onHistory, onGraphs, onMuscleGoals, onMuscleSplit, onRetry, getScrollView }: {
+export function HomeScreen({ visible, today, draft, profile, trainingLevel, weeklyWorkouts, onProfile, onProfileChange, trainingPlan, trainingPlanFailed, recap, progressFailed, catalog, historyRevision, workoutHeatmapFullColorSets, onWorkout, onHistory, onGraphs, onMuscleGoals, onMuscleSplit, onRetry, getScrollView }: {
   visible: boolean;
+  today: string;
   profile?: Profile;
   weeklyWorkouts?: WeeklyWorkouts;
   trainingLevel?: TrainingLevel;
@@ -70,7 +70,6 @@ export function HomeScreen({ visible, draft, profile, trainingLevel, weeklyWorko
   const dotMatrix = theme === themes['dot-matrix'];
   const daylight = theme === themes.daylight;
   const dusk = theme === themes.dusk;
-  const showDate = dotMatrix || daylight || dusk;
   const [dotsLoaded, setDotsLoaded] = useState(() => isLoaded(dotMatrixFont));
   useEffect(() => {
     if (!dotMatrix || dotsLoaded) return;
@@ -91,7 +90,6 @@ export function HomeScreen({ visible, draft, profile, trainingLevel, weeklyWorko
   const training = recap?.training;
   const last = training?.latest;
   const lastName = last?.routineName || (last?.exerciseId ? exerciseName(last.exerciseId, catalog) : 'Workout');
-  const today = trainingDay(new Date());
   const homeDate = dateForDay(today);
   const startInk = daylight ? colors.onTertiaryContainer : colors.onPrimary;
   const weeklyNumber = dotMatrix ? [styles.dotValue, dotsLoaded && styles.dotFont]
@@ -189,16 +187,14 @@ export function HomeScreen({ visible, draft, profile, trainingLevel, weeklyWorko
 
   return (
     <View style={[styles.grid, comic && styles.comicPage]}>
-      {newspaper && <View style={styles.dateline}>
-        <Text style={styles.editionDate}>{editionDate.format(homeDate)}</Text>
-      </View>}
-      {showDate && <View style={[styles.dateRow, dusk && styles.duskDateRow]}>
+      <View style={[styles.dateRow, newspaper && styles.dateline, dusk && styles.duskDateRow]}>
         {dotMatrix && <View aria-hidden style={styles.dateDot} />}
-        <Text accessibilityLabel={editionDate.format(homeDate)} style={[styles.headerDate, daylight && styles.daylightDate,
-          dusk && styles.duskDate, dotMatrix && styles.dotDate, dotMatrix && dotsLoaded && styles.dotFont]}>
-          {headerDate.format(homeDate)}
+        <Text accessibilityRole="header" style={[styles.headerDate, newspaper && styles.editionDate,
+          comic && styles.comicHeading, daylight && styles.daylightDate, dusk && styles.duskDate,
+          dotMatrix && styles.dotDate, dotMatrix && dotsLoaded && styles.dotFont]}>
+          {homeDateFormat.format(homeDate)}
         </Text>
-      </View>}
+      </View>
       {comic ? <View style={[styles.comicPanel, styles.comicProfile]}>{profilePanel}</View> : profilePanel}
 
       <Reveal change={draft ? 'resume' : 'start'} distance={16}>
@@ -363,10 +359,10 @@ function HomeShortcut({ icon, title, description, featured, compact, tile, onPre
 const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   grid: { gap: 14, paddingTop: 5, paddingBottom: 4 },
   comicPage: { gap: 9, paddingTop: 0 },
-  dateline: { borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.onSurface, paddingVertical: 5, marginTop: -10 },
-  editionDate: { color: colors.onSurfaceVariant, textAlign: 'center', fontSize: 12, fontWeight: '700', letterSpacing: 1, textTransform: 'uppercase' },
-  dateRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: -5 },
+  dateRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   headerDate: { flexShrink: 1, color: colors.onSurface, fontSize: 14, fontWeight: '700' },
+  dateline: { justifyContent: 'center', borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.onSurface, paddingVertical: 5 },
+  editionDate: { color: colors.onSurfaceVariant, textAlign: 'center', fontSize: 12, letterSpacing: 1, textTransform: 'uppercase' },
   dateDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.primary },
   dotDate: { fontFamily: monoFont, fontSize: 20, fontWeight: '400', textTransform: 'uppercase' },
   dotFont: { fontFamily: dotMatrixFont, fontWeight: 'normal' },

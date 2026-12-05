@@ -26,7 +26,6 @@ import { BottomNavigation } from '../bottom-navigation';
 import { baseExerciseId, supportsPinLevel } from '../exercises';
 import { ExercisePicker } from '../exercise-picker';
 import { HomeScreen } from '../home-screen';
-import { ComicHalftone } from './comic-art';
 import { GraphExerciseScreen } from './graph-exercise-screen';
 import { BodyweightGraphScreen, GraphsScreen } from './graphs-screen';
 import { HistoryScreen } from './history-screen';
@@ -49,7 +48,7 @@ import { useAppPreferences } from '../view-models/use-app-preferences';
 import { useGymTrackerViewModel } from '../view-models/use-gym-tracker-view-model';
 
 const tabs = ['home', 'history', 'profile'];
-const titles = { home: 'Gym Tracker', workout: 'Workout', 'muscle-split': 'Muscle split', 'muscle-goals': 'Weekly muscle goals',
+const titles = { home: 'Home', workout: 'Workout', 'muscle-split': 'Muscle split', 'muscle-goals': 'Weekly muscle goals',
   history: 'History', graphs: 'Graphs', 'graph-exercises': 'Exercises', 'graph-bodyweight': 'Bodyweight',
   progress: 'Exercise graph', profile: 'Profile', settings: 'Settings' };
 const hiddenScene = Platform.OS === 'web' ? { opacity: 0, visibility: 'hidden' as const } : { opacity: 0 };
@@ -103,14 +102,12 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
     tab, draft, draftState, lastTimed, catalog, routes, activeRoute, backTab, goBack, historyRevision, onHistoryChanged, chooseProgressExercise, chooseProgressMachine, totalSets, recap, draftSummary,
     loaded, busy, error, progressFailed, trainingPlan, trainingPlanFailed, routineGoals, retryTrainingPlan, changeGoal,
     profile, profileFailed, trainingProfile, saveProfile, sessionResult, closeSessionResult,
-    currentWeek, weeklyWorkouts, weeklyWorkoutsFailed, retryWeeklyWorkouts, changeWeeklyWorkoutGoal,
+    currentDay, currentWeek, weeklyWorkouts, weeklyWorkoutsFailed, retryWeeklyWorkouts, changeWeeklyWorkoutGoal,
     selectTab, openSettings, openWorkout, openHistory, openProgress, openGraphs, openGraphExercises, openBodyweightGraph, openMuscleSplit, openMuscleGoals, removeSet, finishWorkout,
     retryWorkoutLog, retryProgress,
     routines, activeRoutine, routinePicker, beginRoutine, saveRoutineTemplate, addRoutineLift, swapRoutineLift, addNamedMachine, addRoutineSlot, logRoutineSlot, discardWorkout,
     closeRoutinePicker, startEmptyWorkout,
   } = useGymTrackerViewModel();
-  const frontPage = isNewspaper && tab === 'home';
-  const comicCover = theme === themes['last-rep'] && tab === 'home';
   const { width, fontScale } = useWindowDimensions();
   const compactHeader = width < 370 || fontScale >= 1.5;
   const editor = useRoutineSetInput(activeRoutine?.startedAt, draft, activeRoutine?.bodyweightKg);
@@ -249,43 +246,44 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
           {Platform.OS === 'android' && <NavigationBar style={colors.statusBar} />}
           <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.layout}>
             <View style={styles.shell}>
-              <View style={[styles.topBar, frontPage && styles.masthead, comicCover && styles.comicMasthead,
-                showWorkout && compactHeader && styles.compactTopBar]}>
-                {comicCover && <ComicHalftone style={styles.comicMastheadDots} color={colors.onSurface} />}
-                {backTab && (
-                  <MotionPressable accessibilityRole="button" accessibilityLabel={`Back to ${backTab === 'home' ? 'Home' : titles[backTab]}`}
-                    onPress={closeRoute} style={styles.back}>
-                    <MaterialCommunityIcons name={I18nManager.isRTL ? 'arrow-right' : 'arrow-left'} size={23}
-                      color={colors.primary} accessible={false} />
-                  </MotionPressable>
-                )}
-                <Text accessibilityRole="header" style={[styles.appTitle, (isPaper || isNewspaper) && styles.serifTitle,
-                  frontPage && styles.newspaperTitle, comicCover && styles.comicTitle, showWorkout && compactHeader && styles.compactTitle]}>
-                  {frontPage ? 'The Training Times' : comicCover ? 'Last Rep!' : titles[tab]}
-                </Text>
-                {tab === 'profile' && (
-                  <MotionPressable accessibilityRole="button" accessibilityLabel="Settings" onPress={openSettings}
-                    style={[styles.back, styles.settingsButton]}>
-                    <MaterialCommunityIcons name="cog-outline" size={23} color={colors.primary} accessible={false} aria-hidden />
-                  </MotionPressable>
-                )}
-                {showWorkout && totalSets > 0 && (
-                  <MotionPressable accessibilityRole="button" accessibilityLabel="Finish workout" disabled={busy}
-                    onPress={() => { editor.close(); setWorkoutExit('save'); }} style={styles.finishWorkout}>
-                    <MaterialCommunityIcons name="check" size={18} color={colors.primary} accessible={false} />
-                    <Text style={styles.accent}>{compactHeader ? 'Finish' : 'Finish workout'}</Text>
-                  </MotionPressable>
-                )}
-              </View>
               {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-              {showWorkout && !keyboardOpen && (
-                <View style={styles.timerHeader}>
-                  <WorkoutTimers draft={activeRoutine && !totalSets ? { ...draftState, runningSinceMs: activeRoutine.startedAt } : draftState} totalSets={totalSets} restSince={restSince} onOpen={() => setShowLog(true)} />
-                </View>
-              )}
               <Animated.View style={[styles.layout, { opacity: screenOpacity, transform: [{ translateX: screenOffset }] }]}>
-                {routes.map((route) => {
+                {routes.map((route, index) => {
                   const visible = route.key === activeRoute.key;
+                  const parentTab = routes[index - 1]?.tab;
+                  const workoutRoute = route.tab === 'workout' && loaded;
+                  const heading = route.tab !== 'home' && (
+                    <View style={[styles.topBar, workoutRoute && compactHeader && styles.compactTopBar]}>
+                      {parentTab && (
+                        <MotionPressable accessibilityRole="button" accessibilityLabel={`Back to ${titles[parentTab]}`}
+                          onPress={closeRoute} style={styles.headerButton}>
+                          <View style={styles.headerButtonFace}>
+                            <MaterialCommunityIcons name={I18nManager.isRTL ? 'arrow-right' : 'arrow-left'} size={19}
+                              color={colors.primary} accessible={false} aria-hidden />
+                          </View>
+                        </MotionPressable>
+                      )}
+                      <Text accessibilityRole="header" style={[styles.appTitle, (isPaper || isNewspaper) && styles.serifTitle,
+                        workoutRoute && compactHeader && styles.compactTitle]}>
+                        {titles[route.tab]}
+                      </Text>
+                      {route.tab === 'profile' && (
+                        <MotionPressable accessibilityRole="button" accessibilityLabel="Settings" onPress={openSettings}
+                          style={[styles.headerButton, styles.settingsButton]}>
+                          <View style={styles.headerButtonFace}>
+                            <MaterialCommunityIcons name="cog-outline" size={19} color={colors.primary} accessible={false} aria-hidden />
+                          </View>
+                        </MotionPressable>
+                      )}
+                      {workoutRoute && totalSets > 0 && (
+                        <MotionPressable accessibilityRole="button" accessibilityLabel="Finish workout" disabled={busy}
+                          onPress={() => { editor.close(); setWorkoutExit('save'); }} style={styles.finishWorkout}>
+                          <MaterialCommunityIcons name="check" size={18} color={colors.primary} accessible={false} />
+                          <Text style={styles.accent}>{compactHeader ? 'Finish' : 'Finish workout'}</Text>
+                        </MotionPressable>
+                      )}
+                    </View>
+                  );
                   return (
                     <Animated.View key={route.key} style={[StyleSheet.absoluteFill, !visible && hiddenScene,
                       route.tab === 'muscle-goals' && visible && {
@@ -300,6 +298,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                       importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}>
                       {route.tab === 'graph-exercises' ? (
                         <GraphExerciseScreen
+                          heading={heading}
                           catalog={catalog}
                           selected={route.selected}
                           revision={historyRevision}
@@ -318,6 +317,11 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                         } : undefined}
                         scrollEventThrottle={16}
                         contentContainerStyle={[styles.content, route.tab === 'workout' && styles.workoutContent]}>
+                        {heading}
+                        {workoutRoute && visible && !keyboardOpen && (
+                          <WorkoutTimers draft={activeRoutine && !totalSets ? { ...draftState, runningSinceMs: activeRoutine.startedAt } : draftState}
+                            totalSets={totalSets} restSince={restSince} onOpen={() => setShowLog(true)} />
+                        )}
                         {route.tab === 'settings' ? (
                           <SettingsScreen app={app} profile={profile} onProfileChange={saveProfile} onRetryProfile={retryProgress}
                             trainingPlan={trainingPlan} trainingPlanFailed={trainingPlanFailed}
@@ -334,6 +338,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                         ) : route.tab === 'home' ? (
                           <HomeScreen
                             visible={visible}
+                            today={currentDay}
                             draft={draftSummary}
                             profile={profile}
                             trainingLevel={trainingProfile?.training}
@@ -476,28 +481,20 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   layout: { flex: 1 },
   shell: { flex: 1, width: '100%', maxWidth: 600, alignSelf: 'center' },
   finishWorkout: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 48, maxWidth: '52%', marginStart: 'auto', paddingHorizontal: 12, borderRadius: 16, backgroundColor: colors.primaryContainer },
-  timerHeader: { paddingHorizontal: 20, paddingBottom: 8 },
   topBar: {
-    minHeight: 64,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 20,
     gap: 8,
-    paddingVertical: 8,
   },
-  back: { width: 48, minHeight: 48, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceHigh, boxShadow: depth.recessed },
+  headerButton: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  headerButtonFace: { width: 36, minHeight: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: colors.surfaceHigh, boxShadow: depth.recessed },
   settingsButton: { marginStart: 'auto' },
-  compactTopBar: { paddingHorizontal: 12, gap: 4 },
-  compactTitle: { fontSize: 23 },
-  appTitle: { minWidth: 0, flexShrink: 1, color: colors.onSurface, fontSize: 30, fontWeight: '700' },
+  compactTopBar: { gap: 4 },
+  compactTitle: { fontSize: 20 },
+  appTitle: { minWidth: 0, flexShrink: 1, color: colors.onSurface, fontSize: 22, fontWeight: '700' },
   serifTitle: { fontFamily: newspaperSerif },
-  masthead: { borderTopWidth: 3, borderColor: colors.onSurface, marginHorizontal: 20, paddingHorizontal: 0 },
-  newspaperTitle: { fontSize: 33, fontWeight: '900', letterSpacing: -1.2, flexGrow: 1, textAlign: 'center' },
-  comicMasthead: { backgroundColor: colors.tertiaryContainer, borderWidth: 2, borderColor: colors.onSurface,
-    marginHorizontal: 20, marginTop: 6, paddingHorizontal: 12, overflow: 'hidden' },
-  comicMastheadDots: { position: 'absolute', top: -40, end: -12, width: 175, height: 175, opacity: 0.4 },
-  comicTitle: { color: colors.error, fontSize: 39, fontWeight: '900', fontStyle: 'italic', letterSpacing: -1,
-    textTransform: 'uppercase', textShadowColor: colors.onSurface, textShadowOffset: { width: 2, height: 2 }, textShadowRadius: 0 },
   content: { gap: 16, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 24 },
   workoutContent: { paddingTop: 12, paddingBottom: 22 },
   body: { color: colors.onSurface, fontSize: 16 },

@@ -388,7 +388,7 @@ export function useGymTrackerViewModel() {
     routineGoals: !trainingPlanFailed && trainingPlan?.day === currentDay ? trainingPlan : undefined,
     retryTrainingPlan: () => setTrainingPlanAttempt((attempt) => attempt + 1),
     profile, profileFailed, trainingProfile, saveProfile, sessionResult, closeSessionResult,
-    currentWeek, weeklyWorkouts, weeklyWorkoutsFailed, retryWeeklyWorkouts, changeWeeklyWorkoutGoal,
+    currentDay, currentWeek, weeklyWorkouts, weeklyWorkoutsFailed, retryWeeklyWorkouts, changeWeeklyWorkoutGoal,
     openMuscleSplit: () => followLink({ tab: 'muscle-split' }),
     openMuscleGoals: () => followLink({ tab: 'muscle-goals' }),
     openGraphs: () => followLink({ tab: 'graphs' }),

@@ -1,5 +1,5 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, Text, View } from 'react-native';
 
 import { baseExerciseId, groupExerciseMachines, matchesExerciseSearch, type Exercise } from '../exercises';
@@ -13,7 +13,8 @@ function muscleLabel({ muscleGroup, subTarget }: Exercise) {
   return [muscleGroup, target].filter(Boolean).join(' | ');
 }
 
-export function GraphExerciseScreen({ catalog, selected, revision, app, onSelect }: {
+export function GraphExerciseScreen({ heading, catalog, selected, revision, app, onSelect }: {
+  heading: ReactNode;
   catalog: Exercise[];
   selected?: string;
   revision: number;
@@ -60,86 +61,91 @@ export function GraphExerciseScreen({ catalog, selected, revision, app, onSelect
   }
 
   return (
-    <View style={styles.container}>
-      <View style={styles.search}>
-        <MaterialCommunityIcons name="magnify" size={22} color={colors.onSurfaceVariant} accessible={false} />
-        <FocusInput
-          accessibilityLabel="Search exercises"
-          focusColor={colors.primary}
-          placeholder="Search exercises or muscles"
-          placeholderTextColor={colors.onSurfaceVariant}
-          value={query}
-          onChangeText={setQuery}
-          style={styles.input}
-        />
-      </View>
-      {app.error ? (
-        app.ready ? <Text accessibilityRole="alert" style={styles.status}>{app.error}</Text> : (
-          <MotionPressable accessibilityRole="button" onPress={app.retry} style={styles.message}>
-            <Text style={styles.status}>Couldn’t load pins. Tap to retry.</Text>
-          </MotionPressable>
-        )
-      ) : null}
-      {counts === null ? (
-        <MotionPressable accessibilityRole="button" onPress={() => { setCounts(undefined); setAttempt((value) => value + 1); }} style={styles.message}>
-          <Text style={styles.status}>Couldn’t load set counts. Tap to retry.</Text>
-        </MotionPressable>
-      ) : !counts && (
-        <View style={styles.loading} accessibilityState={{ busy: true }}>
-          <ActivityIndicator color={colors.primary} />
-          <Text style={styles.status}>Loading set counts…</Text>
-        </View>
-      )}
-      {counts && <FlatList
-        style={styles.list}
-        contentContainerStyle={styles.results}
-        data={matches}
-        keyExtractor={({ exercise }) => exercise.id}
-        keyboardShouldPersistTaps="handled"
-        ListEmptyComponent={<Text style={styles.status}>{query.trim() ? 'No logged exercises match your search.' : 'No working sets logged yet.'}</Text>}
-        renderItem={({ item: { exercise, machines, sets, pinned, muscles } }) => {
-          const current = machines.find(({ id }) => id === selected);
-          const recent = machines.find(({ id }) => id === lastMachineByExercise?.[exercise.id]);
-          const searchMatch = query.trim() && !matchesExerciseSearch(`${exercise.name} ${muscles}`, query)
-            ? machines.find(({ name }) => matchesExerciseSearch(`${name} ${muscles}`, query)) : undefined;
-          const chartId = (searchMatch ?? current ?? recent ?? machines[0]).id;
-          return (
-            <View style={[styles.row, current && styles.current]}>
-              <MotionPressable
-                accessibilityRole="button"
-                accessibilityState={{ selected: !!current }}
-                android_ripple={{ color: colors.primaryContainer }}
-                onPress={() => onSelect(chartId)}
-                style={styles.exercise}
-              >
-                <View style={styles.copy}>
-                  <Text style={styles.name}>{exercise.name}</Text>
-                  <Text style={styles.detail}>{muscles}</Text>
-                  <Text style={styles.detail}>{sets} {sets === 1 ? 'set' : 'sets'}</Text>
-                </View>
-                {current && <MaterialCommunityIcons name="check" size={20} color={colors.primary} accessible={false} />}
+    <FlatList
+      style={styles.list}
+      contentContainerStyle={styles.results}
+      data={matches}
+      keyExtractor={({ exercise }) => exercise.id}
+      keyboardShouldPersistTaps="handled"
+      ListHeaderComponent={
+        <View style={styles.header}>
+          {heading}
+          <View style={styles.search}>
+            <MaterialCommunityIcons name="magnify" size={22} color={colors.onSurfaceVariant} accessible={false} />
+            <FocusInput
+              accessibilityLabel="Search exercises"
+              focusColor={colors.primary}
+              placeholder="Search exercises or muscles"
+              placeholderTextColor={colors.onSurfaceVariant}
+              value={query}
+              onChangeText={setQuery}
+              style={styles.input}
+            />
+          </View>
+          {app.error ? (
+            app.ready ? <Text accessibilityRole="alert" style={styles.status}>{app.error}</Text> : (
+              <MotionPressable accessibilityRole="button" onPress={app.retry} style={styles.message}>
+                <Text style={styles.status}>Couldn’t load pins. Tap to retry.</Text>
               </MotionPressable>
-              <MotionPressable
-                accessibilityRole="button"
-                accessibilityLabel={`${pinned ? 'Unpin' : 'Pin'} ${exercise.name}`}
-                aria-pressed={pinned}
-                disabled={!app.ready || app.saving}
-                onPress={() => togglePin(exercise.id)}
-                style={styles.pin}
-              >
-                <MaterialCommunityIcons name={pinned ? 'pin' : 'pin-outline'} size={22}
-                  color={pinned ? colors.primary : colors.onSurfaceVariant} accessible={false} />
-              </MotionPressable>
+            )
+          ) : null}
+          {counts === null ? (
+            <MotionPressable accessibilityRole="button" onPress={() => { setCounts(undefined); setAttempt((value) => value + 1); }} style={styles.message}>
+              <Text style={styles.status}>Couldn’t load set counts. Tap to retry.</Text>
+            </MotionPressable>
+          ) : !counts && (
+            <View style={styles.loading} accessibilityState={{ busy: true }}>
+              <ActivityIndicator color={colors.primary} />
+              <Text style={styles.status}>Loading set counts…</Text>
             </View>
-          );
-        }}
-      />}
-    </View>
+          )}
+        </View>
+      }
+      ListEmptyComponent={counts ? (
+        <Text style={styles.status}>{query.trim() ? 'No logged exercises match your search.' : 'No working sets logged yet.'}</Text>
+      ) : undefined}
+      renderItem={({ item: { exercise, machines, sets, pinned, muscles } }) => {
+        const current = machines.find(({ id }) => id === selected);
+        const recent = machines.find(({ id }) => id === lastMachineByExercise?.[exercise.id]);
+        const searchMatch = query.trim() && !matchesExerciseSearch(`${exercise.name} ${muscles}`, query)
+          ? machines.find(({ name }) => matchesExerciseSearch(`${name} ${muscles}`, query)) : undefined;
+        const chartId = (searchMatch ?? current ?? recent ?? machines[0]).id;
+        return (
+          <View style={[styles.row, current && styles.current]}>
+            <MotionPressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: !!current }}
+              android_ripple={{ color: colors.primaryContainer }}
+              onPress={() => onSelect(chartId)}
+              style={styles.exercise}
+            >
+              <View style={styles.copy}>
+                <Text style={styles.name}>{exercise.name}</Text>
+                <Text style={styles.detail}>{muscles}</Text>
+                <Text style={styles.detail}>{sets} {sets === 1 ? 'set' : 'sets'}</Text>
+              </View>
+              {current && <MaterialCommunityIcons name="check" size={20} color={colors.primary} accessible={false} />}
+            </MotionPressable>
+            <MotionPressable
+              accessibilityRole="button"
+              accessibilityLabel={`${pinned ? 'Unpin' : 'Pin'} ${exercise.name}`}
+              aria-pressed={pinned}
+              disabled={!app.ready || app.saving}
+              onPress={() => togglePin(exercise.id)}
+              style={styles.pin}
+            >
+              <MaterialCommunityIcons name={pinned ? 'pin' : 'pin-outline'} size={22}
+                color={pinned ? colors.primary : colors.onSurfaceVariant} accessible={false} />
+            </MotionPressable>
+          </View>
+        );
+      }}
+    />
   );
 }
 
 const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
-  container: { flex: 1, paddingHorizontal: 20, paddingTop: 8, gap: 12 },
+  header: { gap: 12 },
   search: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14,
     borderWidth: 1, borderColor: colors.outline, borderRadius: 26, backgroundColor: colors.surfaceHigh, boxShadow: depth.recessed },
   input: { flex: 1, minWidth: 0, paddingVertical: 10, color: colors.onSurface, fontSize: 16 },
@@ -147,7 +153,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   message: { minHeight: 48, justifyContent: 'center' },
   loading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   list: { flex: 1 },
-  results: { gap: 8, paddingBottom: 24 },
+  results: { gap: 8, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 24 },
   row: { flexDirection: 'row', alignItems: 'center', borderRadius: 16, backgroundColor: colors.surfaceContainer, overflow: 'hidden' },
   current: { backgroundColor: colors.primaryContainer },
   exercise: { flex: 1, minHeight: 64, paddingHorizontal: 14, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 8 },
