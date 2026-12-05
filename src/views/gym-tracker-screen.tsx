@@ -263,7 +263,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                   frontPage && styles.newspaperTitle, comicCover && styles.comicTitle, showWorkout && compactHeader && styles.compactTitle]}>
                   {frontPage ? 'The Training Times' : comicCover ? 'Last Rep!' : titles[tab]}
                 </Text>
-                {tab === 'home' && (
+                {(tab === 'home' || tab === 'profile') && (
                   <MotionPressable accessibilityRole="button" accessibilityLabel="Settings" onPress={openSettings}
                     style={[styles.back, styles.settingsButton, comicCover && styles.comicSettings]}>
                     <MaterialCommunityIcons name="cog-outline" size={23} color={colors.primary} accessible={false} aria-hidden />
@@ -356,7 +356,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                             getScrollView={() => visible ? scrollViews.current.get(route.key) : undefined}
                           />
                         ) : route.tab === 'profile' ? (
-                          <ProfileScreen profile={profile} progress={trainingProfile} catalog={catalog} onChange={saveProfile}
+                          <ProfileScreen profile={profile} progress={trainingProfile} catalog={catalog}
                             onProgress={openProgress} onRetry={retryProgress} />
                         ) : route.tab === 'graphs' ? (
                           <GraphsScreen onExercises={() => openGraphExercises()} onBodyweight={openBodyweightGraph} />

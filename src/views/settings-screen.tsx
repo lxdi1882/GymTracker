@@ -10,6 +10,7 @@ import type { Profile, ProfileAction } from '../training-profile';
 import type { useAppPreferences } from '../view-models/use-app-preferences';
 import { maxWeeklyWorkoutGoal, type WeeklyWorkouts } from '../weekly-workouts';
 import { muscleMapLicense } from './muscle-heatmap-anatomy';
+import { EditProfile } from './profile-screen';
 import { MuscleGoalSettings } from './training-plan-ui';
 
 const themeOptions = themeChoices.map((choice) => ({
@@ -289,6 +290,7 @@ export function SettingsScreen({ app, profile, onProfileChange, onRetryProfile, 
   onWeeklyWorkoutGoal: (goal: number) => Promise<void>;
 }) {
   const styles = useStyles();
+  const [editingProfile, setEditingProfile] = useState(false);
   const [savingHaptics, setSavingHaptics] = useState(false);
   const [hapticError, setHapticError] = useState('');
   const [showHeatmapLicense, setShowHeatmapLicense] = useState(false);
@@ -313,6 +315,16 @@ export function SettingsScreen({ app, profile, onProfileChange, onRetryProfile, 
 
   return (
     <>
+      {profile && editingProfile ? (
+        <EditProfile profile={profile} onChange={onProfileChange} onDone={() => setEditingProfile(false)} />
+      ) : (
+        <View style={styles.card}>
+          <Text accessibilityRole="header" style={styles.heading}>Profile</Text>
+          <MotionPressable accessibilityRole="button" onPress={profile ? () => setEditingProfile(true) : onRetryProfile} style={styles.option}>
+            <Text style={styles.label}>{profile ? 'Edit profile' : 'Reload profile'}</Text>
+          </MotionPressable>
+        </View>
+      )}
       {loading && <Text accessibilityLiveRegion="polite" style={styles.description}>Loading preferences…</Text>}
       {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
       {!ready && !loading && (

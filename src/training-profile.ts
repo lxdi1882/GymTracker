@@ -1,11 +1,15 @@
 import { trainingDay } from './history.ts';
+import { workingVolume } from './workout.ts';
+import type { AssessmentWorkout } from './workout-results.ts';
 
 export const ageBands = ['12–17', '18–35', '36–59', '60–79', '80+'] as const;
 export type Comparison = { sex: 'female' | 'male'; ageBand: typeof ageBands[number] };
 export type StrengthContext = Comparison & { bodyweightKg: number };
 export type Profile = {
   name: string;
+  bio?: string;
   photo?: string;
+  coverPhoto?: string;
   bodyweightKg?: number;
   comparison?: Comparison;
   weighIns: { day: string; kg: number }[];
@@ -14,12 +18,26 @@ export type Profile = {
 };
 
 export type ProfileAction =
-  | { type: 'edit'; name: string; photo?: string; bodyweightKg?: number; comparison?: Comparison }
+  | { type: 'edit'; name: string; bio?: string; photo?: string; coverPhoto?: string | null; bodyweightKg?: number; comparison?: Comparison }
   | { type: 'same' | 'skip' }
   | { type: 'weigh'; kg: number }
   | { type: 'haptics'; enabled: boolean };
 
 export const defaultProfile: Profile = { name: 'lxdi', weighIns: [] };
+export const profileBioLimit = 80;
+
+export function summarizeProfileWorkouts(history: AssessmentWorkout[]) {
+  let durationSeconds = 0;
+  let volumeKg = 0;
+  const workoutsByDay: Record<string, number> = {};
+  for (const workout of history) {
+    const day = workout.localTrainingDay ?? trainingDay(new Date(workout.completedAt));
+    workoutsByDay[day] = (workoutsByDay[day] ?? 0) + 1;
+    durationSeconds += workout.durationSeconds;
+    volumeKg += workingVolume(workout.exercises);
+  }
+  return { workouts: history.length, durationSeconds, volumeKg, workoutsByDay };
+}
 
 export function checkInWeek(now: Date) {
   const monday = new Date(now);
@@ -37,11 +55,14 @@ export function updateProfile(profile: Profile, action: ProfileAction, now: Date
   if (kg !== undefined && (!Number.isFinite(kg) || kg <= 0)) throw new Error('Enter a positive bodyweight.');
   if (action.type !== 'edit' && kg === undefined) throw new Error('Enter your bodyweight first.');
   if (action.type === 'edit' && !action.name.trim()) throw new Error('Enter a name.');
-  if (action.type === 'edit' && action.photo && !/^data:image\/(jpeg|png|webp);base64,[\w+/]+=*$/.test(action.photo)) {
+  const isLocalPhoto = (photo?: string | null) => !photo || /^data:image\/(jpeg|png|webp);base64,[\w+/]+=*$/.test(photo);
+  if (action.type === 'edit' && (!isLocalPhoto(action.photo) || !isLocalPhoto(action.coverPhoto))) {
     throw new Error('Choose a local image file.');
   }
   const next = action.type === 'edit'
-    ? { ...profile, name: action.name.trim(), photo: action.photo, bodyweightKg: kg, comparison: action.comparison }
+    ? { ...profile, name: action.name.trim(), photo: action.photo, bodyweightKg: kg, comparison: action.comparison,
+      ...(action.bio !== undefined && { bio: action.bio.trim().slice(0, profileBioLimit) || undefined }),
+      ...(action.coverPhoto !== undefined && { coverPhoto: action.coverPhoto ?? undefined }) }
     : { ...profile, bodyweightKg: kg };
   if (kg === undefined || (action.type === 'edit' && kg === profile.bodyweightKg)) return next;
   return { ...next, checkedWeek: week, weighIns: [...profile.weighIns.filter((point) => point.day !== day), { day, kg }] };

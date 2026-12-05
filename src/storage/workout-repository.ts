@@ -29,7 +29,7 @@ import { readExerciseDayStrength, readRankHistory, readTrainingDays } from './ra
 import { muscleStrengthProgress, workoutMuscleProgress, workoutStrengthRows } from '../strength-rank.ts';
 import { careerRank, compareWorkoutOrder, rankLift, trainingLevel, type RankedDetail } from '../ranking.ts';
 import { assessWorkout, badgesFromHistory, legacyBenchmarkVersion, profileLiftHistory, type AssessmentWorkout, type SessionAssessment, type SessionResult } from '../workout-results.ts';
-import { defaultProfile, profileContext, updateProfile, type Profile, type ProfileAction } from '../training-profile.ts';
+import { defaultProfile, profileContext, summarizeProfileWorkouts, updateProfile, type Profile, type ProfileAction } from '../training-profile.ts';
 import { inTransaction, type BindValue, type Sqlite } from './sqlite.ts';
 
 type Session = Omit<Workout, 'exercises'>;
@@ -747,6 +747,7 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
         training: trainingLevel(count),
         badges: badgesFromHistory(history),
         legacyBadges: badgesFromHistory(history, legacyBenchmarkVersion),
+        summary: summarizeProfileWorkouts(history),
         lifts: profileLiftHistory(history),
       };
     }),

@@ -7,7 +7,7 @@ import { careerRank, compareWorkoutOrder, rankedSummary, rankHistoryFromWorkouts
 import { checkFrequency, defaultFocus, isSplit, muscleGoalGains, normalizeMuscleGoals, weeklyMuscleProgress, type CoverageRow, type Muscle, type PlanContext, type SavedGoals, type Split, type TrainingFocus } from './training-plan.ts';
 import { exercises, namedMachine, type Exercise } from './exercises.ts';
 import { assessWorkout, badgesFromHistory, legacyBenchmarkVersion, profileLiftHistory, type AssessmentWorkout, type SessionAssessment, type SessionResult } from './workout-results.ts';
-import { defaultProfile, profileContext, updateProfile, type Profile, type ProfileAction } from './training-profile.ts';
+import { defaultProfile, profileContext, summarizeProfileWorkouts, updateProfile, type Profile, type ProfileAction } from './training-profile.ts';
 import { countWorkoutWeeks, scheduleWorkoutGoal, summarizeWeeklyWorkouts, type WeeklyWorkoutGoals } from './weekly-workouts.ts';
 import { checkWorkoutExercises, checkWorkoutSet, recapPinKgPerLevel, sameWorkoutExercises, workingSetVolume, type Workout, type WorkoutCursor, type WorkoutDraft, type WorkoutExercise, type WorkoutSet } from './workout.ts';
 
@@ -540,6 +540,7 @@ export async function loadTrainingProfile() {
     training: trainingLevel(new Set(history.map(workoutDay)).size),
     badges: badgesFromHistory(history),
     legacyBadges: badgesFromHistory(history, legacyBenchmarkVersion),
+    summary: summarizeProfileWorkouts(history),
     lifts: profileLiftHistory(history),
   };
 }

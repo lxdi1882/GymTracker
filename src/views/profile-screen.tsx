@@ -9,10 +9,10 @@ import { Disclosure, FocusInput, MotionPressable, Reveal } from '../motion';
 import { useWeightUnit } from '../weight-unit-context';
 import { formatWeight, parseWeightInput, weightInput, type WeightUnit } from '../weight-units';
 import { createThemedStyles, useTheme } from '../theme';
-import { ageBands, checkInWeek, profileContext, type Comparison, type Profile, type ProfileAction } from '../training-profile';
+import { ageBands, checkInWeek, profileBioLimit, profileContext, type Comparison, type Profile, type ProfileAction } from '../training-profile';
 import { describeBadgeTarget, describeWorkingSet, hasGymBenchmark, rankedLifts } from '../workout-results';
 import type { loadTrainingProfile } from '../workout-storage';
-import { HomeProfile } from './home-profile';
+import { ProfileActivity, ProfileHeader } from './profile-showcase';
 
 function parseBodyweight(value: string, unit: WeightUnit, originalKg?: number) {
   const kg = parseWeightInput(value, unit, originalKg);
@@ -88,39 +88,45 @@ export function WeeklyCheckIn({ profile, onChange }: { profile: Profile; onChang
   );
 }
 
-function EditProfile({ profile, onChange, onDone }: {
+export function EditProfile({ profile, onChange, onDone }: {
   profile: Profile; onChange: (action: ProfileAction) => Promise<void>; onDone: () => void;
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
   const unit = useWeightUnit();
   const [name, setName] = useState(profile.name);
+  const [bio, setBio] = useState(profile.bio ?? '');
   const [weight, setWeight] = useState(weightInput(profile.bodyweightKg, unit));
   const [photo, setPhoto] = useState(profile.photo);
+  const [coverPhoto, setCoverPhoto] = useState(profile.coverPhoto);
   const [sex, setSex] = useState<Comparison['sex'] | undefined>(profile.comparison?.sex);
   const [ageBand, setAgeBand] = useState<Comparison['ageBand'] | undefined>(profile.comparison?.ageBand);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
 
-  async function choosePhoto() {
+  async function choosePhoto(kind: 'avatar' | 'cover') {
     if (busy.current) return;
     busy.current = true;
     setPending(true);
     setError('');
     try {
-      const picked = await launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1] });
+      const cover = kind === 'cover';
+      const picked = await launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: !cover, aspect: [1, 1] });
       if (picked.canceled) return;
       const asset = picked.assets[0];
       const manipulator = ImageManipulator.manipulate(asset.uri);
       try {
-        if (asset.width >= asset.height) manipulator.resize({ width: 256 });
-        else manipulator.resize({ height: 256 });
+        const size = cover ? 1200 : 256;
+        if (asset.width >= asset.height) manipulator.resize({ width: Math.min(size, asset.width) });
+        else manipulator.resize({ height: Math.min(size, asset.height) });
         const image = await manipulator.renderAsync();
         try {
           const saved = await image.saveAsync({ base64: true, format: SaveFormat.JPEG, compress: 0.8 });
           if (!saved.base64) throw new Error('Couldn’t read the selected photo.');
-          setPhoto(`data:image/jpeg;base64,${saved.base64}`);
+          const uri = `data:image/jpeg;base64,${saved.base64}`;
+          if (cover) setCoverPhoto(uri);
+          else setPhoto(uri);
         } finally {
           image.release();
         }
@@ -142,7 +148,8 @@ function EditProfile({ profile, onChange, onDone }: {
     setError('');
     try {
       if ((sex && !ageBand) || (!sex && ageBand)) throw new Error('Select both a comparison group and an age range.');
-      await onChange({ type: 'edit', name, photo, bodyweightKg: weight.trim() ? parseBodyweight(weight, unit, profile.bodyweightKg) : undefined,
+      await onChange({ type: 'edit', name, bio, photo, coverPhoto: coverPhoto ?? null,
+        bodyweightKg: weight.trim() ? parseBodyweight(weight, unit, profile.bodyweightKg) : undefined,
         comparison: sex && ageBand ? { sex, ageBand } : undefined });
       onDone();
     } catch (failure) {
@@ -156,13 +163,21 @@ function EditProfile({ profile, onChange, onDone }: {
   return (
     <Reveal change="edit-profile" distance={6} style={styles.card}>
       <Text accessibilityRole="header" style={styles.title}>Edit profile</Text>
+      {coverPhoto && <Image source={{ uri: coverPhoto }} style={styles.coverPreview} accessibilityLabel="Selected cover photo" />}
+      <View style={styles.actions}>
+        <Option label={coverPhoto ? 'Change cover photo' : 'Choose cover photo'} onPress={() => void choosePhoto('cover')} disabled={pending} />
+        {coverPhoto && <Option label="Remove cover photo" onPress={() => setCoverPhoto(undefined)} disabled={pending} />}
+      </View>
       {photo && <Image source={{ uri: photo }} style={styles.photo} accessibilityLabel="Selected profile photo" />}
       <View style={styles.actions}>
-        <Option label="Choose local photo" onPress={choosePhoto} disabled={pending} />
+        <Option label="Choose profile photo" onPress={() => void choosePhoto('avatar')} disabled={pending} />
         {photo && <Option label="Remove photo" onPress={() => setPhoto(undefined)} disabled={pending} />}
       </View>
       <Text style={styles.body}>Name</Text>
       <FocusInput accessibilityLabel="Name" value={name} onChangeText={setName} maxLength={60} editable={!pending} focusColor={colors.primary} style={styles.input} />
+      <Text style={styles.body}>Bio (optional)</Text>
+      <FocusInput accessibilityLabel="Bio (optional)" value={bio} onChangeText={setBio} maxLength={profileBioLimit}
+        editable={!pending} focusColor={colors.primary} style={styles.input} />
       <Text style={styles.body}>Bodyweight ({unit})</Text>
       <FocusInput accessibilityLabel={`Profile bodyweight (${unit})`} value={weight} onChangeText={setWeight} editable={!pending}
         keyboardType="decimal-pad" focusColor={colors.primary} style={styles.input} />
@@ -185,18 +200,16 @@ function EditProfile({ profile, onChange, onDone }: {
   );
 }
 
-export function ProfileScreen({ profile, progress, catalog, onChange, onProgress, onRetry }: {
+export function ProfileScreen({ profile, progress, catalog, onProgress, onRetry }: {
   profile?: Profile;
   progress?: Awaited<ReturnType<typeof loadTrainingProfile>> | null;
   catalog: Exercise[];
-  onChange: (action: ProfileAction) => Promise<void>;
   onProgress: (id: string) => void;
   onRetry: () => void;
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
   const unit = useWeightUnit();
-  const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState<(typeof rankedLifts)[number]>();
   if (!profile || progress === null) return (
     <View style={styles.card}>
@@ -210,8 +223,8 @@ export function ProfileScreen({ profile, progress, catalog, onChange, onProgress
 
   return (
     <View style={styles.sections}>
-      <HomeProfile profile={profile} training={progress?.training} onOpen={() => setEditing(true)} actionLabel="Edit profile" />
-      {editing && <EditProfile profile={profile} onChange={onChange} onDone={() => setEditing(false)} />}
+      <ProfileHeader profile={profile} progress={progress} />
+      {progress && <ProfileActivity workoutsByDay={progress.summary.workoutsByDay} today={new Date()} />}
       <View style={styles.card}>
         <Text accessibilityRole="header" style={styles.title}>Strength ranks</Text>
         <Text style={styles.body}>Gold IV starts at the median. Diamond and above are strength milestones.</Text>
@@ -287,6 +300,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
     color: colors.onSurface, fontSize: 16 },
   error: { color: colors.error, fontSize: 14 },
   photo: { width: 68, height: 68, borderRadius: 34 },
+  coverPreview: { width: '100%', aspectRatio: 3, borderRadius: 16 },
   ranks: { gap: 8, paddingTop: 4 },
   rank: { borderRadius: 20, backgroundColor: colors.surfaceHigh, boxShadow: depth.compact },
   rankOpen: { boxShadow: depth.recessed },
