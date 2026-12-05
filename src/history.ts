@@ -15,6 +15,14 @@ export type HomeTrainingHistory = {
 
 export type HistoryDay = { day: string; workoutCount: number; recordCount?: number; routineName?: string };
 
+export type HistoryMonth = {
+  days: HistoryDay[];
+  workouts: number;
+  volumeKg: number;
+  durationSeconds: number;
+  workingSets: number;
+};
+
 export type HistoryLift = { exerciseId: string; totalSets: number; workingSets: number; highlight: WorkoutSet | null };
 
 export type HistoryRankSummary = { grade: RankedSummary['grade'] | SessionAssessment['grade']; recordCount: number; legacy?: boolean };

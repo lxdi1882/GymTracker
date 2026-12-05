@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { calendarDays, muscleRangeStart, previousMusclePeriod, shiftMonth, trainingDay, type MuscleRange } from '../history';
 import { weekBoundaries } from '../progression';
-import { loadHistoryDay, loadHistoryMonth, loadHistoryWorkout, loadWorkingSetCounts } from '../workout-storage';
+import { loadHistoryDay, loadHistoryMonthOverview, loadHistoryWorkout, loadWorkingSetCounts } from '../workout-storage';
 
 type RequestResult<T> = { key: string; revision: number } & (
   | { status: 'ready'; data: T }
@@ -62,8 +62,8 @@ export function useHistoryViewModel(initialDay?: string, initialWorkoutId?: stri
   const [month, setMonth] = useState((initialDay ?? today).slice(0, 7));
   const [chosenDay, setChosenDay] = useState(initialDay ?? null);
   const [openedWorkout, setOpenedWorkout] = useState<string | null>(initialWorkoutId ?? null);
-  const monthResult = useHistoryResource(month, loadHistoryMonth, 6, revision);
-  const markedDays = monthResult.data;
+  const monthResult = useHistoryResource(month, loadHistoryMonthOverview, 6, revision);
+  const markedDays = monthResult.data?.days;
   const selectedDay = chosenDay && chosenDay.startsWith(month + '-')
     ? chosenDay
     : markedDays?.some(({ day }) => day === today) ? today

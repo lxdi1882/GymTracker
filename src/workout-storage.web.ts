@@ -1,7 +1,7 @@
 import { normalizePreferences, type AppPreferences } from './app-preferences.ts';
 import { checkOpenRoutineSlot, checkRoutine, comparableRoutineHistory, resolveRoutinePlan, sessionPlan, routineProfile, completedRoutineExercises, createUnplannedWorkout, swapRoutineExercise, upsertRoutine, type Routine, type RoutineSession, type WorkoutFinishOptions } from './routines.ts';
 import { muscleStrengthProgress, workoutMuscleProgress, workoutStrengthRows } from './strength-rank.ts';
-import { highlightSet, trainingDay, type HistoryDay, type HistorySession, type HistoryWorkout, type HomeTrainingHistory } from './history.ts';
+import { highlightSet, trainingDay, type HistoryDay, type HistoryMonth, type HistorySession, type HistoryWorkout, type HomeTrainingHistory } from './history.ts';
 import { estimateStrength, liftPlotSlots, liftRangeStart, liftTrendLimit, pinPerformanceScore, type LiftMetric, type LiftPerformance, type LiftPerformancePoint, type LiftRange, type LiftRecords, type LiftTrendPoint, weekBoundaries, weeklyProgress, type StrengthChange, type StrengthRecord } from './progression.ts';
 import { careerRank, compareWorkoutOrder, rankedSummary, rankHistoryFromWorkouts, rankLift, trainingLevel, type RankedDetail } from './ranking.ts';
 import { checkFrequency, defaultFocus, isSplit, muscleGoalGains, normalizeMuscleGoals, weeklyMuscleProgress, type CoverageRow, type Muscle, type PlanContext, type SavedGoals, type Split, type TrainingFocus } from './training-plan.ts';
@@ -285,10 +285,27 @@ export async function loadWorkoutContext() {
 }
 
 export async function loadHistoryMonth(month: string): Promise<HistoryDay[]> {
+  return (await loadHistoryMonthOverview(month)).days;
+}
+
+export async function loadHistoryMonthOverview(month: string): Promise<HistoryMonth> {
   const days = new Map<string, HistoryDay>();
+  let workouts = 0;
+  let durationSeconds = 0;
+  let workingSets = 0;
+  let volumeKg = 0;
   for (const workout of readLog().workouts) {
     const day = workoutDay(workout);
     if (!day.startsWith(month + '-')) continue;
+    workouts++;
+    durationSeconds += workout.durationSeconds ?? 0;
+    for (const { exerciseId, sets } of workout.exercises) {
+      for (const set of sets) {
+        if (set.isWarmup) continue;
+        workingSets++;
+        volumeKg += workingSetVolume(exerciseId, set, recapPinKgPerLevel);
+      }
+    }
     const prior = days.get(day);
     const recordCount = (prior?.recordCount ?? 0) + (workout.assessment?.recordCount ?? workout.rank?.recordCount ?? 0);
     const routineName = prior?.routineName && workout.routineName
@@ -297,7 +314,7 @@ export async function loadHistoryMonth(month: string): Promise<HistoryDay[]> {
     days.set(day, { day, workoutCount: (prior?.workoutCount ?? 0) + 1,
       ...(recordCount ? { recordCount } : {}), ...(routineName ? { routineName } : {}) });
   }
-  return [...days.values()].sort((a, b) => a.day.localeCompare(b.day));
+  return { days: [...days.values()].sort((a, b) => a.day.localeCompare(b.day)), workouts, durationSeconds, volumeKg, workingSets };
 }
 
 export async function loadWorkingSetCounts(...range: [start: string, end: string] | []) {

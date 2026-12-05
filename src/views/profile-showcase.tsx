@@ -123,10 +123,7 @@ export function ProfileActivity({ workoutsByDay, today }: { workoutsByDay: Summa
 
   return (
     <View style={styles.panel}>
-      <View style={styles.sectionHeader}>
-        <Text accessibilityRole="header" style={styles.title}>Training activity</Text>
-        <Text style={styles.body}>Last 12 weeks</Text>
-      </View>
+      <Text accessibilityRole="header" style={styles.title}>Training activity</Text>
       <View accessible accessibilityLabel={`${active} training ${active === 1 ? 'day' : 'days'} across the last 12 weeks`} style={styles.calendar}>
         <View style={styles.weekdayColumn} aria-hidden>
           {weekdays.map((label, index) => <Text key={index} style={styles.weekday}>{index % 2 === 0 ? label : ' '}</Text>)}
@@ -152,7 +149,7 @@ export function ProfileActivity({ workoutsByDay, today }: { workoutsByDay: Summa
 
 const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   header: { gap: 12 },
-  cover: { minHeight: 136, borderRadius: 18, overflow: 'hidden', backgroundColor: '#182024',
+  cover: { minHeight: 136, borderRadius: 18, overflow: 'hidden', backgroundColor: '#182024', boxShadow: depth.compact,
     flexDirection: 'row', alignItems: 'flex-end', padding: 12, gap: 8 },
   coverImage: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
   coverShade: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(8, 13, 17, 0.60)' },
@@ -176,7 +173,6 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   statLabel: { color: colors.onSurfaceVariant, flexShrink: 1, fontSize: 13 },
   panel: { gap: 12, padding: 14, borderRadius: 24, backgroundColor: colors.surfaceContainer, boxShadow: depth.compact,
     borderWidth: 1, borderColor: colors.outlineVariant },
-  sectionHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   title: { color: colors.onSurface, fontSize: 18, fontWeight: '900', flexShrink: 1 },
   body: { color: colors.onSurfaceVariant, fontSize: 13, lineHeight: 18 },
   calendar: { flexDirection: 'row', gap: 3, paddingTop: 21 },

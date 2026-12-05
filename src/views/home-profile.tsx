@@ -99,7 +99,7 @@ export function HomeProfile({ profile, training, streak, onOpen, actionLabel, co
 
 const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   card: { borderRadius: 30, backgroundColor: colors.surfaceContainer, padding: 16, boxShadow: depth.raised },
-  compactCard: { minHeight: 64, borderRadius: 18, overflow: 'hidden', backgroundColor: '#182024',
+  compactCard: { minHeight: 64, borderRadius: 18, overflow: 'hidden', backgroundColor: '#182024', boxShadow: depth.compact,
     paddingHorizontal: 10, paddingVertical: 7, justifyContent: 'center' },
   header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   compactHeader: { flexWrap: 'nowrap', gap: 8 },

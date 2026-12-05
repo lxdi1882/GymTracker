@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { changeProfile, discardRoutine, loadProfile, addWorkoutSet, logTimedSet, removeDraftSet, loadWorkoutContext, deleteHistoryWorkout, updateHistoryWorkout, finishDraft, finishRankedWorkout, loadTrainingPlan, loadTrainingProfile, saveMuscleGoal, startRoutine, loadHistoryDay, loadHistoryMonth, loadHistoryWorkout, loadWorkoutLog, loadWorkoutPage, removeWorkoutSet } from '../src/workout-storage.web.ts';
-import { loadAppPreferences, saveAppPreferences, loadLiftPerformance, loadLiftRecords, saveNamedMachine, loadWeeklyWorkouts, loadWorkingSetCounts, saveWeeklyWorkoutGoal } from '../src/workout-storage.web.ts';
+import { loadAppPreferences, saveAppPreferences, loadHistoryMonthOverview, loadLiftPerformance, loadLiftRecords, saveNamedMachine, loadWeeklyWorkouts, loadWorkingSetCounts, saveWeeklyWorkoutGoal } from '../src/workout-storage.web.ts';
 import { isRestDay } from '../src/weekly-workouts.ts';
 
 test('browser preview preserves old local history and keeps logging after switching storage on Android', async () => {
@@ -101,6 +101,9 @@ test('web keeps freestyle ungraded and counts distinct training days', async (t)
     assert.deepEqual((await loadHistoryMonth(`${year}-${month}`)).find(({ day }) => day === date), {
       day: date, workoutCount: 2, recordCount: 1,
     });
+    const { days, ...totals } = await loadHistoryMonthOverview(`${year}-${month}`);
+    assert.equal(days.length, 2);
+    assert.deepEqual(totals, { workouts: 4, volumeKg: 290, durationSeconds: 0, workingSets: 4 });
 
     await saveMuscleGoal('lats', 1);
     await addWorkoutSet('lat-pulldown-machine', { weightKg: 50, reps: 10 });

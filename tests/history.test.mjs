@@ -37,7 +37,7 @@ test('month grid is Monday-first and handles leap days and year boundaries', () 
 });
 
 test('history reads the month, day, and one workout independently', async (t) => {
-  const { adapter, queries } = temporaryDatabase(t);
+  const { db, adapter, queries } = temporaryDatabase(t);
   let now = new Date(2026, 10, 18, 10);
   const store = await createWorkoutRepository(adapter, () => now);
   await store.addSet('barbell-squat', { weightKg: 100, reps: 5, isWarmup: true });
@@ -73,6 +73,15 @@ test('history reads the month, day, and one workout independently', async (t) =>
     { exerciseId: 'deadlift', totalSets: 1, workingSets: 0, highlight: null },
   ]);
   assert.deepEqual(await store.getWorkout(first.id), first);
+
+  db.prepare('UPDATE workout_sessions SET duration_seconds = ? WHERE id = ?').run(3_600, first.id);
+  db.prepare('UPDATE workout_sessions SET duration_seconds = ? WHERE id = ?').run(900, second.id);
+  assert.deepEqual(await store.getHistoryMonthOverview('2026-11'), {
+    days: [{ day: '2026-11-18', workoutCount: 2 }], workouts: 2, volumeKg: 745, durationSeconds: 4_500, workingSets: 4,
+  });
+  assert.deepEqual(await store.getHistoryMonthOverview('2026-09'), {
+    days: [], workouts: 0, volumeKg: 0, durationSeconds: 0, workingSets: 0,
+  });
 });
 
 test('calendar and recap queries use the training-day index with 6,000 workouts', async (t) => {
@@ -94,6 +103,12 @@ test('calendar and recap queries use the training-day index with 6,000 workouts'
   assert.doesNotMatch(queries[0].sql, /exercise_logs|set_entries/);
   assert.match(plan(queries[0]), /SEARCH workout_sessions USING INDEX workout_training_day_idx/);
   assert.match(plan(queries[1]), /SEARCH workout_sessions USING INDEX workout_training_day_idx/);
+  queries.length = 0;
+  const { days, ...totals } = await store.getHistoryMonthOverview('2025-02');
+  assert.equal(days.length, 28);
+  assert.deepEqual(totals, { workouts: 28, volumeKg: 8400, durationSeconds: 2800, workingSets: 28 });
+  assert.equal(queries.length, 2);
+  assert.match(plan(queries[1]), /SEARCH s USING INDEX workout_training_day_idx/);
 });
 
 test('Home loads distinct training days and one compact last-workout summary', async (t) => {

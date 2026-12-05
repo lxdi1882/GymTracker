@@ -273,15 +273,12 @@ function GoalEntry({ title, description, onPress }: { title: string; description
   const styles = useStyles();
   return (
     <MotionPressable accessibilityRole="button" accessibilityLabel={`${title}. ${description}`}
-      onPress={onPress} style={styles.coverage} pressCorners={[25, 19]}>
-      <View style={styles.coverageIcon}>
-        <MaterialCommunityIcons name="chart-donut" size={23} color={colors.onSecondaryContainer} accessible={false} />
-      </View>
+      onPress={onPress} style={styles.goalEntry}>
       <View style={styles.grow}>
-        <Text style={styles.coverageTitle}>{title}</Text>
-        <Text style={styles.coverageStatus}>{description}</Text>
+        <Text style={styles.goalEntryTitle}>{title}</Text>
+        <Text style={styles.muted}>{description}</Text>
       </View>
-      <MaterialCommunityIcons name="chevron-right" size={22} color={colors.onSecondaryContainer} accessible={false} />
+      <MaterialCommunityIcons name="chevron-right" size={20} color={colors.onSurfaceVariant} accessible={false} aria-hidden />
     </MotionPressable>
   );
 }
@@ -354,10 +351,9 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   error: { color: colors.error, fontWeight: '700' },
   grow: { flex: 1, gap: 3, minWidth: 0 },
   actionHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  coverage: { minHeight: 64, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 13, paddingVertical: 9, gap: 11, borderRadius: 25, backgroundColor: colors.secondaryContainer, boxShadow: depth.compact },
-  coverageIcon: { width: 41, height: 41, borderRadius: 21, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
-  coverageTitle: { color: colors.onSecondaryContainer, fontSize: 16, fontWeight: '800' },
-  coverageStatus: { color: colors.onSecondaryContainer, fontSize: 13 },
+  goalEntry: { minHeight: 48, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 8,
+    gap: 8, borderRadius: 16, backgroundColor: colors.surfaceHigh },
+  goalEntryTitle: { color: colors.onSurface, fontSize: 15, fontWeight: '700' },
   breakdown: { gap: 12 },
   goalArea: { borderRadius: 24, backgroundColor: colors.surface, boxShadow: depth.compact },
   goalAreaButton: { minHeight: 88, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12,

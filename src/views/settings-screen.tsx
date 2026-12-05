@@ -19,8 +19,8 @@ const themeOptions = themeChoices.map((choice) => ({
 }));
 
 const weightOptions = [
-  { value: 'kg', label: 'Kilograms (kg)' },
-  { value: 'lb', label: 'Pounds (lb)' },
+  { value: 'kg', label: 'Kilograms' },
+  { value: 'lb', label: 'Pounds' },
 ] as const;
 
 const heatmapOptions: readonly { value: WorkoutHeatmapFullColorSets; label: string }[] = [
@@ -237,8 +237,8 @@ function WeeklyWorkoutGoal({ summary, failed, onRetry, onChange }: {
   }
 
   return (
-    <View style={styles.card}>
-      <Text accessibilityRole="header" style={styles.heading}>Weekly workout goal</Text>
+    <View style={styles.field}>
+      <Text style={styles.label}>Weekly workout goal</Text>
       {failed ? (
         <>
           <Text accessibilityRole="alert" style={styles.error}>Couldn’t load your weekly workout goal.</Text>
@@ -289,6 +289,7 @@ export function SettingsScreen({ app, profile, onProfileChange, onRetryProfile, 
   onRetryWeeklyWorkouts: () => void;
   onWeeklyWorkoutGoal: (goal: number) => Promise<void>;
 }) {
+  const { colors } = useTheme();
   const styles = useStyles();
   const [editingProfile, setEditingProfile] = useState(false);
   const [savingHaptics, setSavingHaptics] = useState(false);
@@ -319,9 +320,10 @@ export function SettingsScreen({ app, profile, onProfileChange, onRetryProfile, 
         <EditProfile profile={profile} onChange={onProfileChange} onDone={() => setEditingProfile(false)} />
       ) : (
         <View style={styles.card}>
-          <Text accessibilityRole="header" style={styles.heading}>Profile</Text>
+          <Text accessibilityRole="header" aria-level={2} style={styles.heading}>Profile</Text>
           <MotionPressable accessibilityRole="button" onPress={profile ? () => setEditingProfile(true) : onRetryProfile} style={styles.option}>
-            <Text style={styles.label}>{profile ? 'Edit profile' : 'Reload profile'}</Text>
+            <Text style={[styles.label, styles.copy]}>{profile ? 'Edit profile' : 'Reload profile'}</Text>
+            {profile && <MaterialCommunityIcons name="chevron-right" size={20} color={colors.onSurfaceVariant} accessible={false} aria-hidden />}
           </MotionPressable>
         </View>
       )}
@@ -333,62 +335,81 @@ export function SettingsScreen({ app, profile, onProfileChange, onRetryProfile, 
         </MotionPressable>
       )}
       {ready && (
-        <>
-          <View style={styles.card}>
-            <Text accessibilityRole="header" style={styles.heading}>Appearance</Text>
-            <ThemeDropdown value={preferences.theme} disabled={disabled}
-              onChange={(theme) => void change({ theme })} />
-            <PreferenceSwitch label="Reduce motion" description="Limit app animations. Your device’s setting also applies."
-              checked={preferences.reduceMotion} disabled={disabled}
-              onPress={() => void change({ reduceMotion: !preferences.reduceMotion })} />
-          </View>
+        <View style={styles.card}>
+          <Text accessibilityRole="header" aria-level={2} style={styles.heading}>Appearance</Text>
+          <ThemeDropdown value={preferences.theme} disabled={disabled}
+            onChange={(theme) => void change({ theme })} />
+          <PreferenceSwitch label="Reduce motion" description="Limit app animations. Your device’s setting also applies."
+            checked={preferences.reduceMotion} disabled={disabled}
+            onPress={() => void change({ reduceMotion: !preferences.reduceMotion })} />
+        </View>
+      )}
 
-          <View style={styles.card}>
-            <Text accessibilityRole="header" style={styles.heading}>Weight units</Text>
-            <Text style={styles.description}>Used when logging and viewing weights.</Text>
+      <View style={styles.card}>
+        <Text accessibilityRole="header" aria-level={2} style={styles.heading}>Workout</Text>
+        {ready && (
+          <View style={styles.field}>
+            <Text style={styles.label}>Weight units</Text>
             <Choices label="Weight units" options={weightOptions} value={preferences.weightUnit} disabled={disabled}
               onChange={(weightUnit) => void change({ weightUnit })} />
           </View>
-
-          <View style={styles.card}>
-            <Text accessibilityRole="header" style={styles.heading}>Muscle heatmap</Text>
+        )}
+        <View style={ready && styles.dividedField}>
+          {profile ? (
+            <PreferenceSwitch label="Workout vibration" description="Feel a tap when you log a set or finish a workout."
+              checked={profile.haptics !== false} disabled={savingHaptics} onPress={() => void toggleHaptics()} />
+          ) : (
+            <MotionPressable accessibilityRole="button" onPress={onRetryProfile} style={styles.option}>
+              <Text style={styles.label}>Reload workout preferences</Text>
+            </MotionPressable>
+          )}
+          {!!hapticError && <Text accessibilityRole="alert" style={styles.error}>{hapticError}</Text>}
+        </View>
+        {ready && (
+          <View style={[styles.field, styles.dividedField]}>
+            <Text style={styles.label}>Muscle heatmap</Text>
             <Text style={styles.description}>Credited sets per muscle for full color in Today and workout results.</Text>
             <Choices label="Sets for full heatmap color" options={heatmapOptions}
               value={preferences.workoutHeatmapFullColorSets} disabled={disabled}
               onChange={(workoutHeatmapFullColorSets) => void change({ workoutHeatmapFullColorSets })} />
-            <MotionPressable accessibilityRole="button" accessibilityState={{ expanded: showHeatmapLicense }}
-              onPress={() => setShowHeatmapLicense((open) => !open)} style={styles.option}>
-              <Text style={styles.label}>MuscleMap license</Text>
-            </MotionPressable>
-            <Disclosure open={showHeatmapLicense}>
-              <Text selectable style={styles.description}>{muscleMapLicense}</Text>
-            </Disclosure>
           </View>
-        </>
-      )}
-
-      <WeeklyWorkoutGoal summary={weeklyWorkouts} failed={weeklyWorkoutsFailed} onRetry={onRetryWeeklyWorkouts} onChange={onWeeklyWorkoutGoal} />
-      <MuscleGoalSettings plan={trainingPlan} failed={trainingPlanFailed} onRetry={onRetryTrainingPlan} onGoal={onGoal} />
+        )}
+      </View>
 
       <View style={styles.card}>
-        <Text accessibilityRole="header" style={styles.heading}>Workout feedback</Text>
-        {profile ? (
-          <PreferenceSwitch label="Workout vibration" description="Feel a tap when you log a set or finish a workout."
-            checked={profile.haptics !== false} disabled={savingHaptics} onPress={() => void toggleHaptics()} />
-        ) : (
-          <MotionPressable accessibilityRole="button" onPress={onRetryProfile} style={styles.option}>
-            <Text style={styles.label}>Reload workout preferences</Text>
-          </MotionPressable>
-        )}
-        {!!hapticError && <Text accessibilityRole="alert" style={styles.error}>{hapticError}</Text>}
+        <Text accessibilityRole="header" aria-level={2} style={styles.heading}>Training goals</Text>
+        <WeeklyWorkoutGoal summary={weeklyWorkouts} failed={weeklyWorkoutsFailed} onRetry={onRetryWeeklyWorkouts} onChange={onWeeklyWorkoutGoal} />
+        <View style={styles.dividedField}>
+          <MuscleGoalSettings plan={trainingPlan} failed={trainingPlanFailed} onRetry={onRetryTrainingPlan} onGoal={onGoal} />
+        </View>
+      </View>
+
+      <View style={styles.card}>
+        <Text accessibilityRole="header" aria-level={2} style={styles.heading}>About</Text>
+        <MotionPressable accessibilityRole="button" accessibilityState={{ expanded: showHeatmapLicense }}
+          onPress={() => setShowHeatmapLicense((open) => !open)} style={styles.option}>
+          <Text style={[styles.label, styles.copy]}>MuscleMap license</Text>
+          <MaterialCommunityIcons name={showHeatmapLicense ? 'chevron-up' : 'chevron-down'} size={20}
+            color={colors.onSurfaceVariant} accessible={false} aria-hidden />
+        </MotionPressable>
+        <Disclosure open={showHeatmapLicense}>
+          <Text selectable style={styles.description}>{muscleMapLicense}</Text>
+        </Disclosure>
       </View>
     </>
   );
 }
 
 const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
-  card: { padding: 16, gap: 8, borderRadius: 24, backgroundColor: colors.surface, boxShadow: depth.compact },
+  card: {
+    padding: 16, gap: 12, borderRadius: 24, backgroundColor: colors.surface, boxShadow: depth.compact,
+    ...(depth.compact === 'none' && {
+      backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: colors.outlineVariant,
+    }),
+  },
   heading: { color: colors.onSurface, fontSize: 18, fontWeight: '800' },
+  field: { gap: 8 },
+  dividedField: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.outlineVariant, paddingTop: 12 },
   label: { color: colors.onSurface, fontSize: 15, fontWeight: '700', flexShrink: 1 },
   description: { color: colors.onSurfaceVariant, fontSize: 14, lineHeight: 20 },
   options: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

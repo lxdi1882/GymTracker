@@ -4,7 +4,7 @@ import { ActivityIndicator, I18nManager, type LayoutChangeEvent, StyleSheet, Tex
 
 import { Disclosure, MotionPressable, Reveal } from '../motion';
 import { exerciseName, type Exercise } from '../exercises';
-import { dateForDay, muscleSetBreakdown, workoutChartTarget, type HistoryRankSummary, type HistorySession, type HistoryWorkout } from '../history';
+import { dateForDay, muscleSetBreakdown, workoutChartTarget, type HistoryMonth, type HistoryRankSummary, type HistorySession, type HistoryWorkout } from '../history';
 import type { LiftChartTarget } from '../progression';
 import { isRestDay } from '../weekly-workouts';
 import { recordsLabel } from '../ranking';
@@ -14,7 +14,7 @@ import { formatWeight } from '../weight-units';
 import { createThemedStyles, useTheme } from '../theme';
 import { useHistoryViewModel } from '../view-models/use-history-view-model';
 import { splitName } from '../training-plan';
-import { formatElapsed, loggedSetGaps, workingVolume } from '../workout';
+import { formatElapsed, formatSessionMinutes, loggedSetGaps, workingVolume } from '../workout';
 import { MuscleSplitCard } from './muscle-split-screen';
 import { WorkoutActions } from './workout-actions';
 
@@ -22,16 +22,35 @@ const monthFormat = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'n
 const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 const weekdayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
+const countFormat = new Intl.NumberFormat();
+const compactVolumeFormat = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 const weekdays = Array.from({ length: 7 }, (_, index) =>
   weekdayFormat.format(new Date(2026, 10, 23 + index, 12)),
 );
 
 function workoutLabel(count: number) {
-  return count === 1 ? '1 workout' : `${count} workouts`;
+  return count === 1 ? '1 workout' : `${countFormat.format(count)} workouts`;
 }
 
 function workoutDuration(seconds: number) {
   return seconds > 0 ? ` · ${Math.max(1, Math.round(seconds / 60))} min` : '';
+}
+
+function MonthTotals({ month }: { month: HistoryMonth }) {
+  const styles = useStyles();
+  const unit = useWeightUnit();
+  const duration = month.durationSeconds > 0 && month.durationSeconds < 60
+    ? '<1 min' : formatSessionMinutes(month.durationSeconds * 1000);
+  const workouts = workoutLabel(month.workouts);
+  const sets = countFormat.format(month.workingSets);
+  const volume = formatWeight(month.volumeKg, unit, compactVolumeFormat);
+
+  return (
+    <Text style={styles.monthTotals}
+      accessibilityLabel={`Monthly totals, ${workouts}, volume ${formatWeight(month.volumeKg, unit)}, time ${duration}, ${sets} working ${month.workingSets === 1 ? 'set' : 'sets'}`}>
+      {workouts} · {volume} · {duration} · {sets} {month.workingSets === 1 ? 'set' : 'sets'}
+    </Text>
+  );
 }
 
 function HistoryStatus({ error, loading, onRetry }: { error: boolean; loading: string; onRetry: () => void }) {
@@ -240,9 +259,11 @@ export function HistoryScreen({ catalog, initialDay, initialWorkoutId, firstTrai
             accessibilityRole="button"
             accessibilityLabel="Previous month"
             onPress={() => { setNotice(''); history.shiftMonth(-1); }}
-            style={[styles.monthArrow]}
+            style={styles.monthArrow}
           >
-            <MaterialCommunityIcons name={I18nManager.isRTL ? 'chevron-right' : 'chevron-left'} color={colors.primary} size={24} accessible={false} />
+            <View style={styles.monthArrowIcon}>
+              <MaterialCommunityIcons name={I18nManager.isRTL ? 'chevron-right' : 'chevron-left'} color={colors.primary} size={18} accessible={false} aria-hidden />
+            </View>
           </MotionPressable>
           <Reveal change={history.month} distance={5} style={styles.monthTitle}>
             <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.month}>
@@ -257,71 +278,74 @@ export function HistoryScreen({ catalog, initialDay, initialWorkoutId, firstTrai
             onPress={() => { setNotice(''); history.shiftMonth(1); }}
             style={[styles.monthArrow, history.month >= history.currentMonth && styles.disabled]}
           >
-            <MaterialCommunityIcons name={I18nManager.isRTL ? 'chevron-left' : 'chevron-right'} color={colors.primary} size={24} accessible={false} />
+            <View style={styles.monthArrowIcon}>
+              <MaterialCommunityIcons name={I18nManager.isRTL ? 'chevron-left' : 'chevron-right'} color={colors.primary} size={18} accessible={false} aria-hidden />
+            </View>
           </MotionPressable>
         </View>
         <View style={styles.week}>
           {weekdays.map((label, index) => <Text key={index} style={styles.weekday} numberOfLines={1}>{label}</Text>)}
         </View>
-        <Reveal change={history.month} distance={5}>
-        {Array.from({ length: history.days.length / 7 }, (_, row) => (
-          <View key={row} style={styles.week}>
-            {history.days.slice(row * 7, row * 7 + 7).map((day, index) => {
-              if (!day) return <View key={index} style={styles.dayCell} />;
-              const marker = markers.get(day);
-              const count = marker?.workoutCount ?? 0;
-              const records = marker?.recordCount ?? 0;
-              const routineName = marker?.routineName;
-              const selected = day === history.selectedDay;
-              const resting = rest(day);
-              const content = (
-                <>
-                  <View style={styles.dayTop}>
-                    <Text numberOfLines={1} style={[styles.dayNumber, selected && styles.selectedNumber]}>{Number(day.slice(-2))}</Text>
-                    {count > 0 && <View style={[styles.marker, styles.trained, records > 0 && styles.recordMarker]} />}
-                  </View>
-                  {routineName && <Text numberOfLines={1} maxFontSizeMultiplier={1.15}
-                    style={[styles.routineLabel, selected && styles.selectedNumber]}>{routineName}</Text>}
-                  {!routineName && count > 1 && <Text style={styles.routineLabel}>{count}×</Text>}
-                  {resting && <Text style={[styles.routineLabel, selected && styles.selectedNumber]}>Rest</Text>}
-                </>
-              );
-              return (
-                <MotionPressable
-                  key={day}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${dayFormat.format(dateForDay(day))}${day === history.today ? ', today' : ''}${resting ? ', rest day' : history.markedDays ? `, ${workoutLabel(count)}` : ''}${routineName ? `, ${routineName}` : ''}${records ? `, ${records} personal ${records === 1 ? 'record' : 'records'}` : ''}`}
-                  accessibilityState={{ selected }}
-                  onPress={() => { if (!selected) { setNotice(''); history.selectDay(day); } }}
-                  style={[styles.dayCell]}
-                >
-                  <View style={[
-                    styles.day,
-                    count > 0 && styles.workoutDay,
-                    day === history.today && styles.today,
-                    selected && styles.selected,
-                  ]}>
-                    {selected ? <Reveal change={day} distance={4} style={styles.dayContent}>{content}</Reveal>
-                      : <View style={styles.dayContent}>{content}</View>}
-                  </View>
-                </MotionPressable>
-              );
-            })}
+        <Reveal change={history.month} distance={5} springFade>
+          {Array.from({ length: history.days.length / 7 }, (_, row) => (
+            <View key={row} style={styles.week}>
+              {history.days.slice(row * 7, row * 7 + 7).map((day, index) => {
+                if (!day) return <View key={index} style={styles.dayCell} />;
+                const marker = markers.get(day);
+                const count = marker?.workoutCount ?? 0;
+                const records = marker?.recordCount ?? 0;
+                const routineName = marker?.routineName;
+                const selected = day === history.selectedDay;
+                const resting = rest(day);
+                const content = (
+                  <>
+                    <View style={styles.dayTop}>
+                      <Text numberOfLines={1} style={[styles.dayNumber, selected && styles.selectedNumber]}>{Number(day.slice(-2))}</Text>
+                      {count > 0 && <View style={[styles.marker, styles.trained, records > 0 && styles.recordMarker]} />}
+                    </View>
+                    {routineName && <Text numberOfLines={1} maxFontSizeMultiplier={1.15}
+                      style={[styles.routineLabel, selected && styles.selectedNumber]}>{routineName}</Text>}
+                    {!routineName && count > 1 && <Text style={styles.routineLabel}>{count}×</Text>}
+                    {resting && <Text style={[styles.routineLabel, selected && styles.selectedNumber]}>Rest</Text>}
+                  </>
+                );
+                return (
+                  <MotionPressable
+                    key={day}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${dayFormat.format(dateForDay(day))}${day === history.today ? ', today' : ''}${resting ? ', rest day' : history.markedDays ? `, ${workoutLabel(count)}` : ''}${routineName ? `, ${routineName}` : ''}${records ? `, ${records} personal ${records === 1 ? 'record' : 'records'}` : ''}`}
+                    accessibilityState={{ selected }}
+                    onPress={() => { if (!selected) { setNotice(''); history.selectDay(day); } }}
+                    style={[styles.dayCell]}
+                  >
+                    <View style={[
+                      styles.day,
+                      count > 0 && styles.workoutDay,
+                      day === history.today && styles.today,
+                      selected && styles.selected,
+                    ]}>
+                      {selected ? <Reveal change={day} distance={4} style={styles.dayContent}>{content}</Reveal>
+                        : <View style={styles.dayContent}>{content}</View>}
+                    </View>
+                  </MotionPressable>
+                );
+              })}
+            </View>
+          ))}
+          <View style={styles.calendarFooter}>
+            <View style={styles.legendGroup}>
+              <View style={styles.legend}><View style={[styles.marker, styles.trained]} /><Text style={styles.muted}>Workout</Text></View>
+              {!!hasRecords && <View style={styles.legend}><View style={[styles.marker, styles.recordMarker]} /><Text style={styles.muted}>PR day</Text></View>}
+            </View>
+            {history.selectedDay !== history.today && (
+              <MotionPressable accessibilityRole="button" onPress={() => { setNotice(''); history.goToToday(); }} style={styles.todayButton}>
+                <Text style={styles.accent}>Today</Text>
+              </MotionPressable>
+            )}
           </View>
-        ))}
+          {history.monthResult.data ? <MonthTotals month={history.monthResult.data} />
+            : <HistoryStatus loading="Loading month…" error={history.monthResult.error} onRetry={history.monthResult.retry} />}
         </Reveal>
-        <View style={styles.calendarFooter}>
-          <View style={styles.legendGroup}>
-            <View style={styles.legend}><View style={[styles.marker, styles.trained]} /><Text style={styles.muted}>Workout</Text></View>
-            {!!hasRecords && <View style={styles.legend}><View style={[styles.marker, styles.recordMarker]} /><Text style={styles.muted}>PR day</Text></View>}
-          </View>
-          {history.selectedDay !== history.today && (
-            <MotionPressable accessibilityRole="button" onPress={() => { setNotice(''); history.goToToday(); }} style={styles.todayButton}>
-              <Text style={styles.accent}>Today</Text>
-            </MotionPressable>
-          )}
-        </View>
-        {!history.markedDays && <HistoryStatus loading="Loading month…" error={history.monthResult.error} onRetry={history.monthResult.retry} />}
       </View>
 
       {history.markedDays && (
@@ -386,7 +410,9 @@ export function HistoryScreen({ catalog, initialDay, initialWorkoutId, firstTrai
 const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   calendar: { backgroundColor: colors.surfaceContainer, boxShadow: depth.raised, borderRadius: 24, paddingHorizontal: 7, paddingTop: 9, paddingBottom: 6, gap: 3 },
   monthHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 5, paddingHorizontal: 3 },
-  monthArrow: { width: 48, height: 48, justifyContent: 'center', alignItems: 'center', borderRadius: 18, backgroundColor: colors.surfaceHigh, boxShadow: depth.recessed },
+  monthArrow: { width: 48, height: 48, justifyContent: 'center', alignItems: 'center', borderRadius: 18 },
+  monthArrowIcon: { width: 34, height: 34, justifyContent: 'center', alignItems: 'center', borderRadius: 12,
+    backgroundColor: colors.surfaceHigh, boxShadow: depth.recessed },
   disabled: { opacity: 0.36 },
   monthTitle: { flexShrink: 1 },
   month: { color: colors.onSurface, textAlign: 'center', fontSize: 20, fontWeight: '700', flexShrink: 1 },
@@ -409,6 +435,8 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   legendGroup: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 13 },
   legend: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   todayButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 },
+  monthTotals: { color: colors.onSurfaceVariant, fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'],
+    textAlign: 'center', paddingHorizontal: 5, paddingVertical: 9 },
   daily: { gap: 12 },
   dailyHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: 6 },
   dayHeading: { color: colors.onSurface, fontSize: 22, fontWeight: '700' },

@@ -10,6 +10,7 @@ export const motion = {
   press: { stiffness: 680, damping: 40, mass: 0.7 },
   release: { stiffness: 440, damping: 24, mass: 0.8 },
   spatial: { stiffness: 310, damping: 27, mass: 0.9 },
+  effects: { stiffness: 1600, damping: 80, mass: 1 },
   enter: Easing.out(Easing.cubic),
   exit: Easing.inOut(Easing.cubic),
 };
@@ -83,11 +84,12 @@ export function FocusInput({ style, focusColor, onFocus, onBlur, ...props }: Tex
   );
 }
 
-export function Reveal({ change, children, distance = 8, style }: {
+export function Reveal({ change, children, distance = 8, style, springFade = false }: {
   change: string | number;
   children: ReactNode;
   distance?: number;
   style?: StyleProp<ViewStyle>;
+  springFade?: boolean;
 }) {
   const reduced = useContext(ReducedMotion);
   const opacity = useRef(new Animated.Value(1)).current;
@@ -95,13 +97,16 @@ export function Reveal({ change, children, distance = 8, style }: {
   useLayoutEffect(() => {
     opacity.setValue(reduced ? 0.85 : 0.58);
     offset.setValue(reduced ? 0 : distance);
+    const fadeConfig = { toValue: 1, useNativeDriver: nativeMotion, isInteraction: false };
     const animation = Animated.parallel([
-      Animated.timing(opacity, { toValue: 1, duration: reduced ? 90 : 185, easing: motion.enter, useNativeDriver: nativeMotion, isInteraction: false }),
+      springFade && !reduced
+        ? Animated.spring(opacity, { ...fadeConfig, ...motion.effects, overshootClamping: true })
+        : Animated.timing(opacity, { ...fadeConfig, duration: reduced ? 90 : 185, easing: motion.enter }),
       Animated.spring(offset, { toValue: 0, ...motion.spatial, useNativeDriver: nativeMotion, isInteraction: false }),
     ]);
     animation.start();
     return () => animation.stop();
-  }, [change, distance, opacity, offset, reduced]);
+  }, [change, distance, opacity, offset, reduced, springFade]);
   return <Animated.View style={[style, { opacity, transform: [{ translateY: offset }] }]}>{children}</Animated.View>;
 }
 

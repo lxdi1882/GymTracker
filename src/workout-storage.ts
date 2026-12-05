@@ -75,6 +75,10 @@ export async function loadHistoryMonth(month: string) {
   return (await getWorkoutRepository()).getHistoryMonth(month);
 }
 
+export async function loadHistoryMonthOverview(month: string) {
+  return (await getWorkoutRepository()).getHistoryMonthOverview(month);
+}
+
 export async function loadWorkingSetCounts(...range: [start: string, end: string] | []) {
   return (await getWorkoutRepository()).getWorkingSetCounts(...range);
 }

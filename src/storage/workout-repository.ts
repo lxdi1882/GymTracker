@@ -1,7 +1,7 @@
 import { normalizePreferences, type AppPreferences } from '../app-preferences.ts';
 import { checkOpenRoutineSlot, checkRoutine, comparableRoutineHistory, resolveRoutinePlan, sessionPlan, routineProfile, completedRoutineExercises, createUnplannedWorkout, swapRoutineExercise, upsertRoutine, type Routine, type RoutineSession, type WorkoutFinishOptions } from '../routines.ts';
 import { namedMachine, type Exercise, type ExerciseInput } from '../exercises.ts';
-import { shiftMonth, trainingDay as localDay, type HistoryDay, type HistoryLift, type HistorySession, type HistoryWorkout, type HomeTrainingHistory } from '../history.ts';
+import { shiftMonth, trainingDay as localDay, type HistoryDay, type HistoryLift, type HistoryMonth, type HistorySession, type HistoryWorkout, type HomeTrainingHistory } from '../history.ts';
 import { defaultWeeklyWorkoutGoal, isWeeklyWorkoutGoal, scheduleWorkoutGoal, summarizeWeeklyWorkouts, type WeeklyWorkoutGoals } from '../weekly-workouts.ts';
 import {
   liftPlotSlots, liftRangeStart, liftTrendLimit, pinScoreRepScale, weekBoundaries, weeklyProgress,
@@ -167,6 +167,24 @@ const recentRecords = (score: string, requireBaseline = false) => `
     ${requireBaseline ? 'AND MAX(COALESCE(p.best, 0), COALESCE(m.previous, 0)) > 0' : ''}
   ORDER BY m.completedAt DESC, m.sessionId DESC, m.exerciseId, m.position
 `;
+
+async function readHistoryMonthDays(db: Sqlite, start: string, end: string) {
+  const rows = await db.all<Omit<HistoryDay, 'routineName'> & { durationSeconds: number; routineName: string | null }>(`
+    SELECT training_day AS day, COUNT(*) AS workoutCount, SUM(duration_seconds) AS durationSeconds,
+      COALESCE(SUM(COALESCE(json_extract(a.detail, '$.recordCount'), r.record_count)), 0) AS recordCount,
+      MIN(rd.routine_name) AS routineName
+    FROM workout_sessions LEFT JOIN workout_rank_results r ON r.session_id = workout_sessions.id
+    LEFT JOIN workout_assessments a ON a.session_id = workout_sessions.id
+    LEFT JOIN workout_routine_details rd ON rd.session_id = workout_sessions.id
+    WHERE training_day >= ? AND training_day < ?
+    GROUP BY training_day ORDER BY training_day
+  `, start, end);
+  const days = rows.map(({ day, workoutCount, recordCount, routineName }) => ({
+    day, workoutCount, ...(recordCount ? { recordCount } : {}), ...(routineName ? { routineName } : {}),
+  }));
+  return { days, workouts: days.reduce((total, { workoutCount }) => total + workoutCount, 0),
+    durationSeconds: rows.reduce((total, row) => total + row.durationSeconds, 0) };
+}
 
 export async function createWorkoutRepository(db: Sqlite, clock: () => Date = () => new Date()) {
   await initialize(db);
@@ -563,19 +581,28 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       return { weekStart, trainingDays, workingSets, volumeKg, latest: { ...workout, ...(routineName ? { routineName } : {}) } };
     }),
 
-    getHistoryMonth: (month: string) => queued(async (): Promise<HistoryDay[]> => {
-      const rows = await db.all<Omit<HistoryDay, 'routineName'> & { routineName: string | null }>(`
-        SELECT training_day AS day, COUNT(*) AS workoutCount,
-          COALESCE(SUM(COALESCE(json_extract(a.detail, '$.recordCount'), r.record_count)), 0) AS recordCount, MIN(rd.routine_name) AS routineName
-        FROM workout_sessions LEFT JOIN workout_rank_results r ON r.session_id = workout_sessions.id
-        LEFT JOIN workout_assessments a ON a.session_id = workout_sessions.id
-        LEFT JOIN workout_routine_details rd ON rd.session_id = workout_sessions.id
-        WHERE training_day >= ? AND training_day < ?
-        GROUP BY training_day ORDER BY training_day
-      `, `${month}-01`, `${shiftMonth(month, 1)}-01`);
-      return rows.map(({ recordCount, routineName, ...day }) => ({
-        ...day, ...(recordCount ? { recordCount } : {}), ...(routineName ? { routineName } : {}),
-      }));
+    getHistoryMonth: (month: string) => queued(async () => {
+      const result = await readHistoryMonthDays(db, `${month}-01`, `${shiftMonth(month, 1)}-01`);
+      return result.days;
+    }),
+
+    getHistoryMonthOverview: (month: string) => queued(async (): Promise<HistoryMonth> => {
+      const start = `${month}-01`;
+      const end = `${shiftMonth(month, 1)}-01`;
+      const result = await readHistoryMonthDays(db, start, end);
+      if (!result.workouts) return { ...result, workingSets: 0, volumeKg: 0 };
+      const sets = await db.all<{
+        exerciseId: string; reps: number; weightKg: number; bodyweightKg: number | null; pinLevel: number | null;
+      }>(`
+        SELECT e.exercise_id AS exerciseId, e.reps, e.weight_kg AS weightKg,
+          e.bodyweight_kg AS bodyweightKg, e.pin_level AS pinLevel
+        FROM workout_sessions s JOIN set_entries e ON e.session_id = s.id
+        WHERE s.training_day >= ? AND s.training_day < ? AND e.is_warmup = 0
+      `, start, end);
+      const volumeKg = sets.reduce((total, { exerciseId, reps, weightKg, bodyweightKg, pinLevel }) =>
+        total + workingSetVolume(exerciseId, { reps, weightKg, bodyweightKg: bodyweightKg ?? undefined,
+          pinLevel: pinLevel ?? undefined }, recapPinKgPerLevel), 0);
+      return { ...result, workingSets: sets.length, volumeKg };
     }),
 
     getWorkingSetCounts: (...range: [start: string, end: string] | []) => queued(() =>
