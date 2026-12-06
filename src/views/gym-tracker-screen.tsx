@@ -110,7 +110,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
     selectTab, openSettings, openWorkout, openHistory, openProgress, openGraphs, openGraphExercises, openBodyweightGraph, openMuscleSplit, openMuscleGoals, removeSet, finishWorkout,
     retryWorkoutLog, retryProgress,
     routines, activeRoutine, routinePicker, beginRoutine, saveRoutineTemplate, addRoutineLift, swapRoutineLift, addNamedMachine, addRoutineSlot, logRoutineSlot, discardWorkout,
-    deleteRoutineTemplate, closeRoutinePicker, startEmptyWorkout,
+    deleteRoutineTemplate, closeRoutinePicker, startEmptyWorkout, confirmRoutineGenerated,
   } = useGymTrackerViewModel();
   const { width, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -458,6 +458,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
         )}
         {routinePicker && (
           <RoutinePicker machinePicker={machinePicker} machineLoad={machineLoad} routines={routines} catalog={catalog} goals={routineGoals} busy={busy} onStart={beginRoutine}
+            profileSex={profile?.comparison?.sex} onGenerated={confirmRoutineGenerated}
             onSave={saveRoutineTemplate} onDelete={deleteRoutineTemplate} onEmpty={startEmptyWorkout} onClose={closeRoutinePicker} />
         )}
         {showWorkout && workoutExit === 'save' && (

@@ -1,28 +1,36 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { useMemo, useState } from 'react';
-import { Keyboard, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useMemo, useRef, useState } from 'react';
+import { FlatList, Keyboard, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { ExercisePickerContent } from '../exercise-picker';
 import { exerciseLoad, exerciseName, groupExerciseMachines, matchesExerciseSearch, supportsPinLevel, type Exercise } from '../exercises';
-import { FocusInput, MotionPressable, Reveal } from '../motion';
+import { heatmapRegions, type HeatmapRegion } from '../muscle-heatmap';
+import { Disclosure, FocusInput, MotionPressable, Reveal } from '../motion';
 import { MotionSheet } from '../motion-sheet';
+import { generateRoutineLifts } from '../routine-generator';
 import { checkRoutine, setTargetLoad, type Routine } from '../routines';
 import { goalAreaNames, recommendRoutine, routineGoalMuscles, type PlanContext } from '../training-plan';
 import { useWeightUnit } from '../weight-unit-context';
 import { parseWeightInput, weightInput } from '../weight-units';
 import { createThemedStyles, useTheme } from '../theme';
+import type { Comparison } from '../training-profile';
+import { loadWorkingSetCounts } from '../workout-storage';
 
 import { isPinLevel } from '../workout';
 import { MachineLoadChoice, type MachineLoadPreferences } from './machine-load-choice';
 import { MachineOptions, type MachinePicker } from './machine-options';
+import { RoutineMuscleMap } from './routine-muscle-map';
 
-export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, goals, busy, onStart, onSave, onDelete, onEmpty, onClose }: {
+export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, goals, profileSex, busy, onGenerated, onStart, onSave, onDelete, onEmpty, onClose }: {
   machinePicker: MachinePicker;
   machineLoad: MachineLoadPreferences;
   routines: Routine[];
   catalog: Exercise[];
   goals?: PlanContext;
+  profileSex?: Comparison['sex'];
   busy: boolean;
+  onGenerated: () => void;
   onStart: (routine: Routine) => Promise<boolean>;
   onSave: (routine: Routine) => Promise<boolean>;
   onDelete: (id: string) => Promise<boolean>;
@@ -33,11 +41,16 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
   const styles = useStyles();
   const unit = useWeightUnit();
   const [editing, setEditing] = useState<Routine>();
+  const [choosingMuscles, setChoosingMuscles] = useState(false);
+  const [selectedMuscles, setSelectedMuscles] = useState<ReadonlySet<HeatmapRegion>>(new Set());
+  const [generating, setGenerating] = useState(false);
+  const generationPending = useRef(false);
   const [deleting, setDeleting] = useState<Routine>();
   const [targetFields, setTargetFields] = useState<Record<string, string>>({});
   const [targetLifts, setTargetLifts] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState('');
   const [machineGroup, setMachineGroup] = useState<string>();
+  const [swapFrom, setSwapFrom] = useState<string>();
   const [error, setError] = useState('');
   const exercisesById = useMemo(() => new Map(catalog.map((exercise) => [exercise.id, exercise])), [catalog]);
   const recommended = useMemo(() => goals && recommendRoutine(routines, exercisesById, goals), [goals, routines, exercisesById]);
@@ -48,6 +61,9 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
   const groups = useMemo(() => groupExerciseMachines(catalog), [catalog]);
   const used = new Set(editing?.lifts.map(({ exerciseId }) => exerciseId));
   const group = groups.find(({ exercise }) => exercise.id === machineGroup);
+  const swapping = swapFrom ? exercisesById.get(swapFrom) : undefined;
+  const fullScreen = choosingMuscles || !!editing;
+  const canSave = !!editing?.name.trim() && editing.lifts.length > 0 && !busy;
   const matches = editing ? groups.filter(({ exercise, machines }) =>
     (supportsPinLevel(exercise.id) || machines.some(({ id }) => !used.has(id)))
     && machines.some(({ name }) => matchesExerciseSearch(name, query))) : [];
@@ -61,11 +77,86 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
   }
 
   function editRoutine(routine: Routine) {
+    setChoosingMuscles(false);
     setEditing(routine);
     setMachineGroup(undefined);
+    setSwapFrom(undefined);
     setTargetFields({});
     setTargetLifts({});
     setQuery('');
+    setError('');
+  }
+
+  function swapLift(exerciseId: string) {
+    if (!editing || !swapFrom || used.has(exerciseId)) return;
+    setEditing({
+      ...editing,
+      lifts: editing.lifts.map((lift) => lift.exerciseId !== swapFrom ? lift : {
+        exerciseId,
+        setCount: lift.setCount,
+        targets: lift.targets?.map((target) => target?.minReps === undefined
+          ? null : { minReps: target.minReps, maxReps: target.maxReps }),
+      }),
+    });
+    setTargetFields((current) => {
+      const fields: Record<string, string> = {};
+      for (const [key, value] of Object.entries(current)) {
+        if (key.startsWith(`${swapFrom}:`)) {
+          if (key.endsWith(':reps')) fields[exerciseId + key.slice(swapFrom.length)] = value;
+        } else if (!key.startsWith(`${exerciseId}:`)) {
+          fields[key] = value;
+        }
+      }
+      return fields;
+    });
+    setTargetLifts((current) => ({ ...current, [swapFrom]: false, [exerciseId]: !!current[swapFrom] }));
+    machinePicker.remember(exerciseId);
+    setSwapFrom(undefined);
+  }
+
+  function createDraft(name = '', lifts: Routine['lifts'] = []) {
+    editRoutine({ id: `routine-${Date.now()}-${Math.random().toString(36).slice(2)}`, name, lifts });
+  }
+
+  function toggleMuscle(region: HeatmapRegion) {
+    if (generationPending.current) return;
+    setError('');
+    setSelectedMuscles((current) => {
+      const next = new Set(current);
+      if (!next.delete(region)) next.add(region);
+      return next;
+    });
+  }
+
+  async function generate() {
+    if (generationPending.current || !selectedMuscles.size) return;
+    generationPending.current = true;
+    setGenerating(true);
+    try {
+      const history = await loadWorkingSetCounts().catch(() => []);
+      const muscles = [...selectedMuscles];
+      const lifts = generateRoutineLifts(muscles, catalog, history, machinePicker.lastUsed);
+      if (!lifts.length) {
+        setError('No exercises in your catalog match these muscles.');
+        return;
+      }
+      const name = `${muscles.map((region) => heatmapRegions[region]).join(' + ')} workout`;
+      createDraft(name.length <= 60 ? name : 'Muscle-focused workout', lifts);
+      onGenerated();
+    } finally {
+      generationPending.current = false;
+      setGenerating(false);
+    }
+  }
+
+  function goBack() {
+    if (generationPending.current) return;
+    Keyboard.dismiss();
+    if (choosingMuscles) setChoosingMuscles(false);
+    else if (swapping) setSwapFrom(undefined);
+    else if (group) setMachineGroup(undefined);
+    else if (deleting) setDeleting(undefined);
+    else if (editing) setEditing(undefined);
     setError('');
   }
 
@@ -109,26 +200,49 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
   }
 
   return (
-    <MotionSheet expanded busy={busy} onClose={onClose}>
-      {(dismiss) => (
-        <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.sheet}>
-          <View style={styles.row}>
+    <MotionSheet expanded fullScreen={fullScreen} busy={busy || generating} onClose={onClose}
+      onBack={fullScreen ? goBack : undefined}>
+      {(dismiss) => swapping ? (
+        <ExercisePickerContent fullScreen key={swapping.id} catalog={catalog} excluded={used} swapping={swapping}
+          machinePicker={machinePicker} onSelect={swapLift} onClose={goBack} />
+      ) : (
+        <SafeAreaView edges={fullScreen ? ['top', 'bottom', 'left', 'right'] : ['bottom', 'left', 'right']}
+          style={[styles.sheet, fullScreen && styles.fullPage]}>
+          <View style={[styles.row, fullScreen && styles.pageHeading]}>
             <Text accessibilityRole="header" style={styles.title}>
-              {deleting ? 'Delete routine?' : group?.exercise.name ?? (editing ? 'Edit routine' : 'Start workout')}
+              {choosingMuscles ? 'Choose muscles' : deleting ? 'Delete routine?' : group?.exercise.name ?? (editing ? 'Edit routine' : 'Start workout')}
             </Text>
-            <MotionPressable accessibilityRole="button" accessibilityLabel={group ? 'Back to editing routine' : editing || deleting ? 'Back to routines' : 'Close routines'}
-              style={styles.icon} disabled={busy} onPress={() => {
-                if (group) { Keyboard.dismiss(); setMachineGroup(undefined); }
-                else if (deleting) { setDeleting(undefined); setError(''); }
-                else if (editing) { setEditing(undefined); setError(''); }
+            <MotionPressable accessibilityRole="button" accessibilityLabel={group ? 'Back to editing routine' : editing || deleting || choosingMuscles ? 'Back to routines' : 'Close routines'}
+              style={styles.icon} disabled={busy || generating} pressCorners={[20, 14]} onPress={() => {
+                if (choosingMuscles || group || deleting || editing) goBack();
                 else dismiss();
               }}>
-              <MaterialCommunityIcons name={editing || deleting ? 'arrow-left' : 'close'} color={colors.primary} size={23} accessible={false} />
+              <MaterialCommunityIcons name={editing || deleting || choosingMuscles ? 'arrow-left' : 'close'} color={colors.primary} size={23} accessible={false} />
             </MotionPressable>
           </View>
           {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-          <ScrollView key={deleting ? 'confirm-delete' : 'routine-picker'} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.list}>
-            {deleting ? (
+          <FlatList key={choosingMuscles ? 'muscle-map' : deleting ? 'confirm-delete' : 'routine-picker'}
+            keyboardShouldPersistTaps="handled" contentContainerStyle={styles.list} showsVerticalScrollIndicator={!fullScreen}
+            data={editing && !group ? matches : []} keyExtractor={({ exercise }) => exercise.id}
+            renderItem={({ item: { exercise: { id, name }, machines } }) => {
+              const choose = supportsPinLevel(id) || machines.length > 1;
+              return (
+                <MotionPressable accessibilityRole="button" accessibilityLabel={choose ? `Choose machine for ${name}` : `Add ${name} to routine`}
+                  pressCorners={[16, 12]} onPress={() => {
+                    if (choose) { Keyboard.dismiss(); setMachineGroup(id); }
+                    else addLift(id);
+                  }} style={[styles.row, styles.option]}>
+                  <Text style={styles.lift}>{name}</Text>
+                  <MaterialCommunityIcons name={choose ? 'chevron-right' : 'plus'} size={21} color={colors.primary} accessible={false} />
+                </MotionPressable>
+              );
+            }}
+            ListHeaderComponent={<Reveal change={editing?.id ?? 'routine picker'} distance={editing ? 12 : 0}
+              springFade={!!editing} style={styles.listHeader}>
+            {choosingMuscles ? (
+              <RoutineMuscleMap model={profileSex === 'female' ? 'Female' : 'Male'} selected={selectedMuscles}
+                onToggle={toggleMuscle} />
+            ) : deleting ? (
               <>
                 <Text style={styles.lift}>{deleting.name}</Text>
                 <Text style={styles.label}>This removes the saved routine. Completed workouts stay in your history.</Text>
@@ -167,10 +281,17 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
                     <Reveal key={exerciseId} change={exerciseId} style={styles.tile}>
                       <View style={styles.row}>
                         <Text style={styles.lift}>{name}</Text>
-                        <MotionPressable accessibilityRole="button" accessibilityLabel={`Remove ${name}`} style={styles.icon}
-                          onPress={() => setEditing({ ...editing, lifts: editing.lifts.filter((lift) => lift.exerciseId !== exerciseId) })}>
-                          <MaterialCommunityIcons name="close" size={20} color={colors.primary} accessible={false} />
-                        </MotionPressable>
+                        <View style={styles.liftActions}>
+                          <MotionPressable accessibilityRole="button" accessibilityLabel={`Swap ${name}`} style={styles.icon}
+                            pressCorners={[20, 14]} disabled={busy || !exercisesById.has(exerciseId)}
+                            onPress={() => { Keyboard.dismiss(); setError(''); setSwapFrom(exerciseId); }}>
+                            <MaterialCommunityIcons name="swap-horizontal" size={22} color={colors.primary} accessible={false} />
+                          </MotionPressable>
+                          <MotionPressable accessibilityRole="button" accessibilityLabel={`Remove ${name}`} style={styles.icon}
+                            onPress={() => setEditing({ ...editing, lifts: editing.lifts.filter((lift) => lift.exerciseId !== exerciseId) })}>
+                            <MaterialCommunityIcons name="close" size={20} color={colors.primary} accessible={false} />
+                          </MotionPressable>
+                        </View>
                       </View>
                       <View style={styles.row}>
                         <View style={styles.inline}>
@@ -198,56 +319,45 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
                         <MachineLoadChoice name={name} pinMode={machineLoad.pinIds.includes(exerciseId)}
                           disabled={busy || machineLoad.saving} onChange={(pinMode) => machineLoad.change(exerciseId, pinMode)} />
                       )}
-                      <MotionPressable accessibilityRole="button" accessibilityState={{ expanded: !!targetLifts[exerciseId] }}
+                      <MotionPressable accessibilityRole="button" accessibilityState={{ expanded: !!targetLifts[exerciseId] }} pressCorners={[12, 8]}
                         accessibilityLabel={`Working-set targets for ${name}`} style={styles.targetsToggle}
                         onPress={() => setTargetLifts({ ...targetLifts, [exerciseId]: !targetLifts[exerciseId] })}>
                         <Text style={styles.label}>Working-set targets</Text>
                         <MaterialCommunityIcons name={targetLifts[exerciseId] ? 'chevron-up' : 'chevron-down'} size={19} color={colors.primary} accessible={false} />
                       </MotionPressable>
-                      {targetLifts[exerciseId] && (
-                        <View style={styles.targetList}>
-                          <Text style={styles.label}>Leave fields blank to use comparable history.</Text>
-                          {Array.from({ length: setCount }, (_, slot) => {
-                            const target = targets?.[slot];
-                            const pinMode = machineLoad.pinIds.includes(exerciseId);
-                            const values = [pinMode ? String(target?.pinLevel ?? '') : weightInput(target?.weightKg, unit), target?.maxReps ? `${target.minReps}–${target.maxReps}` : String(target?.minReps ?? '')];
-                            const load = exerciseLoad(exerciseId);
-                            const loadLabel = pinMode ? 'Pin level' : load === 'per-hand' ? `${unit} each` : load === 'bodyweight-plus-added' ? `Added ${unit}` : `Weight (${unit})`;
-                            return <View key={slot} style={styles.row}>
-                              <Text style={styles.label}>Set {slot + 1}</Text>
-                              {[pinMode ? 'pin' : 'load', 'reps'].map((field, index) => index === 0 && load === 'reps-only' ? null : (
-                                <View key={field} style={styles.targetField}>
-                                  <Text style={styles.label}>{index === 0 ? loadLabel : 'Reps or range'}</Text>
-                                  <FocusInput accessibilityLabel={`${name} set ${slot + 1} target ${index === 0 ? loadLabel : 'reps'}`}
-                                    focusColor={colors.primary} value={targetField(exerciseId, slot, field, values[index])}
-                                    placeholder={index === 0 ? pinMode ? 'e.g. 5' : 'e.g. 60' : 'e.g. 8–12'} placeholderTextColor={colors.onSurfaceVariant}
-                                    keyboardType={index === 0 ? pinMode ? 'number-pad' : 'decimal-pad' : 'default'} maxLength={12}
-                                    onChangeText={(value) => setTargetFields((current) => ({ ...current, [`${exerciseId}:${slot}:${field}`]: value }))}
-                                    style={styles.input} />
-                                </View>
-                              ))}
-                            </View>;
-                          })}
-                        </View>
-                      )}
+                      <Disclosure open={!!targetLifts[exerciseId]} spring>
+                        {targetLifts[exerciseId] && (
+                          <View style={styles.targetList}>
+                            <Text style={styles.label}>Leave fields blank to use comparable history.</Text>
+                            {Array.from({ length: setCount }, (_, slot) => {
+                              const target = targets?.[slot];
+                              const pinMode = machineLoad.pinIds.includes(exerciseId);
+                              const values = [pinMode ? String(target?.pinLevel ?? '') : weightInput(target?.weightKg, unit), target?.maxReps ? `${target.minReps}–${target.maxReps}` : String(target?.minReps ?? '')];
+                              const load = exerciseLoad(exerciseId);
+                              const loadLabel = pinMode ? 'Pin level' : load === 'per-hand' ? `${unit} each` : load === 'bodyweight-plus-added' ? `Added ${unit}` : `Weight (${unit})`;
+                              return <View key={slot} style={styles.row}>
+                                <Text style={styles.label}>Set {slot + 1}</Text>
+                                {[pinMode ? 'pin' : 'load', 'reps'].map((field, index) => index === 0 && load === 'reps-only' ? null : (
+                                  <View key={field} style={styles.targetField}>
+                                    <Text style={styles.label}>{index === 0 ? loadLabel : 'Reps or range'}</Text>
+                                    <FocusInput accessibilityLabel={`${name} set ${slot + 1} target ${index === 0 ? loadLabel : 'reps'}`}
+                                      focusColor={colors.primary} value={targetField(exerciseId, slot, field, values[index])}
+                                      placeholder={index === 0 ? pinMode ? 'e.g. 5' : 'e.g. 60' : 'e.g. 8–12'} placeholderTextColor={colors.onSurfaceVariant}
+                                      keyboardType={index === 0 ? pinMode ? 'number-pad' : 'decimal-pad' : 'default'} maxLength={12}
+                                      onChangeText={(value) => setTargetFields((current) => ({ ...current, [`${exerciseId}:${slot}:${field}`]: value }))}
+                                      style={styles.input} />
+                                  </View>
+                                ))}
+                              </View>;
+                            })}
+                          </View>
+                        )}
+                      </Disclosure>
                     </Reveal>
                   );
                 })}
                 <FocusInput accessibilityLabel="Find an exercise to add" focusColor={colors.primary} placeholder="Find an exercise"
                   placeholderTextColor={colors.onSurfaceVariant} value={query} onChangeText={setQuery} style={styles.input} />
-                {matches.map(({ exercise: { id, name }, machines }) => {
-                  const choose = supportsPinLevel(id) || machines.length > 1;
-                  return (
-                    <MotionPressable key={id} accessibilityRole="button" accessibilityLabel={choose ? `Choose machine for ${name}` : `Add ${name} to routine`}
-                      pressCorners={[16, 12]} onPress={() => {
-                        if (choose) { Keyboard.dismiss(); setMachineGroup(id); }
-                        else addLift(id);
-                      }} style={[styles.row, styles.option]}>
-                      <Text style={styles.lift}>{name}</Text>
-                      <MaterialCommunityIcons name={choose ? 'chevron-right' : 'plus'} size={21} color={colors.primary} accessible={false} />
-                    </MotionPressable>
-                  );
-                })}
               </>
             ) : (
               <>
@@ -276,7 +386,11 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
                   );
                 })}
                 <MotionPressable accessibilityRole="button" style={styles.secondary}
-                  disabled={busy} onPress={() => editRoutine({ id: `routine-${Date.now()}-${Math.random().toString(36).slice(2)}`, name: '', lifts: [] })}>
+                  disabled={busy} onPress={() => {
+                    setSelectedMuscles(new Set());
+                    setChoosingMuscles(true);
+                    setError('');
+                  }}>
                   <Text style={styles.lift}>New routine</Text>
                 </MotionPressable>
                 <MotionPressable accessibilityRole="button" disabled={busy} onPress={() => dismiss(onEmpty)} style={styles.secondary}>
@@ -284,10 +398,24 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
                 </MotionPressable>
               </>
             )}
-          </ScrollView>
+            </Reveal>} />
+          {choosingMuscles && (
+            <View style={styles.mapActions}>
+              <MotionPressable accessibilityRole="button" disabled={busy || generating} pressCorners={[24, 16]}
+                onPress={() => { if (!generationPending.current) createDraft(); }} style={[styles.secondary, styles.manual]}>
+                <Text style={styles.manualText}>Build manually</Text>
+              </MotionPressable>
+              <MotionPressable accessibilityRole="button" accessibilityLabel={generating ? 'Generating routine' : 'Generate routine'}
+                accessibilityState={{ busy: generating, disabled: busy || generating || !selectedMuscles.size }}
+                disabled={busy || generating || !selectedMuscles.size} pressCorners={[25, 16]} onPress={() => void generate()}
+                style={[styles.primary, styles.generate, (busy || generating || !selectedMuscles.size) && styles.inactive]}>
+                <Text style={styles.primaryText}>{generating ? 'Generating routine…' : 'Generate routine'}</Text>
+              </MotionPressable>
+            </View>
+          )}
           {editing && !group && (
-            <MotionPressable accessibilityRole="button" disabled={busy || !editing.name.trim() || !editing.lifts.length}
-              onPress={save} style={[styles.primary, (!editing.name.trim() || !editing.lifts.length) && styles.inactive]}>
+            <MotionPressable accessibilityRole="button" accessibilityState={{ disabled: !canSave }} disabled={!canSave}
+              pressCorners={[27, 17]} onPress={save} style={[styles.primary, styles.saveRoutine, !canSave && styles.inactive]}>
               <Text style={styles.primaryText}>Save routine</Text>
             </MotionPressable>
           )}
@@ -299,7 +427,10 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
 
 const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   sheet: { flex: 1, paddingHorizontal: 16, paddingVertical: 10, gap: 10 },
+  fullPage: { width: '100%', maxWidth: 680, alignSelf: 'center' },
+  pageHeading: { flexDirection: 'row-reverse', justifyContent: 'flex-end' },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  liftActions: { flexDirection: 'row', gap: 4 },
   inline: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
   targetsToggle: { minHeight: 48, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   targetList: { gap: 8, paddingBottom: 8 },
@@ -308,6 +439,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   icon: { width: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 20 },
   deleteIcon: { width: 48, minHeight: 48 },
   list: { gap: 8, paddingBottom: 12 },
+  listHeader: { gap: 8 },
   tile: { borderRadius: 22, backgroundColor: colors.primaryContainer, paddingHorizontal: 12, paddingVertical: 6 },
   goalPreview: { paddingHorizontal: 4, paddingVertical: 4 },
   recommended: { paddingVertical: 12, backgroundColor: colors.surfaceHigh, borderColor: colors.primary, borderWidth: 1 },
@@ -319,7 +451,12 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   input: { minHeight: 48, backgroundColor: colors.surfaceHigh, color: colors.onSurface, paddingHorizontal: 12, fontSize: 16 },
   secondary: { minHeight: 48, justifyContent: 'center', alignItems: 'center', borderRadius: 24, backgroundColor: colors.surfaceHigh },
   primary: { minHeight: 50, justifyContent: 'center', alignItems: 'center', borderRadius: 25, backgroundColor: colors.primary, boxShadow: depth.compact },
-  primaryText: { color: colors.onPrimary, fontWeight: '800', fontSize: 16 },
+  saveRoutine: { minHeight: 54, paddingHorizontal: 16, paddingVertical: 10 },
+  mapActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'stretch', gap: 8 },
+  manual: { flexGrow: 1, paddingHorizontal: 14, paddingVertical: 10 },
+  manualText: { color: colors.onSurface, fontWeight: '800', fontSize: 14, textAlign: 'center' },
+  generate: { flexGrow: 1, minHeight: 54, paddingHorizontal: 16, paddingVertical: 10 },
+  primaryText: { color: colors.onPrimary, fontWeight: '800', fontSize: 16, flexShrink: 1, textAlign: 'center' },
   inactive: { opacity: 0.5 },
   error: { color: colors.error, fontWeight: '700' },
 }));

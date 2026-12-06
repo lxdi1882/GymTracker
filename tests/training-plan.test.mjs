@@ -99,8 +99,12 @@ test('back goals follow catalog targets and count supporting work separately', (
 
 test('swap suggestions prioritize matching movements and keep unrelated muscles out', () => {
   const bench = exercises.find(({ id }) => id === 'barbell-bench-press');
-  assert.deepEqual(suggestExerciseSwaps(bench, exercises).slice(0, 3).map(({ id }) => id),
+  const chestSuggestions = suggestExerciseSwaps(bench, exercises).map(({ id }) => id);
+  assert.deepEqual(chestSuggestions.slice(0, 3),
     ['dumbbell-bench-press', 'machine-chest-press', 'smith-machine-bench-press']);
+  assert.deepEqual(new Set(chestSuggestions), new Set(exercises
+    .filter(({ id, muscleGroup }) => id !== bench.id && muscleGroup === 'Chest')
+    .map(({ id }) => id)));
   const pulldown = exercises.find(({ id }) => id === 'lat-pulldown-machine');
   const suggestions = suggestExerciseSwaps(pulldown, exercises);
   assert.ok(suggestions.some(({ id }) => id === 'close-grip-pull-ups'));

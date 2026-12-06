@@ -104,6 +104,10 @@ function primaryRegion(exercise: Exercise): MappedRegion | undefined {
   if (group === 'core' || /\b(abs|abdominals?|obliques?)\b/.test(target)) return 'abs';
 }
 
+export function exerciseMuscleAllocation(exerciseId: string, exercise?: Exercise): Allocation {
+  return compounds.get(baseExerciseId(exerciseId)) ?? { [(exercise && primaryRegion(exercise)) ?? 'unmapped']: 100 };
+}
+
 export const weeklyHeatmapSetTarget = 10;
 
 export function heatmapProgress(sets: number, fullColorSets: number) {
@@ -140,10 +144,8 @@ export function muscleHeatmap(
   for (const { exerciseId, workingSets } of counts) {
     if (workingSets <= 0) continue;
     total += workingSets;
-    const exercise = exercises.get(exerciseId);
-    const primary = exercise && primaryRegion(exercise);
     const baseId = baseExerciseId(exerciseId);
-    const allocation: Allocation = compounds.get(baseId) ?? { [primary ?? 'unmapped']: 100 };
+    const allocation = exerciseMuscleAllocation(exerciseId, exercises.get(exerciseId));
     const regions = Object.entries(allocation) as [HeatmapRegion, number][];
     // Equal highest allocations are co-primary, as with glutes and hamstrings in Romanian deadlifts.
     const highestShare = Math.max(...regions.map(([, share]) => share));

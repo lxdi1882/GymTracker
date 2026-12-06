@@ -18,7 +18,7 @@ function exerciseTargetLabel(exercise: Exercise) {
     : exercise.subTarget;
 }
 
-export function ExercisePicker({ selected, catalog, excluded, swapping, machinePicker, onSelect, onClose }: {
+type ExercisePickerProps = {
   selected?: string;
   catalog: Exercise[];
   excluded?: ReadonlySet<string>;
@@ -26,7 +26,18 @@ export function ExercisePicker({ selected, catalog, excluded, swapping, machineP
   machinePicker: MachinePicker;
   onSelect: (id: string) => void;
   onClose: () => void;
-}) {
+};
+
+export function ExercisePicker({ onSelect, onClose, ...props }: ExercisePickerProps) {
+  return (
+    <MotionSheet onClose={onClose}>
+      {(dismiss) => <ExercisePickerContent {...props} onSelect={(id) => dismiss(() => onSelect(id))} onClose={() => dismiss()} />}
+    </MotionSheet>
+  );
+}
+
+export function ExercisePickerContent({ selected, catalog, excluded, swapping, machinePicker, onSelect, onClose, fullScreen = false }:
+  ExercisePickerProps & { fullScreen?: boolean }) {
   const { colors } = useTheme();
   const styles = useStyles();
   const [query, setQuery] = useState('');
@@ -49,91 +60,91 @@ export function ExercisePicker({ selected, catalog, excluded, swapping, machineP
   const group = groups.find(({ exercise }) => exercise.id === machineGroup);
 
   return (
-    <MotionSheet onClose={onClose}>
-      {(dismiss) => (
-        <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.content}>
-          <View style={styles.heading}>
-            <Text accessibilityRole="header" style={styles.title}>{group?.exercise.name ?? (swapping ? 'Swap exercise' : 'Choose exercise')}</Text>
-            <MotionPressable accessibilityLabel={group ? 'Back to exercises' : 'Close exercise picker'} accessibilityRole="button"
-              pressCorners={[24, 16]} onPress={() => {
-                if (group) { Keyboard.dismiss(); setMachineGroup(undefined); }
-                else dismiss();
-              }} style={styles.close}>
-              <MaterialCommunityIcons name={group ? 'arrow-left' : 'close'} size={24} color={colors.onSurface} accessible={false} />
-            </MotionPressable>
+    <SafeAreaView edges={fullScreen ? ['top', 'bottom', 'left', 'right'] : ['bottom', 'left', 'right']}
+      style={[styles.content, fullScreen && styles.fullPage]}>
+      <View style={[styles.heading, fullScreen && styles.pageHeading]}>
+        <Text accessibilityRole="header" style={styles.title}>{group?.exercise.name ?? (swapping ? 'Swap exercise' : 'Choose exercise')}</Text>
+        <MotionPressable accessibilityLabel={group ? 'Back to exercises' : fullScreen ? 'Back to editing routine' : 'Close exercise picker'}
+          accessibilityRole="button"
+          pressCorners={[24, 16]} onPress={() => {
+            if (group) { Keyboard.dismiss(); setMachineGroup(undefined); }
+            else { Keyboard.dismiss(); onClose(); }
+          }} style={styles.close}>
+          <MaterialCommunityIcons name={group || fullScreen ? 'arrow-left' : 'close'} size={24} color={colors.onSurface} accessible={false} />
+        </MotionPressable>
+      </View>
+      {group ? (
+        <ScrollView keyboardShouldPersistTaps="handled">
+          <Reveal change={group.exercise.id} distance={8}>
+            <MachineOptions key={group.exercise.id} machines={group.machines.filter(({ id }) => !excluded?.has(id))}
+              selected={machinePicker.lastUsed[group.exercise.id] ?? group.exercise.id} excluded={excluded}
+              onSelect={onSelect}
+              onCreate={supportsPinLevel(group.exercise.id) ? (name) => machinePicker.create(group.exercise.id, name) : undefined} />
+          </Reveal>
+        </ScrollView>
+      ) : (
+        <>
+          {swapping && <Text style={styles.context}>{swapping.name}</Text>}
+          <View style={styles.search}>
+            <MaterialCommunityIcons name="magnify" size={22} color={colors.onSurfaceVariant} accessible={false} />
+            <FocusInput
+              focusColor={colors.primary}
+              accessibilityLabel="Search exercises"
+              placeholder="Search exercises or muscles"
+              placeholderTextColor={colors.onSurfaceVariant}
+              value={query}
+              onChangeText={setQuery}
+              style={styles.searchInput}
+            />
           </View>
-          {group ? (
-            <ScrollView keyboardShouldPersistTaps="handled">
-              <Reveal change={group.exercise.id} distance={8}>
-                <MachineOptions key={group.exercise.id} machines={group.machines.filter(({ id }) => !excluded?.has(id))}
-                  selected={machinePicker.lastUsed[group.exercise.id] ?? group.exercise.id} excluded={excluded}
-                  onSelect={(id) => dismiss(() => onSelect(id))}
-                  onCreate={supportsPinLevel(group.exercise.id) ? (name) => machinePicker.create(group.exercise.id, name) : undefined} />
-              </Reveal>
-            </ScrollView>
-          ) : (
-            <>
-              {swapping && <Text style={styles.context}>{swapping.name}</Text>}
-              <View style={styles.search}>
-                <MaterialCommunityIcons name="magnify" size={22} color={colors.onSurfaceVariant} accessible={false} />
-                <FocusInput
-                  focusColor={colors.primary}
-                  accessibilityLabel="Search exercises"
-                  placeholder="Search exercises or muscles"
-                  placeholderTextColor={colors.onSurfaceVariant}
-                  value={query}
-                  onChangeText={setQuery}
-                  style={styles.searchInput}
-                />
-              </View>
-              <Reveal change={showingSuggestions ? 'suggestions' : search ? 'search' : 'catalog'} style={styles.results}>
-                <FlatList
-                  data={matches}
-                  keyExtractor={({ exercise }) => exercise.id}
-                  keyboardShouldPersistTaps="handled"
-                  ListHeaderComponent={showingSuggestions
-                    ? <Text accessibilityRole="header" style={styles.context}>Similar exercises</Text>
-                    : undefined}
-                  renderItem={({ item: { exercise, machines } }) => {
-                    const canChooseMachine = supportsPinLevel(exercise.id) || machines.length > 1;
-                    const recent = machines.find(({ id }) => id === machinePicker.lastUsed[exercise.id] && id !== exercise.id);
-                    const current = !!selected && baseExerciseId(selected) === exercise.id;
-                    return (
-                      <MotionPressable accessibilityRole="button" accessibilityState={{ selected: current }} pressCorners={[16, 12]}
-                        onPress={() => {
-                          if (canChooseMachine) { Keyboard.dismiss(); setMachineGroup(exercise.id); }
-                          else dismiss(() => onSelect(exercise.id));
-                        }} style={[styles.option, current && styles.selected]}>
-                        <View style={styles.optionCopy}>
-                          <Text style={styles.optionText}>{exercise.name}</Text>
-                          {(recent || exercise.subTarget) && <Text style={styles.context}>{recent ? machineLabel(recent) : exerciseTargetLabel(exercise)}</Text>}
-                        </View>
-                        {(canChooseMachine || current) && (
-                          <MaterialCommunityIcons name={canChooseMachine ? 'chevron-right' : 'check'} size={22} color={colors.primary} accessible={false} />
-                        )}
-                      </MotionPressable>
-                    );
-                  }}
-                  ListFooterComponent={showingSuggestions ? (
-                    <MotionPressable accessibilityRole="button" android_ripple={{ color: colors.primaryContainer }}
-                      onPress={() => setShowAll(true)} style={styles.option}>
-                      <Text style={styles.browse}>Browse all exercises</Text>
-                    </MotionPressable>
-                  ) : undefined}
-                  ListEmptyComponent={<Text style={styles.empty}>{search ? 'No exercises match your search.' : 'No exercises available.'}</Text>}
-                />
-              </Reveal>
-            </>
-          )}
-        </SafeAreaView>
+          <Reveal change={showingSuggestions ? 'suggestions' : search ? 'search' : 'catalog'} springFade={fullScreen} style={styles.results}>
+            <FlatList
+              data={matches}
+              keyExtractor={({ exercise }) => exercise.id}
+              keyboardShouldPersistTaps="handled"
+              ListHeaderComponent={showingSuggestions
+                ? <Text accessibilityRole="header" style={styles.context}>Similar exercises</Text>
+                : undefined}
+              renderItem={({ item: { exercise, machines } }) => {
+                const canChooseMachine = supportsPinLevel(exercise.id) || machines.length > 1;
+                const recent = machines.find(({ id }) => id === machinePicker.lastUsed[exercise.id] && id !== exercise.id);
+                const current = !!selected && baseExerciseId(selected) === exercise.id;
+                return (
+                  <MotionPressable accessibilityRole="button" accessibilityState={{ selected: current }} pressCorners={[16, 12]}
+                    onPress={() => {
+                      if (canChooseMachine) { Keyboard.dismiss(); setMachineGroup(exercise.id); }
+                      else { Keyboard.dismiss(); onSelect(exercise.id); }
+                    }} style={[styles.option, current && styles.selected]}>
+                    <View style={styles.optionCopy}>
+                      <Text style={styles.optionText}>{exercise.name}</Text>
+                      {(recent || exercise.subTarget) && <Text style={styles.context}>{recent ? machineLabel(recent) : exerciseTargetLabel(exercise)}</Text>}
+                    </View>
+                    {(canChooseMachine || current) && (
+                      <MaterialCommunityIcons name={canChooseMachine ? 'chevron-right' : 'check'} size={22} color={colors.primary} accessible={false} />
+                    )}
+                  </MotionPressable>
+                );
+              }}
+              ListFooterComponent={showingSuggestions ? (
+                <MotionPressable accessibilityRole="button" android_ripple={{ color: colors.primaryContainer }}
+                  onPress={() => setShowAll(true)} style={styles.option}>
+                  <Text style={styles.browse}>Browse all exercises</Text>
+                </MotionPressable>
+              ) : undefined}
+              ListEmptyComponent={<Text style={styles.empty}>{search ? 'No exercises match your search.' : 'No exercises available.'}</Text>}
+            />
+          </Reveal>
+        </>
       )}
-    </MotionSheet>
+    </SafeAreaView>
   );
 }
 
 const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   content: { flex: 1, gap: 12, paddingHorizontal: 20, paddingTop: 12 },
+  fullPage: { width: '100%', maxWidth: 680, alignSelf: 'center', paddingHorizontal: 16, paddingVertical: 10 },
   heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  pageHeading: { flexDirection: 'row-reverse', justifyContent: 'flex-end' },
   title: { color: colors.onSurface, fontSize: 24, fontWeight: '700', flexShrink: 1 },
   close: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 24, backgroundColor: colors.surfaceContainer, boxShadow: depth.compact },
   search: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, backgroundColor: colors.surfaceHigh, borderRadius: 26, boxShadow: depth.recessed, borderWidth: 1, borderColor: colors.outline },

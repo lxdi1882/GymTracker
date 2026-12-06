@@ -149,7 +149,6 @@ export function suggestExerciseSwaps(source: Exercise, candidates: Exercise[]) {
       return [{ exercise, score: Number(sameMovement) * 2 + Number(sameTarget) }];
     })
     .sort((a, b) => b.score - a.score || a.exercise.name.localeCompare(b.exercise.name))
-    .slice(0, 5)
     .map(({ exercise }) => exercise);
 }
 

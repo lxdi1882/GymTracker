@@ -387,6 +387,7 @@ export function useGymTrackerViewModel() {
       : draft.length ? { name: exerciseName(draft[draft.length - 1].exerciseId, catalog), setCount: totalSets } : null,
     routines, activeRoutine, routinePicker, beginRoutine, saveRoutineTemplate, addRoutineLift, swapRoutineLift, addNamedMachine, addRoutineSlot, logRoutineSlot, discardWorkout,
     deleteRoutineTemplate, closeRoutinePicker: () => setRoutinePicker(false),
+    confirmRoutineGenerated: () => workoutHaptic(profile, true),
     startEmptyWorkout,
     loaded, busy, error, progressFailed, trainingPlan, trainingPlanFailed, changeGoal,
     routineGoals: !trainingPlanFailed && trainingPlan?.day === currentDay ? trainingPlan : undefined,

@@ -8,11 +8,13 @@ import { createThemedStyles } from './theme';
 
 type Dismiss = (afterClose?: () => void) => void;
 
-export function MotionSheet({ children, onClose, expanded = false, compact = false, busy = false }: {
+export function MotionSheet({ children, onClose, onBack, expanded = false, compact = false, fullScreen = false, busy = false }: {
   children: (dismiss: Dismiss) => ReactNode;
   onClose: () => void;
+  onBack?: () => void;
   expanded?: boolean;
   compact?: boolean;
+  fullScreen?: boolean;
   busy?: boolean;
 }) {
   const styles = useStyles();
@@ -49,12 +51,17 @@ export function MotionSheet({ children, onClose, expanded = false, compact = fal
   }
 
   return (
-    <Modal transparent animationType="none" onShow={enter} onRequestClose={() => dismiss()} statusBarTranslucent navigationBarTranslucent>
+    <Modal transparent animationType="none" onShow={enter} onRequestClose={() => {
+      if (closingRef.current || busy) return;
+      if (onBack) onBack();
+      else dismiss();
+    }} statusBarTranslucent navigationBarTranslucent>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.overlay}>
         <Animated.View pointerEvents="none" style={[styles.scrim, { opacity: shown }]} />
-        <MotionPressable accessible={false} onPress={() => dismiss()} disabled={closing || busy} style={StyleSheet.absoluteFill} />
+        <MotionPressable accessible={false} onPress={() => { if (onBack) onBack(); else dismiss(); }}
+          disabled={closing || busy} style={StyleSheet.absoluteFill} />
         <Animated.View accessibilityViewIsModal pointerEvents={closing ? 'none' : 'auto'} style={[
-          styles.sheet, expanded && styles.expanded, compact && styles.compact,
+          styles.sheet, expanded && styles.expanded, compact && styles.compact, fullScreen && styles.fullScreen,
           reduced
             ? { opacity: shown }
             : { transform: [{ translateY: offset.interpolate({ inputRange: [0, 1], outputRange: [0, height] }) }] },
@@ -72,4 +79,5 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   sheet: { backgroundColor: colors.surfaceContainer, borderTopLeftRadius: 32, borderTopRightRadius: 32, height: '72%', width: '100%', maxWidth: 600, alignSelf: 'center' },
   expanded: { height: '91%' },
   compact: { height: undefined, maxHeight: '75%' },
+  fullScreen: { height: '100%', maxWidth: '100%', borderTopLeftRadius: 0, borderTopRightRadius: 0 },
 }));

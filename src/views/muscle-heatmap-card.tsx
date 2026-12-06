@@ -19,20 +19,21 @@ type BodyModel = keyof typeof bodyViews;
 
 const sideOptions = bodySides.map((side) => ({ value: side, label: side, accessibilityLabel: `${side} view` }));
 
-export function HeatmapToggle<T extends string>({ label, options, value, onChange }: {
+export function HeatmapToggle<T extends string>({ label, options, value, onChange, fill = false }: {
   label: string;
   options: readonly { value: T; label: string; accessibilityLabel?: string }[];
   value: T;
   onChange: (value: T) => void;
+  fill?: boolean;
 }) {
   const styles = useStyles();
   return (
     <View accessibilityRole="tablist" accessibilityLabel={label} style={styles.toggle}>
       <View pointerEvents="none" style={styles.toggleTrack} />
       {options.map((option) => (
-        <MotionPressable key={option.value} accessibilityRole="tab"
+        <MotionPressable key={option.value} accessibilityRole="tab" pressCorners={[18, 12]}
           accessibilityLabel={option.accessibilityLabel ?? option.label} accessibilityState={{ selected: value === option.value }}
-          onPress={() => onChange(option.value)} style={styles.segment}>
+          onPress={() => onChange(option.value)} style={[styles.segment, fill && styles.segmentFill]}>
           <View style={[styles.segmentSurface, value === option.value && styles.segmentSelected]}>
             <Text style={[styles.segmentLabel, value === option.value && styles.segmentLabelSelected]}>{option.label}</Text>
           </View>
@@ -57,12 +58,11 @@ function heatmapFill(sets: number, colorLimit: number, colors: ReturnType<typeof
   };
 }
 
-function BodyDiagram({ model, side, creditedSets, colorLimit, selected, onSelect, height, single }: {
+export function BodyDiagram({ model, side, heatmap, selection, onSelect, height, single }: {
   model: BodyModel;
   side: BodySide;
-  creditedSets: ReadonlyMap<HeatmapRegion, number>;
-  colorLimit: number;
-  selected: HeatmapRegion | null;
+  heatmap?: { creditedSets: ReadonlyMap<HeatmapRegion, number>; colorLimit: number; selected: HeatmapRegion | null };
+  selection?: ReadonlySet<HeatmapRegion>;
   onSelect: (region: HeatmapRegion) => void;
   height: number;
   single: boolean;
@@ -73,8 +73,15 @@ function BodyDiagram({ model, side, creditedSets, colorLimit, selected, onSelect
   const web = Platform.OS === 'web';
   const mapLabel = `${model} ${side.toLowerCase()} muscle map`;
   const decorative = web ? { 'aria-hidden': true } : undefined;
-  const selectionIndex = drawing.regions.findIndex(([region]) => region === selected);
-  const regionLabel = (region: HeatmapRegion) => `${heatmapRegions[region]}, ${setLabel(creditedSets.get(region) ?? 0)} credited`;
+  const selectionIndex = drawing.regions.findIndex(([region]) => region === heatmap?.selected);
+  const regionLabel = (region: HeatmapRegion) => heatmap
+    ? `${heatmapRegions[region]}, ${setLabel(heatmap.creditedSets.get(region) ?? 0)} credited`
+    : heatmapRegions[region];
+  const adjustable = !web && !!heatmap;
+  const actionRegions = !web && selection ? drawing.regions.map(([region]) => ({
+    name: region,
+    label: `${selection.has(region) ? 'Remove' : 'Select'} ${heatmapRegions[region]}`,
+  })) : undefined;
 
   function moveSelection(direction: number) {
     const count = drawing.regions.length;
@@ -83,30 +90,40 @@ function BodyDiagram({ model, side, creditedSets, colorLimit, selected, onSelect
   }
 
   return (
-    <View style={[styles.figure, single && styles.singleFigure]} accessible={!web}
-      accessibilityRole={web ? undefined : 'adjustable'}
-      accessibilityLabel={web ? undefined : mapLabel}
-      accessibilityValue={web ? undefined : { text: selectionIndex >= 0 ? regionLabel(drawing.regions[selectionIndex][0]) : 'Choose a muscle' }}
-      accessibilityActions={web ? undefined : [{ name: 'increment' }, { name: 'decrement' }]}
+    <View style={[styles.figure, single && styles.singleFigure]} accessible={adjustable || !!actionRegions}
+      accessibilityRole={adjustable ? 'adjustable' : undefined}
+      accessibilityLabel={adjustable || actionRegions ? mapLabel : undefined}
+      accessibilityHint={actionRegions ? 'Use accessibility actions to select muscles' : undefined}
+      accessibilityValue={adjustable ? { text: selectionIndex >= 0 ? regionLabel(drawing.regions[selectionIndex][0]) : 'Choose a muscle' } : undefined}
+      accessibilityActions={adjustable ? [{ name: 'increment' }, { name: 'decrement' }] : actionRegions}
       onAccessibilityAction={web ? undefined : ({ nativeEvent }) => {
-        moveSelection(nativeEvent.actionName === 'increment' ? 1 : -1);
+        if (adjustable) moveSelection(nativeEvent.actionName === 'increment' ? 1 : -1);
+        else {
+          const region = actionRegions?.find(({ name }) => name === nativeEvent.actionName)?.name;
+          if (region) onSelect(region);
+        }
       }}>
-      <Svg width="100%" height={height} viewBox={drawing.viewBox} accessible={false}
+      <Svg width="100%" height={height} viewBox={drawing.viewBox} accessible={web ? undefined : false}
         {...(web ? { role: 'group', 'aria-label': mapLabel } : undefined)}>
         <Path d={drawing.neutral} fill={colors.outline} fillOpacity={0.58} pointerEvents="none" {...decorative} />
         {/* Exact shapes win over padded outlines and the larger targets for small regions. */}
-        {drawing.regions.map(([region, path]) => (
-          <Path key={`padding-${region}`} d={path} fill="none" stroke="transparent" strokeWidth={90}
-            strokeLinecap="round" strokeLinejoin="round" onPress={() => onSelect(region)} {...decorative} />
-        ))}
-        {drawing.touchAreas.map(([region, path]) => (
-          <Path key={`target-${region}`} d={path} fill="transparent" onPress={() => onSelect(region)} {...decorative} />
-        ))}
         {drawing.regions.map(([region, path]) => {
-          const sets = creditedSets.get(region) ?? 0;
-          const fill = heatmapFill(sets, colorLimit, colors);
-          const active = selected === region;
-          const shape = { d: path, fill: colors.outline, stroke: colors.surface, strokeWidth: 3, strokeLinejoin: 'round' as const };
+          const props = { d: path, fill: 'none', stroke: 'transparent', strokeWidth: selection ? 108 : 90,
+            strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
+          return web
+            ? <path key={`padding-${region}`} {...props} onClick={() => onSelect(region)} aria-hidden />
+            : <Path key={`padding-${region}`} {...props} onPress={() => onSelect(region)} />;
+        })}
+        {drawing.touchAreas.map(([region, path]) => web
+          ? <path key={`target-${region}`} d={path} fill="transparent" onClick={() => onSelect(region)} aria-hidden />
+          : <Path key={`target-${region}`} d={path} fill="transparent" onPress={() => onSelect(region)} />)}
+        {drawing.regions.map(([region, path]) => {
+          const sets = heatmap?.creditedSets.get(region) ?? 0;
+          const fill = heatmapFill(sets, heatmap?.colorLimit ?? 1, colors);
+          const active = selection?.has(region) ?? heatmap?.selected === region;
+          const shape = { d: path, fill: selection && active ? colors.primary : colors.outline,
+            stroke: selection && active ? colors.onPrimary : colors.surface,
+            strokeWidth: selection && active ? 6 : 3, strokeLinejoin: 'round' as const };
           return (
             <Fragment key={region}>
               {web ? (
@@ -118,7 +135,7 @@ function BodyDiagram({ model, side, creditedSets, colorLimit, selected, onSelect
                     }
                   }} />
               ) : <Path {...shape} onPress={() => onSelect(region)} />}
-              {(sets > 0 || active) && (
+              {heatmap && (sets > 0 || active) && (
                 <Path d={path} fill={sets ? fill.color : 'none'} fillOpacity={fill.opacity}
                   stroke={active ? colors.onSurface : colors.surface} strokeWidth={active ? 6 : 3}
                   strokeLinejoin="round" pointerEvents="none" {...decorative} />
@@ -251,8 +268,8 @@ export function MuscleHeatmapCard({ title, counts, catalog, profileSex, compact 
                 )}
                 <Reveal change={`${model}:${single ? side : 'both'}:${weekly}`} distance={5} style={styles.diagrams}>
                   {(single ? [side] : bodySides).map((view) => (
-                    <BodyDiagram key={view} model={model} side={view} creditedSets={creditedSets} colorLimit={colorLimit}
-                      selected={selected} onSelect={select} height={figureHeight} single={single} />
+                    <BodyDiagram key={view} model={model} side={view} heatmap={{ creditedSets, colorLimit, selected }}
+                      onSelect={select} height={figureHeight} single={single} />
                   ))}
                 </Reveal>
               </View>
@@ -284,6 +301,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   toggleTrack: { position: 'absolute', top: 9, bottom: 9, start: 0, end: 0,
     borderRadius: 16, backgroundColor: colors.surfaceHigh, boxShadow: depth.recessed },
   segment: { minWidth: 48, minHeight: 48, flexShrink: 1, justifyContent: 'center' },
+  segmentFill: { flex: 1 },
   segmentSurface: { minHeight: 28, paddingHorizontal: 8, paddingVertical: 4, justifyContent: 'center',
     alignItems: 'center' },
   segmentSelected: { backgroundColor: colors.primaryContainer, boxShadow: depth.recessed, borderRadius: 14 },
