@@ -99,7 +99,7 @@ test('migrates existing phone history and drafts once across SQLite restarts', a
     assert.deepEqual(workouts.map(({ id }) => id), ['old-draft', 'old-session']);
     assert.deepEqual(draft, []);
     assert.equal(reopened.prepare('SELECT COUNT(*) AS n FROM workouts').get().n, 2);
-    assert.equal(reopened.prepare('PRAGMA user_version').get().user_version, 12);
+    assert.equal(reopened.prepare('PRAGMA user_version').get().user_version, 13);
   } finally {
     reopened.close();
   }
@@ -815,6 +815,34 @@ test('an existing v11 catalog gains the new leg and knee raises without clearing
   assert.deepEqual((await upgraded.loadWorkoutContext()).draft[1], {
     exerciseId: 'lying-leg-raise', sets: [set(0, 15)],
   });
+});
+
+test('a v12 catalog gives the two seated cable rows separate entries and preserves the existing history', async (t) => {
+  const { db, sql, store } = await sandbox(t);
+  const wide = 'seated-cable-row';
+  const close = 'close-grip-seated-cable-row';
+  db.prepare('DELETE FROM exercises WHERE id = ?').run(close);
+  db.prepare('UPDATE exercises SET name = ? WHERE id = ?').run('Seated Cable Row', wide);
+  const machineId = 'machine-variant/seated-cable-row/cybex';
+  db.prepare('INSERT INTO exercises (id, name, muscle_group, sub_target) VALUES (?, ?, ?, ?)')
+    .run(machineId, 'Seated Cable Row · Cybex', 'Back', 'Upper Back');
+  await store.addSet(wide, set(50));
+  const workout = await store.finishDraft();
+  db.exec('PRAGMA user_version = 12');
+
+  const upgraded = await createWorkoutRepository(sql);
+  const { catalog } = await upgraded.loadWorkoutContext();
+  assert.deepEqual([wide, close, machineId].map((id) => {
+    const { name, subTarget } = catalog.find((exercise) => exercise.id === id);
+    return [name, subTarget];
+  }), [
+    ['Seated Cable Row (Wide Grip)', 'Upper Back'],
+    ['Seated Cable Row (Close Grip)', 'Lats'],
+    ['Seated Cable Row (Wide Grip) · Cybex', 'Upper Back'],
+  ]);
+  assert.deepEqual((await upgraded.getWorkout(workout.id)).exercises, [{ exerciseId: wide, sets: [set(50)] }]);
+  await upgraded.addSet(close, set(30));
+  assert.deepEqual((await upgraded.getDraft()).exercises, [{ exerciseId: close, sets: [set(30)] }]);
 });
 
 test('normal routine restoration uses saved targets after a deload and freezes the workout plan across edits', async (t) => {

@@ -5,7 +5,7 @@ import { highlightSet, trainingDay, type HistoryDay, type HistoryMonth, type His
 import { estimateStrength, liftPlotSlots, liftRangeStart, liftTrendLimit, pinPerformanceScore, type LiftMetric, type LiftPerformance, type LiftPerformancePoint, type LiftRange, type LiftRecords, type LiftTrendPoint, weekBoundaries, weeklyProgress, type StrengthChange, type StrengthRecord } from './progression.ts';
 import { careerRank, compareWorkoutOrder, rankedSummary, rankHistoryFromWorkouts, rankLift, trainingLevel, type RankedDetail } from './ranking.ts';
 import { checkFrequency, defaultFocus, isSplit, muscleGoalGains, normalizeMuscleGoals, weeklyMuscleProgress, type CoverageRow, type Muscle, type PlanContext, type SavedGoals, type Split, type TrainingFocus } from './training-plan.ts';
-import { exercises, namedMachine, type Exercise } from './exercises.ts';
+import { exerciseName, exercises, namedMachine, type Exercise } from './exercises.ts';
 import { assessWorkout, badgesFromHistory, legacyBenchmarkVersion, profileLiftHistory, type AssessmentWorkout, type SessionAssessment, type SessionResult } from './workout-results.ts';
 import { defaultProfile, profileContext, summarizeProfileWorkouts, updateProfile, type Profile, type ProfileAction } from './training-profile.ts';
 import { countWorkoutWeeks, scheduleWorkoutGoal, summarizeWeeklyWorkouts, type WeeklyWorkoutGoals } from './weekly-workouts.ts';
@@ -16,7 +16,11 @@ const pageSize = 30;
 const machineCatalogKey = 'gym-tracker:named-machines';
 
 function namedMachines(): Exercise[] {
-  return JSON.parse(localStorage.getItem(machineCatalogKey) ?? '[]');
+  const stored: Exercise[] = JSON.parse(localStorage.getItem(machineCatalogKey) ?? '[]');
+  return stored.map((machine) => machine.id.startsWith('machine-variant/seated-cable-row/')
+    && machine.name.startsWith('Seated Cable Row · ')
+    ? { ...machine, name: machine.name.replace('Seated Cable Row', exerciseName('seated-cable-row')) }
+    : machine);
 }
 
 function exerciseCatalog() {

@@ -515,11 +515,21 @@ export const exerciseArtwork: Readonly<Partial<Record<string, ExerciseArtwork>>>
     credit: "Bryl Lim and Everkinetic",
     source: "https://bryllim.github.io/workout-guide/exercises/rope-tricep-pushdown/",
   },
-  'seated-cable-row': {
+  'close-grip-seated-cable-row': {
     kind: 'workout-guide',
     frames: [require('../assets/exercises/artwork/seated-cable-row-1.png'), require('../assets/exercises/artwork/seated-cable-row-2.png'), require('../assets/exercises/artwork/seated-cable-row-3.png')],
     credit: "Bryl Lim and Everkinetic",
     source: "https://bryllim.github.io/workout-guide/exercises/seated-row/",
+  },
+  'seated-cable-row': {
+    kind: 'workout-guide',
+    frames: [
+      require('../assets/exercises/artwork/wide-grip-seated-cable-row-1.png'),
+      require('../assets/exercises/artwork/wide-grip-seated-cable-row-2.png'),
+      require('../assets/exercises/artwork/wide-grip-seated-cable-row-3.png'),
+    ],
+    credit: 'GymTracker wide-grip adaptation of artwork by Bryl Lim and Everkinetic',
+    source: 'https://bryllim.github.io/workout-guide/exercises/seated-row/',
   },
   'seated-calf-raise': {
     kind: 'workout-guide',

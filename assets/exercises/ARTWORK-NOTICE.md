@@ -87,7 +87,8 @@ Additional sources are credited below. The Open Exercise Illustrations publisher
 | `reverse-pec-deck` | [Bryl Lim](https://bryllim.github.io/workout-guide/exercises/reverse-pec-deck/) | CC BY-SA 4.0 |
 | `romanian-deadlift` | [Bryl Lim and Everkinetic](https://bryllim.github.io/workout-guide/exercises/romanian-deadlift/) · [Original pose](https://github.com/everkinetic/data/blob/main/dist/svg/0118-tension.svg) | CC BY-SA 4.0 |
 | `rope-triceps-pushdown` | [Bryl Lim and Everkinetic](https://bryllim.github.io/workout-guide/exercises/rope-tricep-pushdown/) · [Original pose](https://github.com/everkinetic/data/blob/main/dist/svg/0206-tension.svg) | CC BY-SA 4.0 |
-| `seated-cable-row` | [Bryl Lim and Everkinetic](https://bryllim.github.io/workout-guide/exercises/seated-row/) · [Original pose](https://github.com/everkinetic/data/blob/main/dist/svg/0025-tension.svg) | CC BY-SA 4.0 |
+| `close-grip-seated-cable-row` | [Bryl Lim and Everkinetic](https://bryllim.github.io/workout-guide/exercises/seated-row/) · [Original pose](https://github.com/everkinetic/data/blob/main/dist/svg/0025-tension.svg) | CC BY-SA 4.0 |
+| `seated-cable-row` | GymTracker wide-grip adaptation of the [Workout Guide seated row by Bryl Lim and Everkinetic](https://bryllim.github.io/workout-guide/exercises/seated-row/) | CC BY-SA 4.0 |
 | `seated-calf-raise` | [Bryl Lim and Everkinetic](https://bryllim.github.io/workout-guide/exercises/seated-calf-raise/) · [Original pose](https://github.com/everkinetic/data/blob/main/dist/svg/0279-tension.svg) | CC BY-SA 4.0 |
 | `seated-dumbbell-shoulder-press` | [Bryl Lim](https://bryllim.github.io/workout-guide/exercises/seated-dumbbell-press/) | CC BY-SA 4.0 |
 | `seated-leg-curl` | [Bryl Lim and Everkinetic](https://bryllim.github.io/workout-guide/exercises/seated-leg-curl/) · [Original pose](https://github.com/everkinetic/data/blob/main/dist/svg/0119-tension.svg) | CC BY-SA 4.0 |

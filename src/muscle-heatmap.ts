@@ -43,8 +43,11 @@ const compoundProfiles: readonly [readonly string[], Allocation][] = [
     { lats: 60, biceps: 25, upperBack: 15 }],
   [['chin-up'], { lats: 50, biceps: 35, upperBack: 15 }],
   [['single-arm-dumbbell-row'], { lats: 50, upperBack: 25, biceps: 15, rearDelts: 10 }],
-  [['barbell-row', 'pendlay-row', 'seated-cable-row', 'chest-supported-dumbbell-row', 'chest-supported-machine-row'],
+  [['barbell-row', 'pendlay-row', 'chest-supported-dumbbell-row', 'chest-supported-machine-row'],
     { upperBack: 40, lats: 30, biceps: 15, rearDelts: 15 }],
+  // Grip-width emphasis follows PMID 43081124. Shares are app estimates, not EMG measurements.
+  [['seated-cable-row'], { upperBack: 50, rearDelts: 20, lats: 15, biceps: 10, forearms: 5 }],
+  [['close-grip-seated-cable-row'], { lats: 50, upperBack: 20, biceps: 15, rearDelts: 10, forearms: 5 }],
   [['t-bar-rows-wide-grip'], { upperBack: 50, rearDelts: 25, lats: 15, biceps: 10 }],
   [['machine-pullover'], { lats: 65, chest: 35 }],
   [['back-extension'], { lowerBack: 50, glutes: 30, hamstrings: 20 }],
@@ -74,11 +77,15 @@ const forearmSupportExercises = new Set([
   'pull-up', 'close-grip-pull-ups', 'neutral-grip-pull-up', 'chin-up',
   'lat-pulldown-machine', 'wide-grip-lat-pulldown', 'neutral-grip-lat-pulldown',
   'single-arm-cable-pulldown', 'straight-arm-cable-pulldown',
-  'single-arm-dumbbell-row', 'barbell-row', 'pendlay-row', 'seated-cable-row',
+  'single-arm-dumbbell-row', 'barbell-row', 'pendlay-row',
   'chest-supported-dumbbell-row', 'chest-supported-machine-row', 't-bar-rows-wide-grip',
   'deadlift', 'sumo-deadlift', 'trap-bar-deadlift', 'romanian-deadlift', 'dumbbell-romanian-deadlift',
 ]);
 const forearmSupportPercent = 25;
+
+export function hasForearmSupport(exerciseId: string) {
+  return forearmSupportExercises.has(baseExerciseId(exerciseId));
+}
 
 type MappedRegion = Exclude<HeatmapRegion, 'unmapped'>;
 
@@ -144,12 +151,11 @@ export function muscleHeatmap(
   for (const { exerciseId, workingSets } of counts) {
     if (workingSets <= 0) continue;
     total += workingSets;
-    const baseId = baseExerciseId(exerciseId);
     const allocation = exerciseMuscleAllocation(exerciseId, exercises.get(exerciseId));
     const regions = Object.entries(allocation) as [HeatmapRegion, number][];
     // Equal highest allocations are co-primary, as with glutes and hamstrings in Romanian deadlifts.
     const highestShare = Math.max(...regions.map(([, share]) => share));
-    if (credit === 'full-primary' && forearmSupportExercises.has(baseId) && allocation.forearms === undefined) {
+    if (credit === 'full-primary' && hasForearmSupport(exerciseId) && allocation.forearms === undefined) {
       regions.push(['forearms', forearmSupportPercent]);
     }
     for (const [region, share] of regions) {

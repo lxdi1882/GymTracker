@@ -1,4 +1,4 @@
-import { addedExercises, exercises } from '../exercises.ts';
+import { addedExercises, exerciseName, exercises } from '../exercises.ts';
 import { inTransaction, type Sqlite } from './sqlite.ts';
 
 const plannerLiftIds = new Set(['barbell-bench-press', 'cable-crunch', 'hanging-knee-raise', 'standing-calf-raise', 'reverse-pec-deck', 'romanian-deadlift']);
@@ -98,8 +98,8 @@ export async function initialize(db: Sqlite) {
   // Keep the previous table intact. The schema version makes the backfill one-time.
   await inTransaction(db, async () => {
     const version = await db.first<{ user_version: number }>('PRAGMA user_version');
-    if (version?.user_version === 12) return;
-    if (!version || ![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].includes(version.user_version)) {
+    if (version?.user_version === 13) return;
+    if (!version || ![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].includes(version.user_version)) {
       throw new Error('Unsupported gym tracker database version.');
     }
 
@@ -177,6 +177,15 @@ export async function initialize(db: Sqlite) {
           json_extract(value, '$.muscleGroup'), json_extract(value, '$.subTarget'), 1
         FROM json_each(?)
       `, JSON.stringify(addedExercises));
+
+      const wideRowName = exerciseName('seated-cable-row');
+      await db.run(`
+        UPDATE OR IGNORE exercises SET name = ? WHERE id = 'seated-cable-row' AND is_default = 1
+      `, wideRowName);
+      await db.run(`
+        UPDATE OR IGNORE exercises SET name = ? || substr(name, instr(name, ' · '))
+        WHERE id GLOB 'machine-variant/seated-cable-row/*' AND name GLOB 'Seated Cable Row · *'
+      `, wideRowName);
     }
     if (!columns.some(({ name }) => name === 'routine_slot')) {
       await db.exec('ALTER TABLE set_entries ADD COLUMN routine_slot INTEGER CHECK (routine_slot >= 0);');
@@ -189,7 +198,7 @@ export async function initialize(db: Sqlite) {
         session_id TEXT PRIMARY KEY REFERENCES workout_sessions (id) ON DELETE CASCADE,
         detail TEXT NOT NULL CHECK (json_valid(detail))
       ) WITHOUT ROWID;
-      PRAGMA user_version = 12;
+      PRAGMA user_version = 13;
     `);
   });
 }

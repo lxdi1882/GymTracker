@@ -1,14 +1,14 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { FlatList, Keyboard, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ExercisePickerContent } from '../exercise-picker';
 import { exerciseLoad, exerciseName, groupExerciseMachines, matchesExerciseSearch, supportsPinLevel, type Exercise } from '../exercises';
-import { heatmapRegions, type HeatmapRegion } from '../muscle-heatmap';
+import { heatmapRegions, type HeatmapCounts, type HeatmapRegion } from '../muscle-heatmap';
 import { Disclosure, FocusInput, MotionPressable, Reveal } from '../motion';
 import { MotionSheet } from '../motion-sheet';
-import { generateRoutineLifts } from '../routine-generator';
+import { estimateRoutineDuration, generateRoutineLifts, isFullBodySelection, routineModes, routineMuscleCoverage, type RoutineMode } from '../routine-generator';
 import { checkRoutine, setTargetLoad, type Routine } from '../routines';
 import { goalAreaNames, recommendRoutine, routineGoalMuscles, type PlanContext } from '../training-plan';
 import { useWeightUnit } from '../weight-unit-context';
@@ -22,6 +22,10 @@ import { ExerciseDetails, ExerciseInfoButton } from './exercise-details';
 import { MachineLoadChoice, type MachineLoadPreferences } from './machine-load-choice';
 import { MachineOptions, type MachinePicker } from './machine-options';
 import { RoutineMuscleMap } from './routine-muscle-map';
+
+function durationLabel({ minMinutes, maxMinutes }: ReturnType<typeof estimateRoutineDuration>) {
+  return `~${minMinutes}–${maxMinutes} min`;
+}
 
 export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, goals, profileSex, busy, onGenerated, onStart, onSave, onDelete, onEmpty, onClose }: {
   machinePicker: MachinePicker;
@@ -44,8 +48,10 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
   const [editing, setEditing] = useState<Routine>();
   const [choosingMuscles, setChoosingMuscles] = useState(false);
   const [selectedMuscles, setSelectedMuscles] = useState<ReadonlySet<HeatmapRegion>>(new Set());
-  const [generating, setGenerating] = useState(false);
-  const generationPending = useRef(false);
+  const [mode, setMode] = useState<RoutineMode>('standard');
+  const [history, setHistory] = useState<HeatmapCounts>();
+  const [generatedMode, setGeneratedMode] = useState<RoutineMode>();
+  const [showCoverage, setShowCoverage] = useState(false);
   const [deleting, setDeleting] = useState<Routine>();
   const [targetFields, setTargetFields] = useState<Record<string, string>>({});
   const [targetLifts, setTargetLifts] = useState<Record<string, boolean>>({});
@@ -55,6 +61,26 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
   const [swapFrom, setSwapFrom] = useState<string>();
   const [error, setError] = useState('');
   const exercisesById = useMemo(() => new Map(catalog.map((exercise) => [exercise.id, exercise])), [catalog]);
+  useEffect(() => {
+    if (!choosingMuscles) return;
+    let active = true;
+    void loadWorkingSetCounts().catch((): HeatmapCounts => []).then((counts) => {
+      if (active) setHistory(counts);
+    });
+    return () => { active = false; };
+  }, [choosingMuscles]);
+  const modePreviews = useMemo(() => {
+    if (!choosingMuscles || !selectedMuscles.size || !history) return [];
+    return routineModes.map((option) => {
+      const lifts = generateRoutineLifts([...selectedMuscles], catalog, history, machinePicker.lastUsed, option.value);
+      return { ...option, lifts, estimate: lifts.length ? estimateRoutineDuration(lifts, option.value) : undefined };
+    });
+  }, [catalog, choosingMuscles, history, machinePicker.lastUsed, selectedMuscles]);
+  const preview = modePreviews.find(({ value }) => value === mode);
+  const fullBody = isFullBodySelection(selectedMuscles);
+  const canGenerate = !busy && !!preview?.lifts.length;
+  const draftEstimate = editing?.lifts.length && generatedMode ? estimateRoutineDuration(editing.lifts, generatedMode) : undefined;
+  const draftCoverage = editing && generatedMode ? routineMuscleCoverage(selectedMuscles, editing.lifts, exercisesById) : undefined;
   const recommended = useMemo(() => goals && recommendRoutine(routines, exercisesById, goals), [goals, routines, exercisesById]);
   const orderedRoutines = recommended
     ? [recommended.routine, ...routines.filter(({ id }) => id !== recommended.routine.id)] : routines;
@@ -81,6 +107,8 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
   function editRoutine(routine: Routine) {
     setChoosingMuscles(false);
     setEditing(routine);
+    setGeneratedMode(undefined);
+    setShowCoverage(false);
     setMachineGroup(undefined);
     setSwapFrom(undefined);
     setTargetFields({});
@@ -121,7 +149,6 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
   }
 
   function toggleMuscle(region: HeatmapRegion) {
-    if (generationPending.current) return;
     setError('');
     setSelectedMuscles((current) => {
       const next = new Set(current);
@@ -130,29 +157,15 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
     });
   }
 
-  async function generate() {
-    if (generationPending.current || !selectedMuscles.size) return;
-    generationPending.current = true;
-    setGenerating(true);
-    try {
-      const history = await loadWorkingSetCounts().catch(() => []);
-      const muscles = [...selectedMuscles];
-      const lifts = generateRoutineLifts(muscles, catalog, history, machinePicker.lastUsed);
-      if (!lifts.length) {
-        setError('No exercises in your catalog match these muscles.');
-        return;
-      }
-      const name = `${muscles.map((region) => heatmapRegions[region]).join(' + ')} workout`;
-      createDraft(name.length <= 60 ? name : 'Muscle-focused workout', lifts);
-      onGenerated();
-    } finally {
-      generationPending.current = false;
-      setGenerating(false);
-    }
+  function generate() {
+    if (!canGenerate || !preview) return;
+    const name = fullBody ? 'Full body workout' : `${[...selectedMuscles].map((region) => heatmapRegions[region]).join(' + ')} workout`;
+    createDraft(name.length <= 60 ? name : 'Muscle-focused workout', preview.lifts);
+    setGeneratedMode(mode);
+    onGenerated();
   }
 
   function goBack() {
-    if (generationPending.current) return;
     Keyboard.dismiss();
     if (choosingMuscles) setChoosingMuscles(false);
     else if (swapping) setSwapFrom(undefined);
@@ -202,7 +215,7 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
   }
 
   return (
-    <MotionSheet expanded fullScreen={fullScreen} busy={busy || generating} onClose={onClose}
+    <MotionSheet expanded fullScreen={fullScreen} busy={busy} onClose={onClose}
       onBack={fullScreen ? goBack : undefined}>
       {(dismiss) => swapping ? (
         <ExercisePickerContent fullScreen key={swapping.id} catalog={catalog} excluded={used} swapping={swapping}
@@ -215,7 +228,7 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
               {choosingMuscles ? 'Choose muscles' : deleting ? 'Delete routine?' : group?.exercise.name ?? (editing ? 'Edit routine' : 'Start workout')}
             </Text>
             <MotionPressable accessibilityRole="button" accessibilityLabel={group ? 'Back to editing routine' : editing || deleting || choosingMuscles ? 'Back to routines' : 'Close routines'}
-              style={styles.icon} disabled={busy || generating} pressCorners={[20, 14]} onPress={() => {
+              style={styles.icon} disabled={busy} pressCorners={[20, 14]} onPress={() => {
                 if (choosingMuscles || group || deleting || editing) goBack();
                 else dismiss();
               }}>
@@ -275,6 +288,29 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
                 <Text style={styles.label}>Routine name</Text>
                 <FocusInput accessibilityLabel="Routine name" focusColor={colors.primary} value={editing.name} maxLength={60}
                   onChangeText={(name) => setEditing({ ...editing, name })} style={styles.input} />
+                {draftEstimate && (
+                  <Text accessibilityLiveRegion="polite" style={styles.label}>
+                    {draftEstimate.workingSets} working sets · {durationLabel(draftEstimate)}
+                  </Text>
+                )}
+                {draftCoverage && (
+                  <View>
+                    <MotionPressable accessibilityRole="button" accessibilityLabel="Muscle coverage" accessibilityState={{ expanded: showCoverage }}
+                      onPress={() => setShowCoverage((open) => !open)} style={[styles.row, styles.targetsToggle]}>
+                      <Text style={styles.lift}>Muscle coverage</Text>
+                      <MaterialCommunityIcons name={showCoverage ? 'chevron-up' : 'chevron-down'} color={colors.primary} size={22} accessible={false} />
+                    </MotionPressable>
+                    <Disclosure open={showCoverage} spring>
+                      <View style={styles.coverageList}>
+                        {([
+                          ['Direct', draftCoverage.direct], ['Indirect', draftCoverage.indirect], ['Uncovered', draftCoverage.uncovered],
+                        ] as const).map(([label, regions]) => regions.length > 0 && (
+                          <Text key={label} style={styles.label}>{label} · {regions.map((region) => heatmapRegions[region]).join(', ')}</Text>
+                        ))}
+                      </View>
+                    </Disclosure>
+                  </View>
+                )}
                 {editing.lifts.length > 0 && (
                   <Text accessibilityLiveRegion="polite" style={[styles.label, styles.goalPreview]}>
                     {coveredAreas.length ? `${goals ? 'Counts toward' : 'Muscle groups'} · ${coveredAreas.join(' · ')}`
@@ -396,6 +432,8 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
                 <MotionPressable accessibilityRole="button" style={styles.secondary}
                   disabled={busy} onPress={() => {
                     setSelectedMuscles(new Set());
+                    setMode('standard');
+                    setHistory(undefined);
                     setChoosingMuscles(true);
                     setError('');
                   }}>
@@ -408,17 +446,41 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
             )}
             </Reveal>} />
           {choosingMuscles && (
-            <View style={styles.mapActions}>
-              <MotionPressable accessibilityRole="button" disabled={busy || generating} pressCorners={[24, 16]}
-                onPress={() => { if (!generationPending.current) createDraft(); }} style={[styles.secondary, styles.manual]}>
-                <Text style={styles.manualText}>Build manually</Text>
-              </MotionPressable>
-              <MotionPressable accessibilityRole="button" accessibilityLabel={generating ? 'Generating routine' : 'Generate routine'}
-                accessibilityState={{ busy: generating, disabled: busy || generating || !selectedMuscles.size }}
-                disabled={busy || generating || !selectedMuscles.size} pressCorners={[25, 16]} onPress={() => void generate()}
-                style={[styles.primary, styles.generate, (busy || generating || !selectedMuscles.size) && styles.inactive]}>
-                <Text style={styles.primaryText}>{generating ? 'Generating routine…' : 'Generate routine'}</Text>
-              </MotionPressable>
+            <View style={styles.mapFooter}>
+              {selectedMuscles.size > 0 && (
+                <>
+                  <View accessibilityRole="radiogroup" accessibilityLabel="Routine mode" style={styles.modeOptions}>
+                    {routineModes.map((option) => {
+                      const estimate = modePreviews.find(({ value }) => value === option.value)?.estimate;
+                      const selected = mode === option.value;
+                      return (
+                        <MotionPressable key={option.value} accessibilityRole="radio" accessibilityState={{ checked: selected }}
+                          accessibilityLabel={estimate ? `${option.label}, ${durationLabel(estimate)}` : option.label}
+                          pressCorners={[16, 12]} onPress={() => setMode(option.value)}
+                          style={[styles.modeOption, selected && styles.modeSelected]}>
+                          <Text style={[styles.modeLabel, selected && styles.modeTextSelected]}>{option.label}</Text>
+                          {estimate && <Text style={[styles.modeTime, selected && styles.modeTextSelected]}>{durationLabel(estimate)}</Text>}
+                        </MotionPressable>
+                      );
+                    })}
+                  </View>
+                  <Text accessibilityLiveRegion="polite" style={styles.modeSummary}>
+                    {preview?.estimate ? `${fullBody ? 'Full body · ' : ''}${preview.lifts.length} ${preview.lifts.length === 1 ? 'exercise' : 'exercises'} · ${preview.estimate.workingSets} working sets`
+                      : history ? 'No matching exercises' : 'Estimating workout…'}
+                  </Text>
+                </>
+              )}
+              <View style={styles.mapActions}>
+                <MotionPressable accessibilityRole="button" disabled={busy} pressCorners={[24, 16]}
+                  onPress={() => createDraft()} style={[styles.secondary, styles.manual]}>
+                  <Text style={styles.manualText}>Build manually</Text>
+                </MotionPressable>
+                <MotionPressable accessibilityRole="button" accessibilityState={{ disabled: !canGenerate }}
+                  disabled={!canGenerate} pressCorners={[25, 16]} onPress={generate}
+                  style={[styles.primary, styles.generate, !canGenerate && styles.inactive]}>
+                  <Text style={styles.primaryText}>Generate routine</Text>
+                </MotionPressable>
+              </View>
             </View>
           )}
           {editing && !group && (
@@ -464,6 +526,16 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   secondary: { minHeight: 48, justifyContent: 'center', alignItems: 'center', borderRadius: 24, backgroundColor: colors.surfaceHigh },
   primary: { minHeight: 50, justifyContent: 'center', alignItems: 'center', borderRadius: 25, backgroundColor: colors.primary, boxShadow: depth.compact },
   saveRoutine: { minHeight: 54, paddingHorizontal: 16, paddingVertical: 10 },
+  mapFooter: { gap: 7 },
+  modeOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  modeOption: { flex: 1, minWidth: 88, minHeight: 50, padding: 5, gap: 2, borderRadius: 16,
+    borderWidth: 1, borderColor: colors.outlineVariant, backgroundColor: colors.surfaceHigh, alignItems: 'center', justifyContent: 'center' },
+  modeSelected: { borderColor: colors.primary, backgroundColor: colors.primaryContainer },
+  modeLabel: { color: colors.onSurface, fontSize: 13, fontWeight: '800', textAlign: 'center' },
+  modeTime: { color: colors.onSurfaceVariant, fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'], textAlign: 'center' },
+  modeTextSelected: { color: colors.onPrimaryContainer },
+  modeSummary: { color: colors.onSurfaceVariant, fontSize: 13, fontWeight: '600', textAlign: 'center' },
+  coverageList: { gap: 5, paddingBottom: 8 },
   mapActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'stretch', gap: 8 },
   manual: { flexGrow: 1, paddingHorizontal: 14, paddingVertical: 10 },
   manualText: { color: colors.onSurface, fontWeight: '800', fontSize: 14, textAlign: 'center' },

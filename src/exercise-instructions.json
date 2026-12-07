@@ -872,13 +872,21 @@
       ]
     },
     "seated-cable-row": {
-      "equipment": "cable",
+      "equipment": "Low cable row and wide bar",
       "steps": [
-        "Sit on the cable row machine with your feet flat on the footrests and your knees slightly bent.",
-        "Grasp the handles with an overhand grip, keeping your back straight and your shoulders relaxed.",
-        "Pull the handles towards your body, squeezing your shoulder blades together.",
-        "Pause for a moment at the peak of the movement, then slowly release the handles back to the starting position.",
-        "Repeat for the desired number of repetitions."
+        "Set your feet on the footrests, keep a slight bend in your knees, and brace your torso.",
+        "Grip the bar overhand, wider than shoulder width.",
+        "Pull toward your lower chest with your elbows out and below shoulder height. Let your shoulder blades come together.",
+        "Return under control and let your shoulder blades glide forward. Keep your torso steady throughout the rep."
+      ]
+    },
+    "close-grip-seated-cable-row": {
+      "equipment": "Low cable row and close neutral-grip handle",
+      "steps": [
+        "Set your feet on the footrests, keep a slight bend in your knees, and brace your torso.",
+        "Hold the handle with your palms facing each other and start with your arms extended.",
+        "Drive your elbows back close to your sides and pull the handle toward your waist.",
+        "Extend your arms under control and let your shoulder blades glide forward. Keep your torso steady throughout the rep."
       ]
     },
     "seated-calf-raise": {

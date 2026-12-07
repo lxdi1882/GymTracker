@@ -112,7 +112,7 @@ test('swap suggestions prioritize matching movements and keep unrelated muscles 
 });
 
 test('the expanded library has stable unique entries, search, and logging modes', () => {
-  assert.equal(exercises.length, 102);
+  assert.equal(exercises.length, 103);
   assert.equal(new Set(exercises.map(({ id }) => id)).size, exercises.length);
   assert.equal(new Set(exercises.map(({ name }) => name.toLowerCase())).size, exercises.length);
   assert.ok(matchesExerciseSearch('Push-Up', 'push up'));
