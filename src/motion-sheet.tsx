@@ -8,13 +8,14 @@ import { createThemedStyles } from './theme';
 
 type Dismiss = (afterClose?: () => void) => void;
 
-export function MotionSheet({ children, onClose, onBack, expanded = false, compact = false, fullScreen = false, busy = false }: {
+export function MotionSheet({ children, onClose, onBack, expanded = false, compact = false, fullScreen = false, fade = false, busy = false }: {
   children: (dismiss: Dismiss) => ReactNode;
   onClose: () => void;
   onBack?: () => void;
   expanded?: boolean;
   compact?: boolean;
   fullScreen?: boolean;
+  fade?: boolean;
   busy?: boolean;
 }) {
   const styles = useStyles();
@@ -62,7 +63,7 @@ export function MotionSheet({ children, onClose, onBack, expanded = false, compa
           disabled={closing || busy} style={StyleSheet.absoluteFill} />
         <Animated.View accessibilityViewIsModal pointerEvents={closing ? 'none' : 'auto'} style={[
           styles.sheet, expanded && styles.expanded, compact && styles.compact, fullScreen && styles.fullScreen,
-          reduced
+          reduced || fade
             ? { opacity: shown }
             : { transform: [{ translateY: offset.interpolate({ inputRange: [0, 1], outputRange: [0, height] }) }] },
         ]}>

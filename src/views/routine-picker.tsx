@@ -18,6 +18,7 @@ import type { Comparison } from '../training-profile';
 import { loadWorkingSetCounts } from '../workout-storage';
 
 import { isPinLevel } from '../workout';
+import { ExerciseDetails, ExerciseInfoButton } from './exercise-details';
 import { MachineLoadChoice, type MachineLoadPreferences } from './machine-load-choice';
 import { MachineOptions, type MachinePicker } from './machine-options';
 import { RoutineMuscleMap } from './routine-muscle-map';
@@ -49,6 +50,7 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
   const [targetFields, setTargetFields] = useState<Record<string, string>>({});
   const [targetLifts, setTargetLifts] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState('');
+  const [details, setDetails] = useState<Exercise>();
   const [machineGroup, setMachineGroup] = useState<string>();
   const [swapFrom, setSwapFrom] = useState<string>();
   const [error, setError] = useState('');
@@ -224,17 +226,21 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
           <FlatList key={choosingMuscles ? 'muscle-map' : deleting ? 'confirm-delete' : 'routine-picker'}
             keyboardShouldPersistTaps="handled" contentContainerStyle={styles.list} showsVerticalScrollIndicator={!fullScreen}
             data={editing && !group ? matches : []} keyExtractor={({ exercise }) => exercise.id}
-            renderItem={({ item: { exercise: { id, name }, machines } }) => {
+            renderItem={({ item: { exercise, machines } }) => {
+              const { id, name } = exercise;
               const choose = supportsPinLevel(id) || machines.length > 1;
               return (
-                <MotionPressable accessibilityRole="button" accessibilityLabel={choose ? `Choose machine for ${name}` : `Add ${name} to routine`}
-                  pressCorners={[16, 12]} onPress={() => {
-                    if (choose) { Keyboard.dismiss(); setMachineGroup(id); }
-                    else addLift(id);
-                  }} style={[styles.row, styles.option]}>
-                  <Text style={styles.lift}>{name}</Text>
-                  <MaterialCommunityIcons name={choose ? 'chevron-right' : 'plus'} size={21} color={colors.primary} accessible={false} />
-                </MotionPressable>
+                <View style={[styles.row, styles.option]}>
+                  <ExerciseInfoButton exercise={exercise} onOpen={setDetails} />
+                  <MotionPressable accessibilityRole="button" accessibilityLabel={choose ? `Choose machine for ${name}` : `Add ${name} to routine`}
+                    pressCorners={[16, 12]} onPress={() => {
+                      if (choose) { Keyboard.dismiss(); setMachineGroup(id); }
+                      else addLift(id);
+                    }} style={[styles.row, styles.addOption]}>
+                    <Text style={styles.lift}>{name}</Text>
+                    <MaterialCommunityIcons name={choose ? 'chevron-right' : 'plus'} size={21} color={colors.primary} accessible={false} />
+                  </MotionPressable>
+                </View>
               );
             }}
             ListHeaderComponent={<Reveal change={editing?.id ?? 'routine picker'} distance={editing ? 12 : 0}
@@ -276,14 +282,16 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
                   </Text>
                 )}
                 {editing.lifts.map(({ exerciseId, setCount, targets }, index) => {
-                  const name = exerciseName(exerciseId, catalog);
+                  const exercise = exercisesById.get(exerciseId);
+                  const name = exercise?.name ?? exerciseId;
                   return (
                     <Reveal key={exerciseId} change={exerciseId} style={styles.tile}>
                       <View style={styles.row}>
-                        <Text style={styles.lift}>{name}</Text>
+                        {exercise && <ExerciseInfoButton exercise={exercise} onOpen={setDetails} style={styles.liftThumbnail} />}
+                        <Text style={[styles.lift, styles.liftTitle]}>{name}</Text>
                         <View style={styles.liftActions}>
                           <MotionPressable accessibilityRole="button" accessibilityLabel={`Swap ${name}`} style={styles.icon}
-                            pressCorners={[20, 14]} disabled={busy || !exercisesById.has(exerciseId)}
+                            pressCorners={[20, 14]} disabled={busy || !exercise}
                             onPress={() => { Keyboard.dismiss(); setError(''); setSwapFrom(exerciseId); }}>
                             <MaterialCommunityIcons name="swap-horizontal" size={22} color={colors.primary} accessible={false} />
                           </MotionPressable>
@@ -419,6 +427,7 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
               <Text style={styles.primaryText}>Save routine</Text>
             </MotionPressable>
           )}
+          {details && <ExerciseDetails exercise={details} onClose={() => setDetails(undefined)} />}
         </SafeAreaView>
       )}
     </MotionSheet>
@@ -430,6 +439,8 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   fullPage: { width: '100%', maxWidth: 680, alignSelf: 'center' },
   pageHeading: { flexDirection: 'row-reverse', justifyContent: 'flex-end' },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  liftThumbnail: { marginStart: 0 },
+  liftTitle: { flex: 1 },
   liftActions: { flexDirection: 'row', gap: 4 },
   inline: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
   targetsToggle: { minHeight: 48, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
@@ -444,7 +455,8 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   goalPreview: { paddingHorizontal: 4, paddingVertical: 4 },
   recommended: { paddingVertical: 12, backgroundColor: colors.surfaceHigh, borderColor: colors.primary, borderWidth: 1 },
   recommendationLabel: { color: colors.primary, fontSize: 14, fontWeight: '800' },
-  option: { minHeight: 48, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.outlineVariant, paddingHorizontal: 8 },
+  option: { minHeight: 56, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.outlineVariant, paddingEnd: 8 },
+  addOption: { flex: 1, minHeight: 56, alignSelf: 'stretch', paddingStart: 4 },
   start: { flex: 1, minHeight: 54, justifyContent: 'center', gap: 3 },
   lift: { color: colors.onSurface, fontSize: 16, fontWeight: '800', flexShrink: 1 },
   label: { color: colors.onSurfaceVariant, fontSize: 14, fontWeight: '600' },

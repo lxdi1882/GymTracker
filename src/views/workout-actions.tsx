@@ -1,6 +1,6 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Keyboard, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Keyboard, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { exerciseLoad, exerciseName, matchesExerciseSearch, supportsPinLevel, type Exercise } from '../exercises';
@@ -14,6 +14,7 @@ import { parseSetInput, type Workout, type WorkoutExercise, type WorkoutSet } fr
 import { deleteHistoryWorkout, loadWorkoutForEdit, saveHistorySplit, updateHistoryWorkout } from '../workout-storage';
 
 import { SplitChoices } from './training-plan-ui';
+import { ExerciseDetails, ExerciseInfoButton } from './exercise-details';
 
 const dateTime = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 type DraftSet = { key: number; weight: string; reps: string; warmup: boolean; pinMode: boolean; bodyweight: string; loggedAtMs?: number; routineSlot?: number; original?: WorkoutSet };
@@ -35,6 +36,7 @@ export function WorkoutActions({ session, catalog, onClose, onChanged }: {
   const [draft, setDraft] = useState<DraftLift[]>([]);
   const [picker, setPicker] = useState<{ replace?: string }>({});
   const [query, setQuery] = useState('');
+  const [details, setDetails] = useState<Exercise>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -277,14 +279,21 @@ export function WorkoutActions({ session, catalog, onClose, onChanged }: {
             <>
               <FocusInput focusColor={colors.primary} accessibilityLabel="Search exercises" placeholder="Search exercises"
                 value={query} onChangeText={setQuery} style={styles.input} />
-              <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.editor}>
-                {catalog.filter(({ name }) => matchesExerciseSearch(name, query)).map((exercise) => (
-                  <Button key={exercise.id} disabled={draft.some((lift) => lift.exerciseId === exercise.id && lift.exerciseId !== picker.replace)}
-                    onPress={() => chooseExercise(exercise.id)}>{exercise.name}</Button>
-                ))}
-              </ScrollView>
+              <FlatList keyboardShouldPersistTaps="handled" contentContainerStyle={styles.editor}
+                data={catalog.filter(({ name }) => matchesExerciseSearch(name, query))}
+                keyExtractor={({ id }) => id}
+                renderItem={({ item: exercise }) => (
+                  <View style={styles.exerciseOption}>
+                    <ExerciseInfoButton exercise={exercise} onOpen={setDetails} />
+                    <View style={styles.exerciseChoice}>
+                      <Button disabled={draft.some((lift) => lift.exerciseId === exercise.id && lift.exerciseId !== picker.replace)}
+                        onPress={() => chooseExercise(exercise.id)}>{exercise.name}</Button>
+                    </View>
+                  </View>
+                )} />
             </>
           )}
+          {details && <ExerciseDetails exercise={details} onClose={() => setDetails(undefined)} />}
         </SafeAreaView>
       )}
     </MotionSheet>
@@ -313,6 +322,8 @@ function Button({ children, tone, icon, label, onPress, disabled, compact = fals
 }
 
 const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
+  exerciseOption: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  exerciseChoice: { flex: 1 },
   sheet: { padding: 16, gap: 12 },
   full: { flex: 1 },
   heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },

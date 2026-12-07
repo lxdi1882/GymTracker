@@ -7,6 +7,7 @@ import { FocusInput, MotionPressable } from '../motion';
 import { createThemedStyles, useTheme } from '../theme';
 import type { useAppPreferences } from '../view-models/use-app-preferences';
 import { loadWorkingSetCounts } from '../workout-storage';
+import { ExerciseDetails, ExerciseInfoButton } from './exercise-details';
 
 function muscleLabel({ muscleGroup, subTarget }: Exercise) {
   const target = muscleGroup === 'Chest' && /^(Upper|Mid|Lower)$/.test(subTarget) ? `${subTarget} chest` : subTarget;
@@ -24,6 +25,7 @@ export function GraphExerciseScreen({ heading, catalog, selected, revision, app,
   const { colors } = useTheme();
   const styles = useStyles();
   const [query, setQuery] = useState('');
+  const [details, setDetails] = useState<Exercise>();
   const [attempt, setAttempt] = useState(0);
   const [counts, setCounts] = useState<Map<string, number> | null>();
   const { pinnedGraphExerciseIds: pinnedIds, lastMachineByExercise } = app.preferences;
@@ -60,7 +62,7 @@ export function GraphExerciseScreen({ heading, catalog, selected, revision, app,
     void app.change({ pinnedGraphExerciseIds: [...next] });
   }
 
-  return (
+  const picker = (
     <FlatList
       style={styles.list}
       contentContainerStyle={styles.results}
@@ -112,6 +114,7 @@ export function GraphExerciseScreen({ heading, catalog, selected, revision, app,
         const chartId = (searchMatch ?? current ?? recent ?? machines[0]).id;
         return (
           <View style={[styles.row, current && styles.current]}>
+            <ExerciseInfoButton exercise={exercise} onOpen={setDetails} />
             <MotionPressable
               accessibilityRole="button"
               accessibilityState={{ selected: !!current }}
@@ -142,6 +145,12 @@ export function GraphExerciseScreen({ heading, catalog, selected, revision, app,
       }}
     />
   );
+  return (
+    <>
+      {picker}
+      {details && <ExerciseDetails exercise={details} onClose={() => setDetails(undefined)} />}
+    </>
+  );
 }
 
 const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
@@ -156,7 +165,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   results: { gap: 8, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 24 },
   row: { flexDirection: 'row', alignItems: 'center', borderRadius: 16, backgroundColor: colors.surfaceContainer, overflow: 'hidden' },
   current: { backgroundColor: colors.primaryContainer },
-  exercise: { flex: 1, minHeight: 64, paddingHorizontal: 14, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  exercise: { flex: 1, minHeight: 64, paddingStart: 8, paddingEnd: 8, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 8 },
   copy: { flex: 1, gap: 2 },
   name: { color: colors.onSurface, fontSize: 16, fontWeight: '600' },
   detail: { color: colors.onSurfaceVariant, fontSize: 14 },

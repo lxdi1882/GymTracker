@@ -1,0 +1,1079 @@
+{
+  "license": "MIT License\n\nCopyright (c) 2026 Hasan Emir Yıldırım\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation and data files (the \"Software\"),\nto deal in the Software without restriction, including without limitation the\nrights to use, copy, modify, merge, publish, distribute, sublicense, and/or\nsell copies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+  "entries": {
+    "ab-wheel-rollout": {
+      "equipment": "wheel roller",
+      "steps": [
+        "Kneel on the floor and place the wheel roller in front of you.",
+        "Place your hands on the handles of the wheel roller and extend your arms straight out in front of you.",
+        "Engage your core muscles and slowly roll the wheel forward, keeping your back straight and your abs tight.",
+        "Continue rolling forward until your body is fully extended and your arms are overhead.",
+        "Pause for a moment, then slowly roll the wheel back towards your knees, maintaining control and keeping your abs engaged.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "arnold-press": {
+      "equipment": "dumbbell",
+      "steps": [
+        "Sit on a bench with back support and hold a dumbbell in each hand at shoulder level, palms facing your body and elbows bent.",
+        "Press the dumbbells upward until your arms are fully extended and your palms are facing forward.",
+        "Rotate your wrists as you lift, so that your palms are facing forward at the top of the movement.",
+        "Pause for a moment at the top, then slowly lower the dumbbells back to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "back-extension": {
+      "equipment": "Back-extension bench",
+      "steps": [
+        "Set the pad just below your hip crease and secure your feet.",
+        "Hinge forward at your hips, then squeeze your glutes to bring your torso back in line with your legs.",
+        "Stop when your torso is in line with your legs."
+      ],
+      "original": true
+    },
+    "barbell-bench-press": {
+      "equipment": "barbell",
+      "steps": [
+        "Lie flat on a bench with your feet flat on the ground and your back pressed against the bench.",
+        "Grasp the barbell with an overhand grip slightly wider than shoulder-width apart.",
+        "Lift the barbell off the rack and hold it directly above your chest with your arms fully extended.",
+        "Lower the barbell slowly towards your chest, keeping your elbows tucked in.",
+        "Pause for a moment when the barbell touches your chest.",
+        "Push the barbell back up to the starting position by extending your arms.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "barbell-curl": {
+      "equipment": "barbell",
+      "steps": [
+        "Stand up straight with your feet shoulder-width apart and hold a barbell with an underhand grip, palms facing forward.",
+        "Keep your elbows close to your torso and exhale as you curl the weights while contracting your biceps.",
+        "Continue to raise the bar until your biceps are fully contracted and the bar is at shoulder level.",
+        "Hold the contracted position for a brief pause as you squeeze your biceps.",
+        "Inhale as you slowly begin to lower the bar back to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "barbell-good-morning": {
+      "equipment": "barbell",
+      "steps": [
+        "Start by standing with your feet shoulder-width apart and the barbell resting on your upper back.",
+        "Keeping your back straight and your core engaged, hinge forward at the hips, pushing your buttocks back as if you were trying to touch the wall behind you with your glutes.",
+        "Lower your torso until it is parallel to the ground, feeling a stretch in your hamstrings.",
+        "Pause for a moment, then return to the starting position by squeezing your glutes and pushing your hips forward.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "barbell-hip-thrust": {
+      "equipment": "Barbell, pad, and bench",
+      "steps": [
+        "Rest your upper back against a stable bench and place the padded bar over your hips.",
+        "Plant your feet and drive through them until your hips are extended.",
+        "Lower under control while keeping your ribs down."
+      ],
+      "original": true
+    },
+    "barbell-overhead-press": {
+      "equipment": "Barbell and rack",
+      "steps": [
+        "Hold the bar at shoulder height with your wrists over your elbows and brace your torso.",
+        "Press overhead, moving your head back slightly to clear the bar.",
+        "Lower the bar to shoulder height under control."
+      ],
+      "original": true
+    },
+    "barbell-row": {
+      "equipment": "barbell",
+      "steps": [
+        "Stand with your feet shoulder-width apart and knees slightly bent.",
+        "Bend forward at the hips while keeping your back straight and chest up.",
+        "Grasp the barbell with an overhand grip, hands slightly wider than shoulder-width apart.",
+        "Pull the barbell towards your lower chest by retracting your shoulder blades and squeezing your back muscles.",
+        "Pause for a moment at the top, then slowly lower the barbell back to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "barbell-shrug": {
+      "equipment": "barbell",
+      "steps": [
+        "Stand with your feet shoulder-width apart and hold a barbell in front of you with an overhand grip.",
+        "Keep your arms straight and your back straight throughout the exercise.",
+        "Lift your shoulders up towards your ears as high as possible, squeezing your traps at the top.",
+        "Hold for a moment, then slowly lower your shoulders back down to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "barbell-squat": {
+      "equipment": "barbell",
+      "steps": [
+        "Stand with your feet shoulder-width apart, toes slightly turned out.",
+        "Hold the barbell across your upper back, resting it on your traps or rear delts.",
+        "Engage your core and keep your chest up as you begin to lower your body down.",
+        "Bend at the knees and hips, pushing your hips back and down as if sitting into a chair.",
+        "Lower yourself until your thighs are parallel to the ground or slightly below.",
+        "Keep your knees in line with your toes and your weight in your heels.",
+        "Drive through your heels to stand back up, extending your hips and knees.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "bayesian-cable-curl": {
+      "equipment": "Low cable and single handle",
+      "steps": [
+        "Face away from a low pulley with the handle in one hand and your upper arm slightly behind your torso.",
+        "Keeping your upper arm still, curl the handle toward your shoulder.",
+        "Lower until your elbow is nearly straight without letting the weight pull you backward."
+      ],
+      "original": true
+    },
+    "belt-squat": {
+      "equipment": "Belt squat machine",
+      "steps": [
+        "Fasten the belt around your hips and connect it as directed by the machine.",
+        "Stand with pressure across your whole foot and sit down between your knees.",
+        "Drive through your feet to stand before re-engaging the stop."
+      ],
+      "original": true
+    },
+    "cable-chest-fly": {
+      "equipment": "cable",
+      "steps": [
+        "Attach the handles to the cables at chest height.",
+        "Stand with your feet shoulder-width apart, facing away from the cable machine.",
+        "Grasp the handles with an overhand grip, palms facing forward.",
+        "Step forward slightly to create tension in the cables.",
+        "Keep your core engaged and your back straight throughout the exercise.",
+        "With a slight bend in your elbows, slowly bring your arms forward and together in front of your chest.",
+        "Squeeze your chest muscles at the peak of the movement.",
+        "Slowly reverse the movement, returning your arms to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "cable-crunch": {
+      "equipment": "cable",
+      "steps": [
+        "Sit on a cable machine with your feet flat on the ground and your knees bent.",
+        "Hold the cable handle with both hands and position it behind your head.",
+        "Engage your abs and slowly curl your upper body forward, bringing your chest towards your knees.",
+        "Pause for a moment at the top, then slowly return to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "cable-curl": {
+      "equipment": "cable",
+      "steps": [
+        "Stand facing the cable machine with your feet shoulder-width apart.",
+        "Grasp the cable attachment with an underhand grip, palms facing up.",
+        "Keep your elbows close to your sides and your upper arms stationary.",
+        "Exhale and curl the cable attachment towards your shoulders, contracting your biceps.",
+        "Pause for a moment at the top of the movement, squeezing your biceps.",
+        "Inhale and slowly lower the cable attachment back to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "cable-face-pull": {
+      "equipment": "Cable machine and rope",
+      "steps": [
+        "Attach a rope at around face height and step back until the cable is taut.",
+        "Pull the rope toward your face, separating your hands on either side.",
+        "Extend your arms again slowly with your torso steady."
+      ],
+      "original": true
+    },
+    "cable-glute-kickback": {
+      "equipment": "Low cable and ankle cuff",
+      "steps": [
+        "Attach an ankle cuff to a low pulley and face the stack.",
+        "Hold a support, brace your torso, and drive the cuffed leg behind you without arching your back.",
+        "Bring your leg forward under control."
+      ],
+      "original": true
+    },
+    "cable-reverse-fly": {
+      "equipment": "cable",
+      "steps": [
+        "Attach a D-handle to each side of a cable machine at shoulder height.",
+        "Stand in the middle of the cable machine with your feet shoulder-width apart.",
+        "Grasp the handles with an overhand grip and extend your arms out to the sides, palms facing forward.",
+        "Keep a slight bend in your elbows and maintain a straight back throughout the exercise.",
+        "Engage your shoulder muscles and squeeze your shoulder blades together as you pull the handles towards the front of your body.",
+        "Pause for a moment at the peak of the movement, then slowly return to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "captains-chair-knee-raise": {
+      "equipment": "Captain’s chair",
+      "steps": [
+        "Support your forearms on the pads and press your back into the backrest.",
+        "Raise your knees as you gently curl your pelvis upward.",
+        "Lower your legs under control without swinging."
+      ],
+      "original": true
+    },
+    "chest-supported-dumbbell-row": {
+      "equipment": "Dumbbells and incline bench",
+      "steps": [
+        "Lie chest-down on an incline bench and let the dumbbells hang below your shoulders.",
+        "Drive your elbows back and row the dumbbells toward your ribs.",
+        "Lower slowly while keeping your chest on the pad."
+      ],
+      "original": true
+    },
+    "chest-supported-machine-row": {
+      "equipment": "Chest-supported row machine",
+      "steps": [
+        "Adjust the seat so you can reach the handles while your chest rests on the pad.",
+        "Row the handles toward your torso without lifting away from the pad.",
+        "Let your arms reach forward again under control."
+      ],
+      "original": true
+    },
+    "chin-up": {
+      "equipment": "body weight",
+      "steps": [
+        "Hang from a pull-up bar with your palms facing towards you and your hands shoulder-width apart.",
+        "Engage your core and pull your body up towards the bar, leading with your chest.",
+        "Continue pulling until your chin is above the bar.",
+        "Pause for a moment at the top, then slowly lower your body back down to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "close-grip-barbell-bench-press": {
+      "equipment": "barbell",
+      "steps": [
+        "Lie flat on a bench with your feet flat on the ground and your back pressed against the bench.",
+        "Grasp the barbell with a close grip, slightly narrower than shoulder-width apart.",
+        "Unrack the barbell and lower it slowly towards your chest, keeping your elbows close to your body.",
+        "Pause for a moment when the barbell touches your chest.",
+        "Push the barbell back up to the starting position, fully extending your arms.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "close-grip-pull-ups": {
+      "equipment": "Pull-up bar",
+      "steps": [
+        "Hang from a pull-up bar with an overhand grip narrower than shoulder width.",
+        "Drive your elbows down and pull until your chin clears the bar.",
+        "Lower smoothly to the starting position."
+      ],
+      "original": true
+    },
+    "deadlift": {
+      "equipment": "barbell",
+      "steps": [
+        "Stand with your feet shoulder-width apart and the barbell on the ground in front of you.",
+        "Bend your knees and hinge at the hips to lower your torso and grip the barbell with an overhand grip, hands slightly wider than shoulder-width apart.",
+        "Keep your back straight and chest lifted as you drive through your heels to lift the barbell off the ground, extending your hips and knees.",
+        "As you stand up straight, squeeze your glutes and keep your core engaged.",
+        "Lower the barbell back down to the ground by bending at the hips and knees, keeping your back straight.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "decline-barbell-bench-press": {
+      "equipment": "barbell",
+      "steps": [
+        "Lie on a decline bench with your feet secured and your head lower than your hips.",
+        "Grasp the barbell with an overhand grip slightly wider than shoulder-width apart.",
+        "Unrack the barbell and lower it slowly towards your chest, keeping your elbows tucked in.",
+        "Pause for a moment at the bottom, then push the barbell back up to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "dips": {
+      "equipment": "Parallel bars",
+      "steps": [
+        "Support yourself on parallel bars with your shoulders down and your feet clear.",
+        "Bend your elbows and lower as far as you comfortably control.",
+        "Press back up without swinging."
+      ],
+      "original": true
+    },
+    "dumbbell-bench-press": {
+      "equipment": "dumbbell",
+      "steps": [
+        "Lie flat on a bench with your feet flat on the ground and your back pressed against the bench.",
+        "Hold a dumbbell in each hand, with your palms facing forward and your arms extended above your chest.",
+        "Lower the dumbbells slowly to the sides of your chest, keeping your elbows at a 90-degree angle.",
+        "Pause for a moment, then push the dumbbells back up to the starting position, fully extending your arms.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "dumbbell-bulgarian-split-squat": {
+      "equipment": "dumbbell",
+      "steps": [
+        "Stand with your feet shoulder-width apart, holding a dumbbell in each hand.",
+        "Take a step forward with one foot and position your feet so that your front foot is flat on the ground and your back foot is elevated on a bench or step.",
+        "Lower your body by bending your front knee and hip, keeping your back knee slightly bent and your back heel off the ground.",
+        "Continue lowering until your front thigh is parallel to the ground, then push through your front heel to return to the starting position.",
+        "Repeat for the desired number of repetitions, then switch legs and repeat."
+      ]
+    },
+    "dumbbell-curl": {
+      "equipment": "dumbbell",
+      "steps": [
+        "Stand up straight with a dumbbell in each hand, palms facing forward and arms fully extended.",
+        "Keeping your upper arms stationary, exhale and curl the weights while contracting your biceps.",
+        "Continue to raise the weights until your biceps are fully contracted and the dumbbells are at shoulder level.",
+        "Hold the contracted position for a brief pause as you squeeze your biceps.",
+        "Inhale and slowly begin to lower the dumbbells back to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "dumbbell-fly": {
+      "equipment": "dumbbell",
+      "steps": [
+        "Lie flat on a bench with a dumbbell in each hand, palms facing each other.",
+        "Extend your arms straight up over your chest, with a slight bend in your elbows.",
+        "Keeping a slight bend in your elbows, lower your arms out to the sides in a wide arc until you feel a stretch in your chest.",
+        "Pause for a moment, then reverse the movement and bring the dumbbells back up to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "dumbbell-front-raise": {
+      "equipment": "dumbbell",
+      "steps": [
+        "Stand with your feet shoulder-width apart, holding a dumbbell in each hand with your palms facing your thighs.",
+        "Keeping your arms straight, exhale and lift the dumbbells in front of you until they are at shoulder level.",
+        "Pause for a moment at the top, then inhale and slowly lower the dumbbells back down to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "dumbbell-hammer-curl": {
+      "equipment": "dumbbell",
+      "steps": [
+        "Stand up straight with a dumbbell in each hand, palms facing your torso.",
+        "Keep your elbows close to your torso and rotate the palms of your hands until they are facing forward.",
+        "This will be your starting position.",
+        "Now, keeping the upper arms stationary, exhale and curl the weights while contracting your biceps.",
+        "Continue to raise the weights until your biceps are fully contracted and the dumbbells are at shoulder level.",
+        "Hold the contracted position for a brief pause as you squeeze your biceps.",
+        "Then, inhale and slowly begin to lower the dumbbells back to the starting position.",
+        "Repeat for the recommended amount of repetitions."
+      ]
+    },
+    "dumbbell-reverse-fly": {
+      "equipment": "dumbbell",
+      "steps": [
+        "Stand with your feet shoulder-width apart and hold a dumbbell in each hand.",
+        "Bend your knees slightly and hinge forward at the hips, keeping your back straight.",
+        "Extend your arms straight down in front of you, palms facing each other.",
+        "Keeping a slight bend in your elbows, raise your arms out to the sides until they are parallel to the ground.",
+        "Pause for a moment at the top, then slowly lower your arms back down to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "dumbbell-reverse-wrist-curl": {
+      "equipment": "dumbbell",
+      "steps": [
+        "Sit on a bench or chair with your feet flat on the ground.",
+        "Hold a dumbbell in each hand with an overhand grip, palms facing down.",
+        "Rest your forearms on your thighs, allowing your wrists to hang off the edge.",
+        "Slowly curl your wrists upward, bringing the dumbbells towards your body.",
+        "Pause for a moment at the top, then slowly lower the dumbbells back down to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "dumbbell-romanian-deadlift": {
+      "equipment": "dumbbell",
+      "steps": [
+        "Stand with your feet shoulder-width apart, holding a dumbbell in each hand with an overhand grip.",
+        "Keeping your back straight and your core engaged, hinge at the hips and lower the dumbbells towards the ground, allowing your knees to bend slightly.",
+        "Lower the dumbbells until you feel a stretch in your hamstrings, then push through your heels and engage your glutes to return to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "dumbbell-shrug": {
+      "equipment": "dumbbell",
+      "steps": [
+        "Stand with your feet shoulder-width apart and hold a dumbbell in each hand with your palms facing your body.",
+        "Keep your arms straight and let the dumbbells hang by your sides.",
+        "Raise your shoulders as high as possible, as if you are trying to touch your ears with your shoulders.",
+        "Hold the contraction for a second, then slowly lower your shoulders back down to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "dumbbell-step-up": {
+      "equipment": "dumbbell",
+      "steps": [
+        "Stand in front of a bench or step with a dumbbell in each hand, palms facing your body.",
+        "Place your right foot on the bench or step, ensuring your entire foot is in contact with the surface.",
+        "Push through your right heel and lift your body up onto the bench or step, straightening your right leg.",
+        "Bring your left foot up onto the bench or step, standing fully upright.",
+        "Step back down with your left foot, followed by your right foot, returning to the starting position.",
+        "Repeat for the desired number of repetitions, then switch legs."
+      ]
+    },
+    "dumbbell-walking-lunge": {
+      "equipment": "Dumbbells",
+      "steps": [
+        "Hold the dumbbells at your sides and take a step forward.",
+        "Lower until your back knee is near the floor, then press through your front foot.",
+        "Step through with the other leg and repeat."
+      ],
+      "original": true
+    },
+    "dumbbell-wrist-curl": {
+      "equipment": "dumbbell",
+      "steps": [
+        "Sit on a bench or chair with your feet flat on the ground.",
+        "Hold a dumbbell in one hand with an underhand grip, resting your forearm on your thigh.",
+        "Allow your wrist to extend, letting the dumbbell roll down towards your fingers.",
+        "Slowly curl your wrist back up, bringing the dumbbell towards your forearm.",
+        "Repeat for the desired number of repetitions, then switch to the other hand."
+      ]
+    },
+    "ez-bar-curl": {
+      "equipment": "ez barbell",
+      "steps": [
+        "Stand up straight with your feet shoulder-width apart and hold the ez barbell with an underhand grip, palms facing up.",
+        "Keep your elbows close to your torso and your upper arms stationary throughout the movement.",
+        "Exhale as you curl the barbell up towards your shoulders, contracting your biceps.",
+        "Pause for a moment at the top, then inhale as you slowly lower the barbell back down to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "ez-bar-skull-crusher": {
+      "equipment": "EZ bar and flat bench",
+      "steps": [
+        "Lie on the bench and hold the EZ bar above your shoulders.",
+        "Keep your upper arms steady and bend your elbows to lower the bar toward or just behind your forehead.",
+        "Extend your elbows to return the bar above your shoulders."
+      ],
+      "original": true
+    },
+    "front-squat": {
+      "equipment": "barbell",
+      "steps": [
+        "Start by standing with your feet shoulder-width apart, toes slightly turned out.",
+        "Hold the barbell in front of your shoulders, resting it on your collarbone and shoulders.",
+        "Engage your core and keep your chest up as you lower your body down into a squat position, pushing your hips back and bending your knees.",
+        "Lower until your thighs are parallel to the ground, or as low as you can comfortably go.",
+        "Pause for a moment at the bottom, then push through your heels to return to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "goblet-squat": {
+      "equipment": "dumbbell",
+      "steps": [
+        "Stand with your feet shoulder-width apart, holding a dumbbell vertically against your chest with both hands.",
+        "Keeping your chest up and core engaged, lower your body down into a squat position by pushing your hips back and bending your knees.",
+        "Continue lowering until your thighs are parallel to the ground, or as low as you can comfortably go.",
+        "Pause for a moment at the bottom, then push through your heels to return to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "hack-squat": {
+      "equipment": "sled machine",
+      "steps": [
+        "Adjust the sled machine to a comfortable position for your height.",
+        "Stand with your feet shoulder-width apart on the platform, toes slightly pointed outwards.",
+        "Hold onto the handles or bars for stability.",
+        "Lower your body by bending your knees and hips, keeping your back straight and chest up.",
+        "Continue lowering until your thighs are parallel to the ground or slightly below.",
+        "Pause for a moment, then push through your heels to raise your body back up to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "hamstring-curls": {
+      "equipment": "leverage machine",
+      "steps": [
+        "Adjust the machine to fit your body and select the desired weight.",
+        "Lie face down on the machine with your legs straight and your heels against the padded lever.",
+        "Grasp the handles or the sides of the machine for stability.",
+        "Keeping your upper body stationary, exhale and curl your legs up as far as possible without lifting your hips off the pad.",
+        "Hold the contracted position for a brief pause as you squeeze your hamstrings.",
+        "Inhale and slowly lower the lever back to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "hanging-knee-raise": {
+      "equipment": "Pull-up bar",
+      "steps": [
+        "Hang with your arms straight and your body still.",
+        "Draw your knees up and curl your pelvis slightly upward.",
+        "Lower your legs under control before repeating."
+      ],
+      "original": true
+    },
+    "hanging-leg-raise": {
+      "equipment": "body weight",
+      "steps": [
+        "Hang from a pull-up bar with your arms fully extended and your palms facing away from you.",
+        "Engage your core and lift your legs up in front of you, keeping them straight.",
+        "Continue lifting until your legs are parallel to the ground or as high as you can comfortably go.",
+        "Pause for a moment at the top, then slowly lower your legs back down to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "high-to-low-cable-fly": {
+      "equipment": "Cable machine",
+      "steps": [
+        "Set both pulleys above shoulder height and take a staggered stance.",
+        "With a soft bend in your elbows, bring the handles down and together in front of your hips.",
+        "Return slowly until you feel a stretch across your chest."
+      ],
+      "original": true
+    },
+    "incline-barbell-bench-press": {
+      "equipment": "barbell",
+      "steps": [
+        "Set up an incline bench at a 45-degree angle.",
+        "Lie down on the bench with your feet flat on the ground.",
+        "Grasp the barbell with an overhand grip, slightly wider than shoulder-width apart.",
+        "Unrack the barbell and lower it slowly towards your chest, keeping your elbows at a 45-degree angle.",
+        "Pause for a moment at the bottom, then push the barbell back up to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "incline-dumbbell-curl": {
+      "equipment": "dumbbell",
+      "steps": [
+        "Sit on an incline bench with a dumbbell in each hand, palms facing forward, and arms fully extended.",
+        "Keeping your upper arms stationary, exhale and curl the weights while contracting your biceps.",
+        "Continue to raise the dumbbells until your biceps are fully contracted and the dumbbells are at shoulder level.",
+        "Hold the contracted position for a brief pause as you squeeze your biceps.",
+        "Inhale and slowly begin to lower the dumbbells back to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "incline-dumbbell-fly": {
+      "equipment": "dumbbell",
+      "steps": [
+        "Set an incline bench to a 45-degree angle.",
+        "Sit on the bench with a dumbbell in each hand, palms facing each other.",
+        "Lie back on the bench and press the dumbbells up to the starting position, directly above your chest.",
+        "Lower the dumbbells out to the sides in a wide arc until you feel a stretch in your chest.",
+        "Pause for a moment, then squeeze your chest muscles to bring the dumbbells back up to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "incline-dumbbell-press": {
+      "equipment": "dumbbell",
+      "steps": [
+        "Set up an incline bench at a 45-degree angle.",
+        "Sit on the bench with your feet flat on the ground and your back pressed firmly against the bench.",
+        "Hold a dumbbell in each hand, palms facing forward, and lift them to shoulder height.",
+        "Slowly lower the dumbbells to the sides of your chest, keeping your elbows at a 90-degree angle.",
+        "Push the dumbbells back up to the starting position, fully extending your arms.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "incline-machine-chest-press": {
+      "equipment": "leverage machine",
+      "steps": [
+        "Adjust the seat and backrest of the leverage machine to a comfortable position.",
+        "Sit on the machine with your back against the backrest and your feet flat on the floor.",
+        "Grasp the handles with an overhand grip and position your hands slightly wider than shoulder-width apart.",
+        "Push the handles forward and away from your body until your arms are fully extended.",
+        "Pause for a moment, then slowly bend your elbows and lower the handles back towards your chest.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "landmine-press": {
+      "equipment": "Barbell and landmine attachment",
+      "steps": [
+        "Stand facing the anchored bar and hold its free end at shoulder height.",
+        "Brace your torso and press the bar up and forward along its arc.",
+        "Lower it to shoulder height under control."
+      ],
+      "original": true
+    },
+    "lat-pulldown-machine": {
+      "equipment": "cable",
+      "steps": [
+        "Adjust the cable pulldown machine so that the seat is at a comfortable height and the knee pad is secured.",
+        "Sit on the seat with your back straight and your feet flat on the ground.",
+        "Grasp the cable bar with an overhand grip, slightly wider than shoulder-width apart.",
+        "Lean back slightly and engage your core.",
+        "Pull the cable bar down towards your chest, squeezing your shoulder blades together.",
+        "Pause for a moment at the bottom of the movement, then slowly release the bar back to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "lateral-raise": {
+      "equipment": "dumbbell",
+      "steps": [
+        "Stand with your feet shoulder-width apart and hold a dumbbell in each hand, palms facing your body.",
+        "Keep your back straight and engage your core.",
+        "Raise your arms out to the sides until they are parallel to the floor, keeping a slight bend in your elbows.",
+        "Pause for a moment at the top, then slowly lower your arms back down to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "leg-extension": {
+      "equipment": "leverage machine",
+      "steps": [
+        "Adjust the seat height and backrest of the machine to fit your body.",
+        "Sit on the machine with your back against the backrest and your feet on the footpad.",
+        "Grasp the handles or sidebars for stability.",
+        "Extend your legs forward by straightening your knees, lifting the weight.",
+        "Pause for a moment at the top, then slowly lower the weight back to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "leg-press-calf-raise": {
+      "equipment": "sled machine",
+      "steps": [
+        "Adjust the seat of the leg press machine so that your knees are slightly bent when your feet are on the sled.",
+        "Place your feet shoulder-width apart on the sled, with your toes pointing forward.",
+        "Release the safety handles and push the sled away from you by extending your knees and ankles.",
+        "Pause for a moment at the top of the movement, then slowly lower the sled back down by bending your knees and ankles.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "leg-press-machine": {
+      "equipment": "sled machine",
+      "steps": [
+        "Adjust the seat and footplate of the sled machine to a comfortable position.",
+        "Sit on the sled machine with your back against the backrest and your feet shoulder-width apart on the footplate.",
+        "Grip the handles on the sides of the seat for stability.",
+        "Push the footplate away from your body by extending your legs, keeping your heels on the footplate.",
+        "Continue pushing until your legs are almost fully extended, but without locking your knees.",
+        "Pause for a moment at the top of the movement, then slowly lower the footplate back towards your body by bending your knees.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "lying-leg-curl": {
+      "equipment": "leverage machine",
+      "steps": [
+        "Adjust the machine to fit your body and select the desired weight.",
+        "Lie face down on the machine with your legs straight and your heels against the padded lever.",
+        "Grasp the handles or the sides of the machine for stability.",
+        "Keeping your upper body stationary, exhale and curl your legs up as far as possible without lifting your hips off the pad.",
+        "Hold the contracted position for a brief pause as you squeeze your hamstrings.",
+        "Inhale and slowly lower the lever back to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "lying-leg-raise": {
+      "equipment": "Exercise mat",
+      "steps": [
+        "Lie on your back and brace your abdomen.",
+        "Lift your legs toward vertical with a slight bend in your knees.",
+        "Lower as far as you can while keeping your lower back steady."
+      ],
+      "original": true
+    },
+    "machine-chest-press": {
+      "equipment": "leverage machine",
+      "steps": [
+        "Adjust the seat height and position yourself on the machine with your back flat against the pad.",
+        "Grasp the handles with an overhand grip and position your elbows at a 90-degree angle.",
+        "Push the handles forward until your arms are fully extended, exhaling during the movement.",
+        "Pause briefly at the end of the movement, then slowly return to the starting position, inhaling as you do so.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "machine-hip-abduction": {
+      "equipment": "leverage machine",
+      "steps": [
+        "Adjust the seat height so that your knees are at a 90-degree angle.",
+        "Sit on the machine with your back against the backrest and your feet on the footrests.",
+        "Place your hands on the side handles for stability.",
+        "Engage your abductors and slowly push your legs apart, away from the midline of your body.",
+        "Pause for a moment at the end of the movement, then slowly bring your legs back together to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "machine-hip-adduction": {
+      "equipment": "leverage machine",
+      "steps": [
+        "Adjust the seat height and position yourself on the machine with your back against the backrest.",
+        "Place your feet on the footrests and grasp the handles for stability.",
+        "Engage your adductor muscles and slowly bring your legs together, squeezing your inner thighs.",
+        "Pause for a moment at the peak contraction, then slowly return to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "machine-hip-thrust": {
+      "equipment": "Hip thrust machine",
+      "steps": [
+        "Set the pad or belt over your hips and plant your feet on the platform.",
+        "Drive your hips up until they are extended.",
+        "Lower under control and secure the machine before getting out."
+      ],
+      "original": true
+    },
+    "machine-lateral-raise": {
+      "equipment": "leverage machine",
+      "steps": [
+        "Adjust the seat height and position yourself on the machine with your back against the pad.",
+        "Grasp the handles with an overhand grip and keep your arms straight.",
+        "Exhale and raise your arms out to the sides until they are parallel to the floor.",
+        "Pause for a moment at the top, then inhale and slowly lower your arms back to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "machine-pullover": {
+      "equipment": "leverage machine",
+      "steps": [
+        "Adjust the seat and handles of the leverage machine to a comfortable position.",
+        "Sit on the machine with your back against the pad and grasp the handles with an overhand grip.",
+        "Keep your arms slightly bent and your core engaged.",
+        "Slowly pull the handles towards your chest, squeezing your lats.",
+        "Pause for a moment at the peak contraction, then slowly return to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "machine-shoulder-press": {
+      "equipment": "leverage machine",
+      "steps": [
+        "Adjust the seat height and position yourself on the machine with your back against the backrest.",
+        "Grasp the handles with an overhand grip and position your hands at shoulder level.",
+        "Push the handles upward until your arms are fully extended, but do not lock your elbows.",
+        "Pause for a moment at the top, then slowly lower the handles back down to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "neutral-grip-lat-pulldown": {
+      "equipment": "cable",
+      "steps": [
+        "Adjust the seat height and position yourself facing the cable machine.",
+        "Grasp the handles with an overhand grip, hands shoulder-width apart.",
+        "Sit down and position your thighs under the thigh pads, keeping your feet flat on the floor.",
+        "Lean back slightly and keep your chest up, maintaining a neutral spine.",
+        "Pull the handles down towards your upper chest, squeezing your shoulder blades together.",
+        "Pause for a moment at the bottom of the movement, feeling the contraction in your lats.",
+        "Slowly release the handles and return to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "neutral-grip-pull-up": {
+      "equipment": "Parallel pull-up handles",
+      "steps": [
+        "Hang from the parallel handles with your palms facing each other.",
+        "Pull your elbows down until your chin reaches handle height without swinging.",
+        "Lower under control to the starting position."
+      ],
+      "original": true
+    },
+    "nordic-hamstring-curl": {
+      "equipment": "Ankle anchor and knee pad",
+      "steps": [
+        "Kneel on a pad with your ankles anchored securely.",
+        "Keep your hips extended as you lower forward under control. Use your hands to catch or assist.",
+        "Use your hamstrings and as much hand assistance as needed to return."
+      ],
+      "original": true
+    },
+    "overhead-rope-triceps-extension": {
+      "equipment": "cable",
+      "steps": [
+        "Attach a rope to a high pulley and adjust the weight accordingly.",
+        "Stand facing away from the pulley machine with your feet shoulder-width apart.",
+        "Grasp the rope with both hands, palms facing down, and bring your hands above your head.",
+        "Keep your upper arms close to your head and perpendicular to the floor.",
+        "Slowly lower the rope behind your head by bending your elbows.",
+        "Pause for a moment, then extend your arms back to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "peck-deck-machine": {
+      "equipment": "Pec deck machine",
+      "steps": [
+        "Adjust the seat so your upper arms are near chest height.",
+        "Bring the handles or pads together in front of your chest, keeping your shoulders down.",
+        "Open your arms under control to a comfortable stretch."
+      ],
+      "original": true
+    },
+    "pendlay-row": {
+      "equipment": "barbell",
+      "steps": [
+        "Stand with your feet shoulder-width apart and your knees slightly bent.",
+        "Bend forward at the hips, keeping your back straight and your chest up.",
+        "Grasp the barbell with an overhand grip, slightly wider than shoulder-width apart.",
+        "Pull the barbell towards your upper abdomen, squeezing your shoulder blades together.",
+        "Lower the barbell back down to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "preacher-curls-machine": {
+      "equipment": "leverage machine",
+      "steps": [
+        "Adjust the seat height and position yourself on the leverage machine.",
+        "Place your upper arms on the pad and grip the handles with an underhand grip.",
+        "Keep your back straight and your elbows positioned on the pad.",
+        "Exhale and curl your forearms towards your upper arms, contracting your biceps.",
+        "Pause for a moment at the top of the movement, squeezing your biceps.",
+        "Inhale and slowly lower the handles back to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "pull-up": {
+      "equipment": "body weight",
+      "steps": [
+        "Hang from a pull-up bar with your palms facing away from you and your arms fully extended.",
+        "Engage your core and squeeze your shoulder blades together.",
+        "Pull your body up towards the bar by bending your elbows and bringing your chest towards the bar.",
+        "Pause at the top of the movement, then slowly lower your body back down to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "push-up": {
+      "equipment": "body weight",
+      "steps": [
+        "Start in a high plank position with your hands slightly wider than shoulder-width apart and your feet together.",
+        "Engage your core and lower your body towards the ground by bending your elbows, keeping your body in a straight line.",
+        "Pause for a moment when your chest is just above the ground, then push yourself back up to the starting position by straightening your arms.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "reverse-crunch": {
+      "equipment": "body weight",
+      "steps": [
+        "Lie flat on your back with your arms extended along your sides.",
+        "Bend your knees and lift your feet off the ground, bringing your thighs perpendicular to the floor.",
+        "Contract your abs and curl your hips off the floor, bringing your knees towards your chest.",
+        "Pause for a moment at the top, then slowly lower your hips back down to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "reverse-curls": {
+      "equipment": "barbell",
+      "steps": [
+        "Sit on a bench with your feet flat on the ground and hold a barbell with an overhand grip, palms facing down.",
+        "Rest your forearms on your thighs, allowing your wrists to hang off the edge.",
+        "Slowly curl your wrists upward, bringing the barbell towards your body.",
+        "Pause for a moment at the top, then slowly lower the barbell back down to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "reverse-pec-deck": {
+      "equipment": "leverage machine",
+      "steps": [
+        "Adjust the seat height and position yourself on the machine with your chest against the pad and your feet flat on the floor.",
+        "Grasp the handles with an overhand grip and keep your arms slightly bent.",
+        "Exhale and squeeze your shoulder blades together as you pull the handles back and outward, away from your body.",
+        "Pause for a moment at the peak contraction, then inhale and slowly return to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "romanian-deadlift": {
+      "equipment": "barbell",
+      "steps": [
+        "Stand with your feet shoulder-width apart and your toes pointing forward.",
+        "Hold the barbell with an overhand grip, hands slightly wider than shoulder-width apart.",
+        "Bend at the hips, keeping your back straight and your knees slightly bent.",
+        "Lower the barbell towards the ground, keeping it close to your body.",
+        "Feel the stretch in your hamstrings as you lower the barbell.",
+        "Once you feel a stretch in your hamstrings, push your hips forward and stand up straight.",
+        "Squeeze your glutes at the top of the movement.",
+        "Lower the barbell back down to the starting position and repeat for the desired number of repetitions."
+      ]
+    },
+    "rope-triceps-pushdown": {
+      "equipment": "cable",
+      "steps": [
+        "Attach a rope attachment to a high pulley on a cable machine.",
+        "Stand facing the machine with your feet shoulder-width apart and a slight bend in your knees.",
+        "Grasp the rope with an overhand grip, palms facing each other.",
+        "Keep your elbows close to your sides and your upper arms stationary throughout the exercise.",
+        "Exhale and push the rope downward by extending your elbows until your arms are fully extended.",
+        "Pause for a moment, then inhale and slowly return to the starting position by allowing your elbows to flex.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "seated-cable-row": {
+      "equipment": "cable",
+      "steps": [
+        "Sit on the cable row machine with your feet flat on the footrests and your knees slightly bent.",
+        "Grasp the handles with an overhand grip, keeping your back straight and your shoulders relaxed.",
+        "Pull the handles towards your body, squeezing your shoulder blades together.",
+        "Pause for a moment at the peak of the movement, then slowly release the handles back to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "seated-calf-raise": {
+      "equipment": "leverage machine",
+      "steps": [
+        "Adjust the seat height so that your knees are slightly bent and your feet are flat on the footplate.",
+        "Place your toes on the footplate with your heels hanging off the edge.",
+        "Grasp the handles or the sides of the seat for stability.",
+        "Push through the balls of your feet to raise your heels as high as possible.",
+        "Pause for a moment at the top, then slowly lower your heels back down to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "seated-dumbbell-shoulder-press": {
+      "equipment": "dumbbell",
+      "steps": [
+        "Sit on a bench with a dumbbell in each hand, resting on your thighs.",
+        "Raise the dumbbells to shoulder height, palms facing forward.",
+        "Press the dumbbells upward until your arms are fully extended overhead.",
+        "Pause for a moment at the top, then slowly lower the dumbbells back to shoulder height.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "seated-leg-curl": {
+      "equipment": "leverage machine",
+      "steps": [
+        "Adjust the machine to fit your body and sit on it with your back against the backrest.",
+        "Place your lower legs under the padded lever, just above your ankles.",
+        "Grasp the handles on the sides of the machine for support.",
+        "Keeping your upper legs stationary, exhale and curl your legs up as far as possible.",
+        "Hold the contracted position for a brief pause as you squeeze your hamstrings.",
+        "Inhale and slowly lower the lever back to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "single-arm-cable-extension": {
+      "equipment": "cable",
+      "steps": [
+        "Stand with your feet shoulder-width apart, facing the cable machine.",
+        "Hold the cable handle with your right hand, palm facing down, and position your arm so that it is fully extended and parallel to the ground.",
+        "Keep your elbow stationary and close to your body.",
+        "Slowly bend your elbow, lowering the cable handle towards the back of your head.",
+        "Pause for a moment at the bottom of the movement, then extend your arm back to the starting position.",
+        "Repeat for the desired number of repetitions, then switch sides and perform the exercise with your left arm."
+      ]
+    },
+    "single-arm-cable-lateral-raise": {
+      "equipment": "cable",
+      "steps": [
+        "Stand with your feet shoulder-width apart, facing the cable machine.",
+        "Hold the cable handle with one hand, palm facing down, and stand far enough away from the machine so that there is tension on the cable.",
+        "Keep your arm straight and slowly raise it out to the side until it is parallel to the ground.",
+        "Pause for a moment at the top, then slowly lower your arm back down to the starting position.",
+        "Repeat for the desired number of repetitions, then switch sides."
+      ]
+    },
+    "single-arm-cable-pulldown": {
+      "equipment": "cable",
+      "steps": [
+        "Attach a single handle to a high pulley cable machine.",
+        "Stand facing the machine with your feet shoulder-width apart.",
+        "Grasp the handle with an overhand grip and extend your arm fully.",
+        "Keep your back straight and your core engaged.",
+        "Pull the handle down towards your side while keeping your elbow close to your body.",
+        "Pause for a moment at the bottom of the movement, squeezing your lat muscle.",
+        "Slowly release the handle back to the starting position.",
+        "Repeat for the desired number of repetitions.",
+        "Switch sides and repeat the exercise with the other arm."
+      ]
+    },
+    "single-arm-dumbbell-row": {
+      "equipment": "dumbbell",
+      "steps": [
+        "Stand with your feet shoulder-width apart, holding a dumbbell in one hand with your palm facing your body.",
+        "Bend your knees slightly and hinge forward at the hips, keeping your back straight and your core engaged.",
+        "Let the dumbbell hang straight down towards the floor, with your arm fully extended.",
+        "Pull the dumbbell up towards your chest, keeping your elbow close to your body and squeezing your shoulder blades together.",
+        "Pause for a moment at the top, then slowly lower the dumbbell back down to the starting position.",
+        "Repeat for the desired number of repetitions, then switch sides."
+      ]
+    },
+    "single-leg-leg-press": {
+      "equipment": "sled machine",
+      "steps": [
+        "Adjust the sled machine to a 45-degree angle.",
+        "Sit on the sled machine with your back against the pad and your feet on the footplate.",
+        "Place one foot on the footplate and extend your leg, pushing the sled away from you.",
+        "Slowly bend your knee and lower the sled back to the starting position.",
+        "Repeat with the other leg.",
+        "Continue alternating legs for the desired number of repetitions."
+      ]
+    },
+    "smith-machine-bench-press": {
+      "equipment": "smith machine",
+      "steps": [
+        "Adjust the height of the smith machine bar to chest level.",
+        "Lie flat on the bench with your feet firmly planted on the ground.",
+        "Grip the bar with an overhand grip slightly wider than shoulder-width apart.",
+        "Unrack the bar and lower it towards your chest, keeping your elbows tucked in.",
+        "Pause for a moment when the bar touches your chest.",
+        "Push the bar back up to the starting position, fully extending your arms.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "smith-machine-squat": {
+      "equipment": "smith machine",
+      "steps": [
+        "Set up the smith machine with the barbell at an appropriate height for your squat.",
+        "Stand with your feet shoulder-width apart, toes slightly turned out.",
+        "Position yourself under the barbell, resting it on your upper traps and shoulders.",
+        "Grip the barbell with a wide grip, slightly wider than shoulder-width apart.",
+        "Engage your core and unrack the barbell, stepping back to clear the rack.",
+        "Keeping your chest up and back straight, initiate the squat by bending at the hips and knees.",
+        "Lower your body until your thighs are parallel to the ground or slightly below.",
+        "Pause for a moment at the bottom, then drive through your heels to return to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "standing-calf-raise": {
+      "equipment": "leverage machine",
+      "steps": [
+        "Adjust the machine to your height and stand with your feet shoulder-width apart.",
+        "Place your shoulders under the pads and hold onto the handles for stability.",
+        "Raise your heels as high as possible by extending your ankles.",
+        "Pause for a moment at the top, then slowly lower your heels back down to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "straight-arm-cable-pulldown": {
+      "equipment": "cable",
+      "steps": [
+        "Attach a straight bar to the high pulley of a cable machine.",
+        "Stand facing the machine with your feet shoulder-width apart.",
+        "Grasp the bar with an overhand grip, keeping your arms straight and your palms facing down.",
+        "Engage your lats and pull the bar down towards your thighs, keeping your arms straight throughout the movement.",
+        "Pause for a moment at the bottom, then slowly return the bar to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "straight-bar-triceps-pushdown": {
+      "equipment": "cable",
+      "steps": [
+        "Attach a straight bar to a high pulley cable machine.",
+        "Stand facing the machine with your feet shoulder-width apart and a slight bend in your knees.",
+        "Grasp the bar with an overhand grip, hands shoulder-width apart.",
+        "Keep your elbows close to your sides and your upper arms stationary.",
+        "Exhale and push the bar down until your elbows are fully extended.",
+        "Pause for a moment, then inhale and slowly return the bar to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "sumo-deadlift": {
+      "equipment": "barbell",
+      "steps": [
+        "Stand with your feet wider than shoulder-width apart, toes pointing outwards.",
+        "Place a barbell on the ground in front of you, centered between your feet.",
+        "Bend your knees and lower your hips, keeping your back straight and chest up, to grip the barbell with an overhand grip.",
+        "Engage your core and drive through your heels to lift the barbell off the ground, extending your hips and knees simultaneously.",
+        "As you lift, keep your chest up and back straight, and push your hips forward to fully engage your glutes.",
+        "Pause for a moment at the top, then slowly lower the barbell back down to the starting position, maintaining control throughout the movement.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "t-bar-rows-wide-grip": {
+      "equipment": "T-bar row station",
+      "steps": [
+        "Take the wide handles and brace with your torso supported or hinged, depending on the station.",
+        "Pull your elbows out and back as you lift the handles toward your upper ribs.",
+        "Lower until your arms extend while keeping your torso steady."
+      ],
+      "original": true
+    },
+    "trap-bar-deadlift": {
+      "equipment": "trap bar",
+      "steps": [
+        "Stand with your feet shoulder-width apart and the trap bar on the ground in front of you.",
+        "Bend at the hips and knees to lower yourself down and grip the handles of the trap bar with an overhand grip.",
+        "Keep your back straight and chest up as you begin to lift the trap bar off the ground by extending your hips and knees.",
+        "As you lift, focus on driving through your heels and squeezing your glutes at the top of the movement.",
+        "Lower the trap bar back down to the ground by bending at the hips and knees, keeping your back straight throughout the movement.",
+        "Repeat for the desired number of repetitions."
+      ]
+    },
+    "wide-grip-lat-pulldown": {
+      "equipment": "cable",
+      "steps": [
+        "Adjust the seat height so that your thighs are parallel to the ground and your feet are flat on the floor.",
+        "Grasp the lat bar with an overhand grip, slightly wider than shoulder-width apart.",
+        "Sit down and lean back slightly, keeping your chest up and your back straight.",
+        "Pull the bar down towards your chest, squeezing your shoulder blades together.",
+        "Pause for a moment at the bottom of the movement, then slowly release the bar back up to the starting position.",
+        "Repeat for the desired number of repetitions."
+      ]
+    }
+  }
+}

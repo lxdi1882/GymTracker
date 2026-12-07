@@ -13,6 +13,7 @@ import { createThemedStyles, useTheme } from '../theme';
 import { formatSetLoad, isPinLevel, lastTimedSet, parseSetInput, type WorkoutExercise, type WorkoutSet } from '../workout';
 
 import { MachineLoadChoice, type MachineLoadPreferences } from './machine-load-choice';
+import { ExerciseDetails, ExerciseInfoButton } from './exercise-details';
 
 type LogSet = (exerciseId: string, slot: number, set: WorkoutSet) => Promise<boolean>;
 type Field = 'weight' | 'reps' | 'bodyweight';
@@ -147,6 +148,7 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
   const styles = useStyles();
   const unit = useWeightUnit();
   const [invalid, setInvalid] = useState<{ key: string; message: string }>();
+  const [details, setDetails] = useState<Exercise>();
   const rowOffsets = useRef<Record<string, number>>({});
   const positions = useRef<Record<string, number>>({});
   const contentOffset = useRef(0);
@@ -205,12 +207,14 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
         )}
       </View>
       {active.routine.lifts.map(({ exerciseId, setCount }) => {
-        const name = exerciseName(exerciseId, catalog);
+        const exercise = catalog.find(({ id }) => id === exerciseId);
+        const name = exercise?.name ?? exerciseId;
         const logged = completedRoutineSlots(active, exerciseId, draft);
         let inheritedCount = 0;
         return (
           <View key={exerciseId} onLayout={({ nativeEvent }) => { positions.current[exerciseId] = nativeEvent.layout.y; }} style={styles.lift}>
             <View style={styles.header}>
+              {exercise && <ExerciseInfoButton exercise={exercise} onOpen={setDetails} />}
               <Text accessibilityRole="header" style={styles.liftTitle}>{name}</Text>
               {logged.size < setCount && (
                 <MotionPressable accessibilityRole="button" accessibilityLabel={`Swap ${name}`} disabled={busy}
@@ -220,7 +224,7 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
                 </MotionPressable>
               )}
             </View>
-            {supportsPinLevel(exerciseId, catalog.find(({ id }) => id === exerciseId)) && (
+            {supportsPinLevel(exerciseId, exercise) && (
               <MachineLoadChoice name={name} pinMode={machineLoad.pinIds.includes(exerciseId)}
                 disabled={busy || machineLoad.saving}
                 onChange={async (pinMode) => {
@@ -324,6 +328,7 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
       <MotionPressable accessibilityRole="button" onPress={onDiscard} disabled={busy} style={styles.action}>
         <Text style={styles.meta}>End without saving</Text>
       </MotionPressable>
+      {details && <ExerciseDetails exercise={details} onClose={() => setDetails(undefined)} />}
     </View>
   );
 }

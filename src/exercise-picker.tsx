@@ -9,6 +9,7 @@ import { baseExerciseId, groupExerciseMachines, machineLabel, matchesExerciseSea
 import { exerciseGoalMuscles, muscleName, suggestExerciseSwaps } from './training-plan';
 import { createThemedStyles, useTheme } from './theme';
 import { MachineOptions, type MachinePicker } from './views/machine-options';
+import { ExerciseDetails, ExerciseInfoButton } from './views/exercise-details';
 
 function exerciseTargetLabel(exercise: Exercise) {
   const goals = exerciseGoalMuscles(exercise);
@@ -43,6 +44,7 @@ export function ExercisePickerContent({ selected, catalog, excluded, swapping, m
   const [query, setQuery] = useState('');
   const [showAll, setShowAll] = useState(false);
   const [machineGroup, setMachineGroup] = useState<string>();
+  const [details, setDetails] = useState<Exercise>();
   const search = query.trim();
   const groups = useMemo(() => groupExerciseMachines(catalog), [catalog]);
   const available = groups.filter(({ exercise, machines }) => supportsPinLevel(exercise.id)
@@ -110,19 +112,22 @@ export function ExercisePickerContent({ selected, catalog, excluded, swapping, m
                 const recent = machines.find(({ id }) => id === machinePicker.lastUsed[exercise.id] && id !== exercise.id);
                 const current = !!selected && baseExerciseId(selected) === exercise.id;
                 return (
-                  <MotionPressable accessibilityRole="button" accessibilityState={{ selected: current }} pressCorners={[16, 12]}
-                    onPress={() => {
-                      if (canChooseMachine) { Keyboard.dismiss(); setMachineGroup(exercise.id); }
-                      else { Keyboard.dismiss(); onSelect(exercise.id); }
-                    }} style={[styles.option, current && styles.selected]}>
-                    <View style={styles.optionCopy}>
-                      <Text style={styles.optionText}>{exercise.name}</Text>
-                      {(recent || exercise.subTarget) && <Text style={styles.context}>{recent ? machineLabel(recent) : exerciseTargetLabel(exercise)}</Text>}
-                    </View>
-                    {(canChooseMachine || current) && (
-                      <MaterialCommunityIcons name={canChooseMachine ? 'chevron-right' : 'check'} size={22} color={colors.primary} accessible={false} />
-                    )}
-                  </MotionPressable>
+                  <View style={[styles.optionRow, current && styles.selected]}>
+                    <ExerciseInfoButton exercise={exercise} onOpen={setDetails} />
+                    <MotionPressable accessibilityRole="button" accessibilityState={{ selected: current }} pressCorners={[16, 12]}
+                      onPress={() => {
+                        if (canChooseMachine) { Keyboard.dismiss(); setMachineGroup(exercise.id); }
+                        else { Keyboard.dismiss(); onSelect(exercise.id); }
+                      }} style={[styles.option, styles.selectExercise]}>
+                      <View style={styles.optionCopy}>
+                        <Text style={styles.optionText}>{exercise.name}</Text>
+                        {(recent || exercise.subTarget) && <Text style={styles.context}>{recent ? machineLabel(recent) : exerciseTargetLabel(exercise)}</Text>}
+                      </View>
+                      {(canChooseMachine || current) && (
+                        <MaterialCommunityIcons name={canChooseMachine ? 'chevron-right' : 'check'} size={22} color={colors.primary} accessible={false} />
+                      )}
+                    </MotionPressable>
+                  </View>
                 );
               }}
               ListFooterComponent={showingSuggestions ? (
@@ -136,6 +141,7 @@ export function ExercisePickerContent({ selected, catalog, excluded, swapping, m
           </Reveal>
         </>
       )}
+      {details && <ExerciseDetails exercise={details} onClose={() => setDetails(undefined)} />}
     </SafeAreaView>
   );
 }
@@ -151,6 +157,8 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   searchInput: { flex: 1, paddingVertical: 10, color: colors.onSurface, fontSize: 16 },
   results: { flex: 1 },
   option: { overflow: 'hidden', minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 16 },
+  optionRow: { flexDirection: 'row', alignItems: 'center', minHeight: 56, borderRadius: 16 },
+  selectExercise: { flex: 1, alignSelf: 'stretch', paddingStart: 8 },
   selected: { backgroundColor: colors.primaryContainer },
   optionCopy: { flex: 1, gap: 2 },
   context: { color: colors.onSurfaceVariant, fontSize: 14 },
