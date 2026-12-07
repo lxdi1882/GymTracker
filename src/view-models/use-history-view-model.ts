@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 
-import { calendarDays, muscleRangeStart, previousMusclePeriod, shiftMonth, trainingDay, type MuscleRange } from '../history';
+import { calendarDays, muscleRangeStart, previousMusclePeriod, shiftMonth, trainingDay, type MuscleDateRange, type MuscleRange } from '../history';
 import { weekBoundaries } from '../progression';
 import { loadHistoryDay, loadHistoryMonthOverview, loadHistoryWorkout, loadWorkingSetCounts } from '../workout-storage';
 
@@ -101,11 +101,14 @@ export function useHistoryViewModel(initialDay?: string, initialWorkoutId?: stri
 
 export function useMuscleSplitViewModel(revision: number) {
   const today = trainingDay(new Date());
-  const [range, onRange] = useState<MuscleRange>('today');
-  const start = muscleRangeStart(today, range);
-  const result = useHistoryResource(`${start}/${today}`, loadMuscleCounts, 4, revision);
-  const previous = previousMusclePeriod(start, today);
+  const [selection, onRange] = useState<MuscleRange | MuscleDateRange>('today');
+  const range: MuscleRange | 'custom' = typeof selection === 'string' ? selection : 'custom';
+  const { start, end } = typeof selection === 'string'
+    ? { start: muscleRangeStart(today, selection), end: today }
+    : selection;
+  const result = useHistoryResource(`${start}/${end}`, loadMuscleCounts, 4, revision);
+  const previous = previousMusclePeriod(start, end);
   const comparisonKey = range !== 'today' && result.data?.length ? `${previous.start}/${previous.end}` : null;
   const comparison = useHistoryResource(comparisonKey, loadMuscleCounts, 4, revision);
-  return { range, onRange, start, today, result, previous, comparison };
+  return { range, onRange, start, end, today, result, comparison };
 }

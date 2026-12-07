@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import { Platform } from 'react-native';
 
-import type { ThemeChoice } from './app-preferences';
+import { themeChoices, type ThemeChoice } from './app-preferences';
 import { cyberpunkPalette } from './noctalia-palettes.ts';
 
 type Palette = {
@@ -573,6 +573,15 @@ export const themes = {
     scrim: '#120B08B3',
   }),
 } satisfies Record<Exclude<ThemeChoice, 'system'>, Theme>;
+
+const neumorphicThemes = new Set<Theme>(themeChoices.flatMap(({ value, category }) =>
+  category === 'Neumorphic' ? [themes[value]] : [],
+));
+
+export function isNeumorphicTheme(theme: Theme) {
+  return neumorphicThemes.has(theme);
+}
+
 export const ThemeContext = createContext(themes.light);
 
 export function useTheme() {

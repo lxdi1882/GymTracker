@@ -65,6 +65,7 @@ export const muscleRanges = [
 ] as const;
 
 export type MuscleRange = (typeof muscleRanges)[number]['id'];
+export type MuscleDateRange = { start: string; end: string };
 
 export function muscleRangeStart(today: string, range: MuscleRange): string {
   const date = dateForDay(today);

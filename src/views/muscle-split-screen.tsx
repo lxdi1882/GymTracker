@@ -4,10 +4,11 @@ import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, useWindowDime
 import Svg, { Circle, Path, Polyline } from 'react-native-svg';
 
 import type { Exercise } from '../exercises';
-import { dateForDay, largestMuscleShareChange, muscleRanges, muscleSetBreakdown, type MuscleRange } from '../history';
+import { dateForDay, largestMuscleShareChange, muscleRanges, muscleSetBreakdown, type MuscleDateRange, type MuscleRange } from '../history';
 import { Disclosure, motion, MotionPressable, nativeMotion, ReducedMotion, Reveal } from '../motion';
 import { createThemedStyles, useTheme } from '../theme';
 import { useMuscleSplitViewModel } from '../view-models/use-history-view-model';
+import { MuscleDateRangeSheet } from './muscle-date-range-sheet';
 
 type MuscleSplit = ReturnType<typeof muscleSetBreakdown>;
 
@@ -238,8 +239,8 @@ function MuscleBreakdown({ groups, chartColors }: {
   );
 }
 
-type Period = {
-  start: string; today: string; range: MuscleRange; onRange: (range: MuscleRange) => void;
+type Period = MuscleDateRange & {
+  today: string; range: MuscleRange | 'custom'; onRange: (range: MuscleRange | MuscleDateRange) => void;
   chart?: MuscleSplit;
 };
 
@@ -257,8 +258,11 @@ export function MuscleSplitCard({ split, period, error = false, onRetry }: {
   const styles = useStyles();
   const [expanded, setExpanded] = useState(false);
   const [choosing, setChoosing] = useState(false);
-  const rangeLabel = muscleRanges.find(({ id }) => id === period?.range)?.label;
-  const format = period && period.start.slice(0, 4) !== period.today.slice(0, 4) ? muscleYearFormat : muscleDateFormat;
+  const [editingDates, setEditingDates] = useState(false);
+  const rangeLabel = period?.range === 'custom' ? 'Custom' : muscleRanges.find(({ id }) => id === period?.range)?.label;
+  const periodKey = period ? `${period.range}/${period.start}/${period.end}` : '';
+  const format = period && (period.start.slice(0, 4) !== period.today.slice(0, 4)
+    || period.end.slice(0, 4) !== period.today.slice(0, 4)) ? muscleYearFormat : muscleDateFormat;
   const setCount = split ? `${split.total} working ${split.total === 1 ? 'set' : 'sets'}` : 'Working sets';
   const visible = expanded ? split?.breakdown ?? [] : split?.breakdown.slice(0, 3) ?? [];
   const darkTheme = colors.statusBar === 'light';
@@ -297,10 +301,25 @@ export function MuscleSplitCard({ split, period, error = false, onRetry }: {
                   {id === period.range && <MaterialCommunityIcons name="check" size={19} color={colors.primary} accessible={false} />}
                 </MotionPressable>
               ))}
+              <MotionPressable accessibilityRole="button" accessibilityState={{ selected: period.range === 'custom' }}
+                style={[styles.muscleOption, period.range === 'custom' && styles.muscleOptionSelected]}
+                pressCorners={[period.range === 'custom' ? 24 : 12, 8]} onPress={() => {
+                  setChoosing(false);
+                  setEditingDates(true);
+                }}>
+                <Text style={styles.accent}>Custom range…</Text>
+                <MaterialCommunityIcons name={period.range === 'custom' ? 'check' : 'calendar-range-outline'}
+                  size={19} color={colors.primary} accessible={false} />
+              </MotionPressable>
             </View>
           </Disclosure>
-          <Text style={styles.muscleMeta}>{period.range === 'today' ? format.format(dateForDay(period.today))
-            : `${format.format(dateForDay(period.start))} – ${format.format(dateForDay(period.today))}`}</Text>
+          <Text style={styles.muscleMeta} accessibilityLiveRegion="polite">{period.start === period.end ? format.format(dateForDay(period.end))
+            : `${format.format(dateForDay(period.start))} – ${format.format(dateForDay(period.end))}`}</Text>
+          {editingDates && <MuscleDateRangeSheet today={period.today} initial={period.range === 'custom' ? period : undefined}
+            onClose={() => setEditingDates(false)} onApply={(range) => {
+              setEditingDates(false);
+              period.onRange(range);
+            }} />}
         </>
       )}
       {!split ? error ? (
@@ -317,10 +336,10 @@ export function MuscleSplitCard({ split, period, error = false, onRetry }: {
         : (
           period ? (
             <View style={styles.muscleResults}>
-              <Reveal change={period.range} distance={12} style={styles.chartReveal}>
+              <Reveal change={periodKey} distance={12} springFade style={styles.chartReveal}>
                 <MuscleDonut groups={chartGroups} total={split.total} />
               </Reveal>
-              <MuscleBreakdown key={period.range} groups={split.breakdown} chartColors={chartColors} />
+              <MuscleBreakdown key={periodKey} groups={split.breakdown} chartColors={chartColors} />
             </View>
           ) : (
             <Reveal change="day" distance={6} style={styles.muscleResults}>
@@ -351,10 +370,11 @@ export function MuscleSplitCard({ split, period, error = false, onRetry }: {
   );
 }
 
-function TrainingSummary({ split, comparison, range }: {
+function TrainingSummary({ split, comparison, range, periodKey }: {
   split: MuscleSplit;
   comparison: { data?: string; error: boolean; retry: () => void };
-  range: MuscleRange;
+  range: Period['range'];
+  periodKey: string;
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
@@ -364,10 +384,10 @@ function TrainingSummary({ split, comparison, range }: {
   const percent = Math.round(top.reduce((total, item) => total + item.sets, 0) / split.total * 100);
   const concentration = even ? `Your sets were evenly split across ${split.breakdown.length} muscle groups.`
     : `${top.map(({ name }) => name).join(' and ')} accounted for ${percent}% of your working sets.`;
-  const rangeLabel = muscleRanges.find(({ id }) => id === range)?.label;
+  const rangeLabel = range === 'custom' ? 'Custom range' : muscleRanges.find(({ id }) => id === range)?.label;
 
   return (
-    <Reveal change={range} distance={8} style={styles.report}>
+    <Reveal change={periodKey} distance={8} style={styles.report}>
       <View style={styles.reportHeading}>
         <MaterialCommunityIcons name="chart-box-outline" size={22} color={colors.onSecondaryContainer} accessible={false} />
         <Text accessibilityRole="header" style={styles.reportTitle}>Training summary</Text>
@@ -395,7 +415,7 @@ function TrainingSummary({ split, comparison, range }: {
 }
 
 export function MuscleSplitScreen({ catalog, revision }: { catalog: Exercise[]; revision: number }) {
-  const { range, onRange, start, today, result, comparison } = useMuscleSplitViewModel(revision);
+  const { range, onRange, start, end, today, result, comparison } = useMuscleSplitViewModel(revision);
   const split = result.data && muscleSetBreakdown(result.data, catalog);
   const chart = result.data && muscleSetBreakdown(result.data, catalog, { splitLegs: true });
   const baseline = comparison.data && muscleSetBreakdown(comparison.data, catalog, { splitLegs: true });
@@ -411,8 +431,9 @@ export function MuscleSplitScreen({ catalog, revision }: { catalog: Exercise[]; 
 
   return (
     <>
-      <MuscleSplitCard split={split} period={{ start, today, range, onRange, chart }} error={result.error} onRetry={result.retry} />
-      {!!chart?.total && <TrainingSummary split={chart} comparison={{ ...comparison, data: changeText }} range={range} />}
+      <MuscleSplitCard split={split} period={{ start, end, today, range, onRange, chart }} error={result.error} onRetry={result.retry} />
+      {!!chart?.total && <TrainingSummary split={chart} comparison={{ ...comparison, data: changeText }}
+        range={range} periodKey={`${range}/${start}/${end}`} />}
     </>
   );
 }
