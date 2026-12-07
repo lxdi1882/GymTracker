@@ -4,9 +4,9 @@ import test from 'node:test';
 import { exercises, namedMachine } from '../src/exercises.ts';
 import { exerciseMuscleAllocation, heatmapRegions } from '../src/muscle-heatmap.ts';
 import { estimateRoutineDuration, generateRoutineLifts, isFullBodySelection, routineMuscleCoverage } from '../src/routine-generator.ts';
-import { checkRoutine } from '../src/routines.ts';
+import { checkRoutine, comparableRoutineHistory, resolveRoutinePlan } from '../src/routines.ts';
 
-test('any selectable body region generates a valid routine with editable rep targets', () => {
+test('any selectable body region generates a valid routine with automatic rep targets', () => {
   const allowed = new Set(exercises.map(({ id }) => id));
   const pairedRegions = new Set(['chest', 'lats', 'quads', 'hamstrings']);
   for (const region of Object.keys(heatmapRegions).filter((region) => region !== 'unmapped')) {
@@ -16,9 +16,23 @@ test('any selectable body region generates a valid routine with editable rep tar
     for (const lift of lifts) {
       const exercise = exercises.find(({ id }) => id === lift.exerciseId);
       assert.ok(exerciseMuscleAllocation(exercise.id, exercise)[region] > 0, region);
-      assert.deepEqual(lift.targets, Array.from({ length: lift.setCount }, () => ({ minReps: 8, maxReps: 12 })));
+      assert.equal(lift.targets, undefined);
     }
   }
+});
+
+test('generated routines start without prescribed reps and use logged reps after a baseline workout', () => {
+  const lifts = generateRoutineLifts(['triceps'], exercises, []);
+  const routine = { id: 'generated', name: 'Triceps workout', lifts };
+  assert.ok(resolveRoutinePlan(routine, {}).every(({ target }) => target.minReps === undefined));
+
+  const history = [{
+    id: 'baseline',
+    completedAt: '2026-11-29T00:00:00.000Z',
+    exercises: [{ exerciseId: lifts[0].exerciseId, sets: [{ weightKg: 15, reps: 11 }, { weightKg: 15, reps: 9 }] }],
+  }];
+  const plan = resolveRoutinePlan(routine, comparableRoutineHistory(routine, history));
+  assert.deepEqual(plan.map(({ target }) => [target.weightKg, target.minReps]), [[15, 11], [15, 9]]);
 });
 
 test('a familiar exercise with only secondary coverage cannot displace a direct match', () => {
@@ -75,7 +89,7 @@ test('focused leg modes keep one hinge and scale their working sets', () => {
   ]) {
     const lifts = generateRoutineLifts(regions, catalog, [], {}, mode);
     assert.deepEqual(lifts.map(({ exerciseId }) => exerciseId), expectedIds);
-    assert.ok(lifts.every(({ setCount, targets }) => setCount === sets && targets.length === sets));
+    assert.ok(lifts.every(({ setCount, targets }) => setCount === sets && targets === undefined));
   }
 });
 

@@ -84,7 +84,7 @@ export function isFullBodySelection(selected: ReadonlySet<HeatmapRegion>) {
 }
 
 function plannedLift(exerciseId: string, setCount: number): RoutineLift {
-  return { exerciseId, setCount, targets: Array.from({ length: setCount }, () => ({ minReps: 8, maxReps: 12 })) };
+  return { exerciseId, setCount };
 }
 
 function routineLiftOrder(exercise: Pick<Exercise, 'id' | 'isDefault'>) {

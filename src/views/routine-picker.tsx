@@ -381,7 +381,7 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
                       <Disclosure open={!!targetLifts[exerciseId]} spring>
                         {targetLifts[exerciseId] && (
                           <View style={styles.targetList}>
-                            <Text style={styles.label}>Leave fields blank to use comparable history.</Text>
+                            <Text style={styles.label}>Leave fields blank to use comparable sets when you start the workout.</Text>
                             {Array.from({ length: setCount }, (_, slot) => {
                               const target = targets?.[slot];
                               const pinMode = machineLoad.pinIds.includes(exerciseId);
@@ -395,7 +395,7 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
                                     <Text style={styles.label}>{index === 0 ? loadLabel : 'Reps or range'}</Text>
                                     <FocusInput accessibilityLabel={`${name} set ${slot + 1} target ${index === 0 ? loadLabel : 'reps'}`}
                                       focusColor={colors.primary} value={targetField(exerciseId, slot, field, values[index])}
-                                      placeholder={index === 0 ? pinMode ? 'e.g. 5' : 'e.g. 60' : 'e.g. 8–12'} placeholderTextColor={colors.onSurfaceVariant}
+                                      placeholder={index === 0 ? pinMode ? 'e.g. 5' : 'e.g. 60' : 'Auto'} placeholderTextColor={colors.onSurfaceVariant}
                                       keyboardType={index === 0 ? pinMode ? 'number-pad' : 'decimal-pad' : 'default'} maxLength={12}
                                       onChangeText={(value) => setTargetFields((current) => ({ ...current, [`${exerciseId}:${slot}:${field}`]: value }))}
                                       style={styles.input} />

@@ -250,6 +250,7 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
               const targetLoad = setTargetLoad(prescription, pinMode);
               const target = { exerciseId, slot, previous, prescription, pinMode };
               const targetReps = prescription?.maxReps ? `${prescription.minReps}–${prescription.maxReps}` : prescription?.minReps;
+              const suggestBaselineReps = !saved && targetReps === undefined && !previous;
               const key = inputKey(target);
               const input = editor.read(target);
               const focused = !!editor.focus && inputKey(editor.focus.slot) === key;
@@ -264,7 +265,7 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
                   {inherited && <Text style={styles.meta}>Logged as {rowName}</Text>}
                   {!!prescription && (
                     <Text style={styles.meta}>{targetLoad === undefined || targetReps === undefined
-                      ? 'Baseline set'
+                      ? suggestBaselineReps ? 'Baseline set · Try 8 reps' : 'Baseline set'
                       : `Target · ${load === 'reps-only' ? '' : `${pinMode ? `Pin ${targetLoad}` : formatWeight(targetLoad, unit)}${load === 'per-hand' ? ' each' : load === 'bodyweight-plus-added' ? ' added' : ''} × `}${targetReps} reps`}</Text>
                   )}
                   <View style={[styles.setRow, saved && styles.logged]}>
