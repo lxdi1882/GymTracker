@@ -21,7 +21,7 @@ import { isPinLevel } from '../workout';
 import { ExerciseDetails, ExerciseInfoButton } from './exercise-details';
 import { MachineLoadChoice, type MachineLoadPreferences } from './machine-load-choice';
 import { MachineOptions, type MachinePicker } from './machine-options';
-import { RoutineMuscleMap } from './routine-muscle-map';
+import { RoutineMuscleMap, type RoutineBodySide } from './routine-muscle-map';
 
 function durationLabel({ minMinutes, maxMinutes }: ReturnType<typeof estimateRoutineDuration>) {
   return `~${minMinutes}–${maxMinutes} min`;
@@ -48,8 +48,10 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
   const [editing, setEditing] = useState<Routine>();
   const [choosingMuscles, setChoosingMuscles] = useState(false);
   const [selectedMuscles, setSelectedMuscles] = useState<ReadonlySet<HeatmapRegion>>(new Set());
+  const [bodySide, setBodySide] = useState<RoutineBodySide>('Front');
   const [mode, setMode] = useState<RoutineMode>('standard');
   const [history, setHistory] = useState<HeatmapCounts>();
+  const [draftFromMuscles, setDraftFromMuscles] = useState(false);
   const [generatedMode, setGeneratedMode] = useState<RoutineMode>();
   const [showCoverage, setShowCoverage] = useState(false);
   const [deleting, setDeleting] = useState<Routine>();
@@ -62,13 +64,13 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
   const [error, setError] = useState('');
   const exercisesById = useMemo(() => new Map(catalog.map((exercise) => [exercise.id, exercise])), [catalog]);
   useEffect(() => {
-    if (!choosingMuscles) return;
+    if (!choosingMuscles || history !== undefined) return;
     let active = true;
     void loadWorkingSetCounts().catch((): HeatmapCounts => []).then((counts) => {
       if (active) setHistory(counts);
     });
     return () => { active = false; };
-  }, [choosingMuscles]);
+  }, [choosingMuscles, history]);
   const modePreviews = useMemo(() => {
     if (!choosingMuscles || !selectedMuscles.size || !history) return [];
     return routineModes.map((option) => {
@@ -104,9 +106,10 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
     setQuery('');
   }
 
-  function editRoutine(routine: Routine) {
+  function editRoutine(routine: Routine, fromMuscles = false) {
     setChoosingMuscles(false);
     setEditing(routine);
+    setDraftFromMuscles(fromMuscles);
     setGeneratedMode(undefined);
     setShowCoverage(false);
     setMachineGroup(undefined);
@@ -145,7 +148,7 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
   }
 
   function createDraft(name = '', lifts: Routine['lifts'] = []) {
-    editRoutine({ id: `routine-${Date.now()}-${Math.random().toString(36).slice(2)}`, name, lifts });
+    editRoutine({ id: `routine-${Date.now()}-${Math.random().toString(36).slice(2)}`, name, lifts }, true);
   }
 
   function toggleMuscle(region: HeatmapRegion) {
@@ -171,7 +174,11 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
     else if (swapping) setSwapFrom(undefined);
     else if (group) setMachineGroup(undefined);
     else if (deleting) setDeleting(undefined);
-    else if (editing) setEditing(undefined);
+    else if (editing) {
+      setEditing(undefined);
+      setChoosingMuscles(draftFromMuscles);
+      setDraftFromMuscles(false);
+    }
     setError('');
   }
 
@@ -227,7 +234,9 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
             <Text accessibilityRole="header" style={styles.title}>
               {choosingMuscles ? 'Choose muscles' : deleting ? 'Delete routine?' : group?.exercise.name ?? (editing ? 'Edit routine' : 'Start workout')}
             </Text>
-            <MotionPressable accessibilityRole="button" accessibilityLabel={group ? 'Back to editing routine' : editing || deleting || choosingMuscles ? 'Back to routines' : 'Close routines'}
+            <MotionPressable accessibilityRole="button" accessibilityLabel={group ? 'Back to editing routine'
+              : editing && draftFromMuscles ? 'Back to muscle selection'
+              : editing || deleting || choosingMuscles ? 'Back to routines' : 'Close routines'}
               style={styles.icon} disabled={busy} pressCorners={[20, 14]} onPress={() => {
                 if (choosingMuscles || group || deleting || editing) goBack();
                 else dismiss();
@@ -260,7 +269,7 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
               springFade={!!editing} style={styles.listHeader}>
             {choosingMuscles ? (
               <RoutineMuscleMap model={profileSex === 'female' ? 'Female' : 'Male'} selected={selectedMuscles}
-                onToggle={toggleMuscle} />
+                side={bodySide} onSideChange={setBodySide} onToggle={toggleMuscle} />
             ) : deleting ? (
               <>
                 <Text style={styles.lift}>{deleting.name}</Text>
@@ -432,6 +441,7 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
                 <MotionPressable accessibilityRole="button" style={styles.secondary}
                   disabled={busy} onPress={() => {
                     setSelectedMuscles(new Set());
+                    setBodySide('Front');
                     setMode('standard');
                     setHistory(undefined);
                     setChoosingMuscles(true);

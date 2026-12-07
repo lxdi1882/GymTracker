@@ -1,5 +1,4 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { useState } from 'react';
 import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -10,17 +9,19 @@ import { bodyViews } from './muscle-heatmap-anatomy';
 import { BodyDiagram, HeatmapToggle } from './muscle-heatmap-card';
 
 const sides = [{ value: 'Front', label: 'Front' }, { value: 'Back', label: 'Back' }] as const;
+export type RoutineBodySide = (typeof sides)[number]['value'];
 
-export function RoutineMuscleMap({ model, selected, onToggle }: {
+export function RoutineMuscleMap({ model, selected, side, onSideChange, onToggle }: {
   model: keyof typeof bodyViews;
   selected: ReadonlySet<HeatmapRegion>;
+  side: RoutineBodySide;
+  onSideChange: (side: RoutineBodySide) => void;
   onToggle: (region: HeatmapRegion) => void;
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
   const { height, width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const [side, setSide] = useState<'Front' | 'Back'>('Front');
   // Leave room for the page controls and one row of selected muscles on short phones.
   const diagramHeight = Math.max(200, Math.min(620, height - insets.top - insets.bottom - 284, (width - 56) * 1.76));
 
@@ -31,7 +32,7 @@ export function RoutineMuscleMap({ model, selected, onToggle }: {
         <Text accessibilityLiveRegion="polite" style={styles.count}>{selected.size} selected</Text>
       </View>
       <View style={styles.well}>
-        <HeatmapToggle label="Body view" options={sides} value={side} onChange={setSide} fill />
+        <HeatmapToggle label="Body view" options={sides} value={side} onChange={onSideChange} fill />
         <Reveal change={side} distance={5} springFade style={styles.diagram}>
           <BodyDiagram model={model} side={side} selection={selected} onSelect={onToggle} height={diagramHeight} single />
         </Reveal>
