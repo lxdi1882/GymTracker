@@ -191,14 +191,12 @@
     "cable-reverse-fly": {
       "equipment": "cable",
       "steps": [
-        "Attach a D-handle to each side of a cable machine at shoulder height.",
-        "Stand in the middle of the cable machine with your feet shoulder-width apart.",
-        "Grasp the handles with an overhand grip and extend your arms out to the sides, palms facing forward.",
-        "Keep a slight bend in your elbows and maintain a straight back throughout the exercise.",
-        "Engage your shoulder muscles and squeeze your shoulder blades together as you pull the handles towards the front of your body.",
-        "Pause for a moment at the peak of the movement, then slowly return to the starting position.",
-        "Repeat for the desired number of repetitions."
-      ]
+        "Set both pulleys near shoulder height. Face the cable station and take the left handle in your right hand and the right handle in your left hand.",
+        "Start with your hands in front of you and a slight bend in your elbows.",
+        "Sweep your arms apart until your upper arms are roughly in line with your shoulders. Keep the bend in your elbows steady.",
+        "Bring your hands back in front of you under control."
+      ],
+      "original": true
     },
     "captains-chair-knee-raise": {
       "equipment": "Captain’s chair",
@@ -917,15 +915,14 @@
       ]
     },
     "single-arm-cable-extension": {
-      "equipment": "cable",
+      "equipment": "High cable pulley and single handle",
       "steps": [
-        "Stand with your feet shoulder-width apart, facing the cable machine.",
-        "Hold the cable handle with your right hand, palm facing down, and position your arm so that it is fully extended and parallel to the ground.",
-        "Keep your elbow stationary and close to your body.",
-        "Slowly bend your elbow, lowering the cable handle towards the back of your head.",
-        "Pause for a moment at the bottom of the movement, then extend your arm back to the starting position.",
-        "Repeat for the desired number of repetitions, then switch sides and perform the exercise with your left arm."
-      ]
+        "Attach a single handle to a high pulley. Face the cable stack and hold the handle in one hand.",
+        "Start with your elbow bent and your upper arm close to your side.",
+        "Keep your upper arm still and straighten your elbow to press the handle down toward your thigh.",
+        "Let the handle rise under control until your elbow is bent again. Finish the set, then switch arms."
+      ],
+      "original": true
     },
     "single-arm-cable-lateral-raise": {
       "equipment": "cable",

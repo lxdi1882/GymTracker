@@ -1,8 +1,11 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { Fragment, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Fragment, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { themeChoices, type ThemeChoice, type WorkoutHeatmapFullColorSets } from '../app-preferences';
+import { exerciseArtwork, repDbCredit } from '../exercise-artwork';
+import instructions from '../exercise-instructions.json';
+import { exerciseName } from '../exercises';
 import { Disclosure, MotionPressable } from '../motion';
 import { createThemedStyles, themes, useTheme } from '../theme';
 import type { Muscle, PlanContext } from '../training-plan';
@@ -274,6 +277,91 @@ function WeeklyWorkoutGoal({ summary, failed, onRetry, onChange }: {
   );
 }
 
+function AboutDisclosure({ label, children }: { label: string; children: ReactNode }) {
+  const { colors } = useTheme();
+  const styles = useStyles();
+  const [open, setOpen] = useState(false);
+
+  return (
+    <View style={styles.field}>
+      <MotionPressable accessibilityRole="button" accessibilityState={{ expanded: open }}
+        onPress={() => setOpen((previous) => !previous)} style={styles.option}>
+        <Text style={[styles.label, styles.copy]}>{label}</Text>
+        <MaterialCommunityIcons name={open ? 'chevron-up' : 'chevron-down'} size={20}
+          color={colors.onSurfaceVariant} accessible={false} aria-hidden />
+      </MotionPressable>
+      <Disclosure open={open}>{children}</Disclosure>
+    </View>
+  );
+}
+
+function AboutLink({ href, children }: { href: string; children: ReactNode }) {
+  const styles = useStyles();
+  return (
+    <Text accessibilityRole="link" style={styles.aboutLink} onPress={() => void Linking.openURL(href)}>
+      {children}
+    </Text>
+  );
+}
+
+function SettingsAbout() {
+  const { colors } = useTheme();
+  const styles = useStyles();
+
+  return (
+    <View style={styles.card}>
+      <Text accessibilityRole="header" aria-level={2} style={styles.heading}>About</Text>
+      <MotionPressable accessibilityRole="link" style={styles.option}
+        onPress={() => void Linking.openURL(repDbCredit.url)}>
+        <Text style={[styles.label, styles.copy]}>{repDbCredit.label}</Text>
+        <MaterialCommunityIcons name="open-in-new" size={20} color={colors.onSurfaceVariant} accessible={false} aria-hidden />
+      </MotionPressable>
+      <AboutDisclosure label="Exercise artwork credits">
+        <View style={styles.field}>
+          <Text style={styles.description}>
+            RepDB stills were traced into transparent outlines, aligned, and tinted.{' '}
+            <AboutLink href="https://github.com/RepDB/exercise-dataset/blob/main/LICENSE-DATA.md">RepDB Free Tier License</AboutLink>
+          </Text>
+          <Text style={styles.description}>
+            Workout Guide and GymMane artwork was resized and tinted under{' '}
+            <AboutLink href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</AboutLink>.
+            {' '}Open Exercise Illustrations artwork was traced and tinted under{' '}
+            <AboutLink href="https://creativecommons.org/publicdomain/zero/1.0/">CC0 1.0</AboutLink>.
+          </Text>
+          <AboutLink href="https://github.com/bryllim/workout-guide/blob/v1.0.0/ATTRIBUTION.md">Workout Guide upstream attribution</AboutLink>
+          <AboutDisclosure label="Artwork sources by exercise">
+            <View style={styles.field}>
+              {Object.entries(exerciseArtwork).map(([id, artwork]) => artwork && (
+                <Text key={id} style={styles.description}>
+                  <AboutLink href={artwork.kind === 'repdb' ? 'https://exercise-dataset.com/' : artwork.source}>
+                    {exerciseName(id)}
+                  </AboutLink>
+                  {artwork.kind === 'repdb' ? ' · RepDB Free Tier' : ` · ${artwork.credit} · ${artwork.license ?? 'CC BY-SA 4.0'}`}
+                </Text>
+              ))}
+            </View>
+          </AboutDisclosure>
+        </View>
+      </AboutDisclosure>
+      <AboutDisclosure label="Exercise instructions license">
+        <Text selectable style={styles.description}>{instructions.license}</Text>
+      </AboutDisclosure>
+      <AboutDisclosure label="MuscleMap license">
+        <View style={styles.field}>
+          <AboutLink href="https://github.com/melihcolpan/MuscleMap">MuscleMap by Melih Colpan</AboutLink>
+          <Text selectable style={styles.description}>{muscleMapLicense}</Text>
+        </View>
+      </AboutDisclosure>
+      <AboutDisclosure label="Doto font license">
+        <Text style={styles.description}>
+          Copyright 2024 <AboutLink href="https://github.com/oliverlalan/Doto">The Doto Project Authors</AboutLink>.
+          {' '}<AboutLink href="https://openfontlicense.org/open-font-license-official-text/">SIL Open Font License 1.1</AboutLink>
+        </Text>
+      </AboutDisclosure>
+    </View>
+  );
+}
+
 export function SettingsScreen({ app, profile, onProfileChange, onRetryProfile, trainingPlan, trainingPlanFailed, onRetryTrainingPlan, onGoal,
   weeklyWorkouts, weeklyWorkoutsFailed, onRetryWeeklyWorkouts, onWeeklyWorkoutGoal }: {
   app: ReturnType<typeof useAppPreferences>;
@@ -294,7 +382,6 @@ export function SettingsScreen({ app, profile, onProfileChange, onRetryProfile, 
   const [editingProfile, setEditingProfile] = useState(false);
   const [savingHaptics, setSavingHaptics] = useState(false);
   const [hapticError, setHapticError] = useState('');
-  const [showHeatmapLicense, setShowHeatmapLicense] = useState(false);
   const pendingHaptics = useRef(false);
   const { preferences, ready, loading, saving, error, retry, change } = app;
   const disabled = !ready || saving;
@@ -384,18 +471,7 @@ export function SettingsScreen({ app, profile, onProfileChange, onRetryProfile, 
         </View>
       </View>
 
-      <View style={styles.card}>
-        <Text accessibilityRole="header" aria-level={2} style={styles.heading}>About</Text>
-        <MotionPressable accessibilityRole="button" accessibilityState={{ expanded: showHeatmapLicense }}
-          onPress={() => setShowHeatmapLicense((open) => !open)} style={styles.option}>
-          <Text style={[styles.label, styles.copy]}>MuscleMap license</Text>
-          <MaterialCommunityIcons name={showHeatmapLicense ? 'chevron-up' : 'chevron-down'} size={20}
-            color={colors.onSurfaceVariant} accessible={false} aria-hidden />
-        </MotionPressable>
-        <Disclosure open={showHeatmapLicense}>
-          <Text selectable style={styles.description}>{muscleMapLicense}</Text>
-        </Disclosure>
-      </View>
+      <SettingsAbout />
     </>
   );
 }
@@ -412,6 +488,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   dividedField: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.outlineVariant, paddingTop: 12 },
   label: { color: colors.onSurface, fontSize: 15, fontWeight: '700', flexShrink: 1 },
   description: { color: colors.onSurfaceVariant, fontSize: 14, lineHeight: 20 },
+  aboutLink: { color: colors.primary, textDecorationLine: 'underline' },
   options: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   option: { minHeight: 48, maxWidth: '100%', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16,
     backgroundColor: colors.surfaceHigh, flexDirection: 'row', alignItems: 'center', gap: 8 },

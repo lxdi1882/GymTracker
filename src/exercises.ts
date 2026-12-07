@@ -118,7 +118,7 @@ export const exercises: Exercise[] = [
   { id: "t-bar-rows-wide-grip", name: "T-Bar Rows (Wide Grip)", muscleGroup: "Back", subTarget: "Upper Back", isDefault: true },
   { id: "lat-pulldown-machine", name: "Lat Pulldown Machine", muscleGroup: "Back", subTarget: "Lats", isDefault: true },
   { id: "dips", name: "Dips", muscleGroup: "Arms", subTarget: "Triceps (Medial)", isDefault: true },
-  { id: "single-arm-cable-extension", name: "Single Arm Cable Extension", muscleGroup: "Arms", subTarget: "Triceps (Long Head)", isDefault: true },
+  { id: "single-arm-cable-extension", name: "Single-Arm Cable Triceps Extension", muscleGroup: "Arms", subTarget: "Triceps (Long Head)", isDefault: true },
   { id: "preacher-curls-machine", name: "Preacher Curls Machine", muscleGroup: "Arms", subTarget: "Biceps", isDefault: true },
   { id: "reverse-curls", name: "Reverse Curls", muscleGroup: "Arms", subTarget: "Forearms", isDefault: true },
   { id: "machine-shoulder-press", name: "Machine Shoulder Press", muscleGroup: "Shoulders", subTarget: "Front Delts", isDefault: true },
