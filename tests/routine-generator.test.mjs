@@ -121,15 +121,40 @@ test('direct triceps isolation wins over a familiar compound, with a compound fa
   assert.equal(generateRoutineLifts(['triceps'], catalog.filter(({ id }) => id === ids[0]), history)[0].exerciseId, ids[0]);
 });
 
-test('wide-grip T-bar rows cover upper back and rear delts together in either selection order', () => {
-  const history = [{ exerciseId: 'barbell-row', workingSets: 30 }];
+test('chest-supported rows cover upper back and rear delts and take priority over a familiar T-bar row', () => {
+  const history = [{ exerciseId: 't-bar-rows-wide-grip', workingSets: 30 }];
+  const supported = namedMachine('chest-supported-machine-row', 'Cybex');
+  const catalog = [...exercises, supported];
   for (const selected of [['upperBack', 'rearDelts'], ['rearDelts', 'upperBack']]) {
-    assert.deepEqual(generateRoutineLifts(selected, exercises, history).map(({ exerciseId }) => exerciseId), ['t-bar-rows-wide-grip']);
+    const lifts = generateRoutineLifts(selected, catalog, history, { 'chest-supported-machine-row': supported.id });
+    assert.deepEqual(lifts.map(({ exerciseId }) => exerciseId), [supported.id]);
   }
+  const alternatives = exercises.filter(({ id }) => ['chest-supported-dumbbell-row', 't-bar-rows-wide-grip'].includes(id));
+  assert.equal(generateRoutineLifts(['upperBack'], alternatives, history)[0].exerciseId, 'chest-supported-dumbbell-row');
   const [rearDeltLift] = generateRoutineLifts(['rearDelts'], exercises, history);
   const exercise = exercises.find(({ id }) => id === rearDeltLift.exerciseId);
   const allocation = exerciseMuscleAllocation(exercise.id, exercise);
   assert.equal(allocation.rearDelts, Math.max(...Object.values(allocation)));
+});
+
+test('reverse curls take priority over a familiar wrist curl for direct forearm work', () => {
+  const history = [{ exerciseId: 'dumbbell-wrist-curl', workingSets: 80 }];
+  for (const mode of ['minimalist', 'standard', 'maximalist']) {
+    assert.equal(generateRoutineLifts(['forearms'], exercises, history, {}, mode)[0].exerciseId, 'reverse-curls');
+  }
+  const alternatives = exercises.filter(({ id }) => id === 'dumbbell-wrist-curl');
+  assert.equal(alternatives.length, 1);
+  assert.equal(generateRoutineLifts(['forearms'], alternatives, history)[0].exerciseId, 'dumbbell-wrist-curl');
+});
+
+test('reverse pec deck is preferred for isolated rear delts even with more history on other flyes', () => {
+  const history = [{ exerciseId: 'cable-reverse-fly', workingSets: 80 }];
+  for (const mode of ['minimalist', 'standard', 'maximalist']) {
+    const lifts = generateRoutineLifts(['rearDelts'], exercises, history, {}, mode);
+    assert.deepEqual(lifts.map(({ exerciseId }) => exerciseId), ['reverse-pec-deck']);
+  }
+  const alternatives = exercises.filter(({ id }) => id === 'cable-reverse-fly');
+  assert.equal(generateRoutineLifts(['rearDelts'], alternatives, history)[0].exerciseId, 'cable-reverse-fly');
 });
 
 test('generation puts main compounds before smaller compounds and isolation regardless of tap order', () => {
@@ -151,21 +176,21 @@ test('chest gets both flat and incline slots even with more history on other che
   assert.deepEqual(lifts.map(({ exerciseId }) => exerciseId), ['barbell-bench-press', 'incline-dumbbell-press']);
 });
 
-test('lat and upper-back selections produce two distinct lat pulls and one wide-grip row', () => {
+test('lat and upper-back selections produce two distinct lat pulls and one chest-supported row', () => {
   const history = [{ exerciseId: 'barbell-row', workingSets: 40 }, { exerciseId: 'lat-pulldown-machine', workingSets: 20 }];
   for (const selected of [['lats', 'rearDelts', 'upperBack'], ['upperBack', 'lats', 'rearDelts']]) {
     const ids = generateRoutineLifts(selected, exercises, history).map(({ exerciseId }) => exerciseId);
-    assert.deepEqual(ids, ['t-bar-rows-wide-grip', 'lat-pulldown-machine', 'single-arm-dumbbell-row']);
+    assert.deepEqual(ids.sort(), ['chest-supported-machine-row', 'lat-pulldown-machine', 'single-arm-dumbbell-row']);
   }
 });
 
 test('front delts keep an overhead press after chest and back compounds and before isolation', () => {
   const ids = ['barbell-overhead-press', 'machine-chest-press', 'incline-machine-chest-press',
-    'lat-pulldown-machine', 'single-arm-dumbbell-row', 't-bar-rows-wide-grip', 'rope-triceps-pushdown'];
+    'lat-pulldown-machine', 'single-arm-dumbbell-row', 'chest-supported-machine-row', 'rope-triceps-pushdown'];
   const catalog = exercises.filter(({ id }) => ids.includes(id));
   const lifts = generateRoutineLifts(['frontDelts', 'triceps', 'chest', 'lats', 'upperBack'], catalog, []);
   assert.deepEqual(lifts.map(({ exerciseId }) => exerciseId), [
-    't-bar-rows-wide-grip', 'machine-chest-press', 'incline-machine-chest-press', 'lat-pulldown-machine',
-    'single-arm-dumbbell-row', 'barbell-overhead-press', 'rope-triceps-pushdown',
+    'machine-chest-press', 'incline-machine-chest-press', 'lat-pulldown-machine', 'single-arm-dumbbell-row',
+    'chest-supported-machine-row', 'barbell-overhead-press', 'rope-triceps-pushdown',
   ]);
 });

@@ -220,7 +220,8 @@
       "equipment": "Chest-supported row machine",
       "steps": [
         "Adjust the seat so you can reach the handles while your chest rests on the pad.",
-        "Row the handles toward your torso without lifting away from the pad.",
+        "Use the wider handles if available and row toward your upper ribs with your elbows out and below shoulder height.",
+        "Keep your chest on the pad as you pull.",
         "Let your arms reach forward again under control."
       ],
       "original": true
@@ -827,23 +828,21 @@
       ]
     },
     "reverse-curls": {
-      "equipment": "barbell",
+      "equipment": "Barbell or EZ bar",
       "steps": [
-        "Sit on a bench with your feet flat on the ground and hold a barbell with an overhand grip, palms facing down.",
-        "Rest your forearms on your thighs, allowing your wrists to hang off the edge.",
-        "Slowly curl your wrists upward, bringing the barbell towards your body.",
-        "Pause for a moment at the top, then slowly lower the barbell back down to the starting position.",
-        "Repeat for the desired number of repetitions."
+        "Stand and hold the bar about shoulder-width apart with an overhand grip.",
+        "Keep your wrists in line with your forearms and your upper arms close to your sides.",
+        "Bend your elbows to curl the bar upward while keeping your torso still.",
+        "Lower the bar under control until your arms are extended."
       ]
     },
     "reverse-pec-deck": {
-      "equipment": "leverage machine",
+      "equipment": "Pec deck set to reverse fly",
       "steps": [
-        "Adjust the seat height and position yourself on the machine with your chest against the pad and your feet flat on the floor.",
-        "Grasp the handles with an overhand grip and keep your arms slightly bent.",
-        "Exhale and squeeze your shoulder blades together as you pull the handles back and outward, away from your body.",
-        "Pause for a moment at the peak contraction, then inhale and slowly return to the starting position.",
-        "Repeat for the desired number of repetitions."
+        "Set the arms for a reverse fly. Sit facing the pad with your chest against it and the handles near shoulder height.",
+        "Start with your hands in front of you and a slight bend in your elbows.",
+        "Sweep your upper arms out to the sides, keeping the elbow bend steady and your chest on the pad.",
+        "Bring the handles forward under control."
       ]
     },
     "romanian-deadlift": {

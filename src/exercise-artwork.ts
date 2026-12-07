@@ -498,10 +498,11 @@ export const exerciseArtwork: Readonly<Partial<Record<string, ExerciseArtwork>>>
     source: "https://bryllim.github.io/workout-guide/exercises/reverse-curl/",
   },
   'reverse-pec-deck': {
-    kind: 'workout-guide',
-    frames: [require('../assets/exercises/artwork/reverse-pec-deck-1.png'), require('../assets/exercises/artwork/reverse-pec-deck-2.png'), require('../assets/exercises/artwork/reverse-pec-deck-3.png')],
-    credit: "Bryl Lim",
-    source: "https://bryllim.github.io/workout-guide/exercises/reverse-pec-deck/",
+    kind: 'repdb',
+    frames: [
+      require('../assets/exercises/repdb/machine-reverse-fly-start-outline.png'),
+      require('../assets/exercises/repdb/machine-reverse-fly-peak-outline.png'),
+    ],
   },
   'romanian-deadlift': {
     kind: 'workout-guide',

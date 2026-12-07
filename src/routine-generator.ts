@@ -23,7 +23,8 @@ const smallerCompounds = new Set([
 
 const liftOrder = { main: 0, smaller: 1, afterChestAndBack: 2, isolation: 3, unclassified: 4 } as const;
 const isolationFirst = new Set<HeatmapRegion>(['triceps', 'biceps', 'forearms', 'sideDelts', 'calves']);
-const wideGripRow = 't-bar-rows-wide-grip';
+const preferredUpperBackRows = ['chest-supported-machine-row', 'chest-supported-dumbbell-row', 't-bar-rows-wide-grip'];
+const reversePecDeck = 'reverse-pec-deck';
 const overheadPresses = new Set([
   'barbell-overhead-press', 'machine-shoulder-press', 'seated-dumbbell-shoulder-press', 'arnold-press',
 ]);
@@ -40,8 +41,8 @@ const preferredExerciseSlots: Partial<Record<HeatmapRegion, readonly ReadonlySet
     verticalPullIds,
     new Set(['single-arm-dumbbell-row', 'straight-arm-cable-pulldown', 'machine-pullover']),
   ],
-  upperBack: [new Set([wideGripRow])],
   frontDelts: [overheadPresses],
+  forearms: [new Set(['reverse-curls'])],
 };
 
 // Each slot uses the first available group. History breaks ties within that group.
@@ -67,7 +68,7 @@ const legExerciseSlots = {
 const hingeIds = new Set(hamstringHinges.flatMap((group) => [...group]));
 const quadCompoundIds = new Set(legExerciseSlots.quads[0].flatMap((group) => [...group]));
 const hamstringCurlIds = new Set(legExerciseSlots.hamstrings[1].flatMap((group) => [...group]));
-const rowIds = new Set([wideGripRow, 'seated-cable-row', 'chest-supported-machine-row', 'chest-supported-dumbbell-row', 'barbell-row', 'pendlay-row']);
+const rowIds = new Set([...preferredUpperBackRows, 'seated-cable-row', 'barbell-row', 'pendlay-row']);
 
 export const routineModes = [
   { value: 'minimalist', label: 'Minimalist' },
@@ -121,7 +122,7 @@ export function generateRoutineLifts(
   function covers(candidate: Candidate, region: Target) {
     if (preferIsolation.has(region) && candidate.order !== liftOrder.isolation) return false;
     return candidate.allocation[region] === candidate.highest
-      || (combiningUpperBackAndRearDelts && region === 'rearDelts' && candidate.baseId === wideGripRow)
+      || (combiningUpperBackAndRearDelts && region === 'rearDelts' && preferredUpperBackRows.includes(candidate.baseId))
       || (includesHamstrings && region === 'lowerBack' && hingeIds.has(candidate.baseId)
         && (candidate.allocation.lowerBack ?? 0) > 0);
   }
@@ -147,6 +148,15 @@ export function generateRoutineLifts(
 
   // Fill distinct movement slots before combining coverage for the remaining targets.
   for (const region of targets) {
+    if (region === 'upperBack') {
+      for (const rowId of preferredUpperBackRows) {
+        const row = candidates.find(({ baseId }) => baseId === rowId);
+        if (!row) continue;
+        addBest([row], region);
+        break;
+      }
+      continue;
+    }
     if (region === 'quads' || region === 'hamstrings') {
       for (const slot of legExerciseSlots[region]) {
         for (const group of slot) {
@@ -165,6 +175,13 @@ export function generateRoutineLifts(
   const remainingCandidates = includesHamstrings ? candidates.filter(({ baseId }) => !hingeIds.has(baseId)) : candidates;
   for (const region of targets) {
     if (covered.has(region) || region === 'quads' || region === 'hamstrings') continue;
+    if (region === 'rearDelts') {
+      const machineFly = candidates.find(({ baseId }) => baseId === reversePecDeck);
+      if (machineFly) {
+        addBest([machineFly], region);
+        continue;
+      }
+    }
     const direct = remainingCandidates.filter((candidate) => covers(candidate, region));
     addBest(direct.length ? direct : remainingCandidates.filter(({ allocation }) => (allocation[region] ?? 0) > 0), region);
   }
