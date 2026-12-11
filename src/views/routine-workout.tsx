@@ -3,6 +3,7 @@ import { Fragment, useCallback, useContext, useLayoutEffect, useRef, useState, t
 import { Animated, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { restTimerForExercise, type RestTimerPreferences } from '../app-preferences';
 import { exerciseLoad, exerciseName, supportsPinLevel, type Exercise } from '../exercises';
 import { MotionPressable, ReducedMotion, Reveal, motion } from '../motion';
 import { workoutSetComparison } from '../progression';
@@ -11,7 +12,7 @@ import { useWeightUnit } from '../weight-unit-context';
 import { formatWeight, parseWeightInput, weightInput, type WeightUnit } from '../weight-units';
 import { createThemedStyles, useTheme } from '../theme';
 import type { PendingSetInput as SetInput, SetField as Field } from '../workout-resume';
-import { formatSetLoad, isPinLevel, lastTimedSet, parseSetInput, type WorkoutExercise, type WorkoutSet } from '../workout';
+import { formatElapsed, formatSetLoad, isPinLevel, lastTimedSet, parseSetInput, type WorkoutExercise, type WorkoutSet } from '../workout';
 
 import { type MachineLoadPreferences } from './machine-load-choice';
 import { ExerciseDetails, ExerciseInfoButton } from './exercise-details';
@@ -153,13 +154,16 @@ export function useRoutineSetInput(sessionStart: number | undefined, draft: Work
 
 type Editor = ReturnType<typeof useRoutineSetInput>;
 
-export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLoad, onLog, onRemove, onAddSet, onDeleteSlot, onAddExercise, onSwap, onDiscard, onExercise, onLocate, onJump, onReveal }: {
+export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLoad, restTimerPreferences, onRestTimer,
+  onLog, onRemove, onAddSet, onDeleteSlot, onAddExercise, onSwap, onDiscard, onExercise, onLocate, onJump, onReveal }: {
   active: RoutineSession;
   draft: WorkoutExercise[];
   catalog: Exercise[];
   busy: boolean;
   editor: Editor;
   machineLoad: MachineLoadPreferences;
+  restTimerPreferences: RestTimerPreferences;
+  onRestTimer: (exerciseId: string) => void;
   onLog: LogSet;
   onRemove: (exerciseId: string, index: number) => void;
   onAddSet: (exerciseId: string) => void;
@@ -301,6 +305,8 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
           );
         });
         let inheritedCount = 0;
+        const restSeconds = restTimerForExercise(restTimerPreferences, exerciseId);
+        const restDuration = restSeconds ? formatElapsed(restSeconds * 1000) : 'Off';
         return (
           <View key={exerciseId} onLayout={({ nativeEvent }) => {
             positions.current[exerciseId] = nativeEvent.layout.y;
@@ -329,6 +335,13 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
                 </View>
               )}
             </View>
+            <MotionPressable accessibilityRole="button" accessibilityLabel={`Rest timer for ${name}, ${restDuration}`}
+              disabled={busy} onPress={() => { setSwiped(undefined); onRestTimer(exerciseId); }}
+              style={styles.restTimerButton}>
+              <MaterialCommunityIcons name="timer-outline" size={16} color={colors.primary} accessible={false} />
+              <Text style={styles.restTimerLabel}>Rest timer · {restDuration}</Text>
+              <MaterialCommunityIcons name="chevron-down" size={16} color={colors.primary} accessible={false} />
+            </MotionPressable>
             {setCount === 0 && renderWarmups(0)}
             {Array.from({ length: setCount + Number(removedRow?.exerciseId === exerciseId && removedRow.remaining === setCount) }, (_, position) => {
               const collapsing = removedRow?.exerciseId === exerciseId && removedRow.remaining === setCount ? removedRow.slot : undefined;
@@ -553,6 +566,9 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   lift: { backgroundColor: colors.surfaceContainer, boxShadow: depth.compact, borderRadius: 22, paddingHorizontal: 8, paddingTop: 4, gap: 3 },
   exerciseOptions: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 16 },
   liftTitle: { flex: 1, color: colors.onSurface, fontWeight: '800', fontSize: 18 },
+  restTimerButton: { minHeight: 48, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6,
+    paddingHorizontal: 8, borderRadius: 16, flexShrink: 1 },
+  restTimerLabel: { color: colors.primary, fontSize: 13, fontWeight: '700', flexShrink: 1 },
   setRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 4, borderRadius: 12, backgroundColor: colors.surfaceHigh },
   logged: { backgroundColor: colors.secondaryContainer },
   slotButton: { minWidth: 48, minHeight: 48, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 3 },

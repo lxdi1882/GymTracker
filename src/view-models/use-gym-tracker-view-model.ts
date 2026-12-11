@@ -4,6 +4,7 @@ import { AppState, Platform } from 'react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { exerciseName, exercises, type Exercise } from '../exercises';
+import { maxRestTimerSeconds, restTimerForExercise, type RestTimerPreferences } from '../app-preferences';
 import { dateForDay, trainingDay, type HomeTrainingHistory } from '../history';
 import type { LiftChartTarget, WeeklyProgress } from '../progression';
 import type { Muscle, PlanContext } from '../training-plan';
@@ -41,7 +42,7 @@ function workoutHaptic(profile: Awaited<ReturnType<typeof loadProfile>> | undefi
   void vibration?.catch(() => {});
 }
 
-export function useGymTrackerViewModel() {
+export function useGymTrackerViewModel(restTimerPreferences: RestTimerPreferences) {
   const [routes, setRoutes] = useState<WorkoutRoute[]>([{ tab: 'home', key: 0 }]);
   const nextRouteKey = useRef(1);
   const activeRoute = routes[routes.length - 1];
@@ -49,6 +50,7 @@ export function useGymTrackerViewModel() {
   const backTab = routes.at(-2)?.tab;
   const [draftState, setDraftState] = useState<WorkoutDraft>(emptyWorkoutDraft);
   const [setFeedback, setSetFeedback] = useState<{ session: number; warmup: boolean; exerciseDone: boolean }>();
+  const [restTimer, setRestTimer] = useState<{ session: number; setAt: number; deadline: number }>();
   const [removedSet, setRemovedSet] = useState<{ session: number; exerciseId: string; index: number; set: WorkoutSet }>();
   const draft = draftState.exercises;
   const [lastWorkoutId, setLastWorkoutId] = useState<string>();
@@ -78,6 +80,27 @@ export function useGymTrackerViewModel() {
   const [error, setError] = useState('');
   const pending = useRef(false);
   const totalSets = draft.reduce((count, exercise) => count + exercise.sets.length, 0);
+  const lastTimed = lastTimedSet(draft);
+  const restDeadline = restTimer && restTimer.session === activeRoutine?.startedAt
+    && restTimer.setAt === lastTimed?.set.loggedAtMs ? restTimer.deadline : null;
+
+  function adjustRestTimer(seconds: number) {
+    setRestTimer((timer) => {
+      const now = Date.now();
+      return timer && timer.deadline > now
+        ? { ...timer, deadline: Math.min(now + maxRestTimerSeconds * 1000, Math.max(now, timer.deadline + seconds * 1000)) }
+        : timer;
+    });
+  }
+
+  function skipRestTimer() {
+    setRestTimer(undefined);
+  }
+
+  function applySetRemoval(next: WorkoutDraft) {
+    if (restTimer && restTimer.setAt !== lastTimedSet(next.exercises)?.set.loggedAtMs) skipRestTimer();
+    setDraftState(next);
+  }
 
   useEffect(() => {
     let timeout: ReturnType<typeof setTimeout>;
@@ -302,6 +325,11 @@ export function useGymTrackerViewModel() {
       setDraftState(next);
       setRemovedSet(undefined);
       setSetFeedback({ session: activeRoutine.startedAt, warmup: !!set.isWarmup, exerciseDone });
+      const setAt = next.exercises.find((exercise) => exercise.exerciseId === exerciseId)?.sets.at(-1)?.loggedAtMs;
+      const restTimerSeconds = restTimerForExercise(restTimerPreferences, exerciseId);
+      setRestTimer(restTimerSeconds && setAt !== undefined
+        ? { session: activeRoutine.startedAt, setAt, deadline: setAt + restTimerSeconds * 1000 }
+        : undefined);
       workoutHaptic(profile, exerciseDone);
     }, 'Couldn’t log that set. Try again.');
   }
@@ -352,7 +380,7 @@ export function useGymTrackerViewModel() {
     const set = draft.find(({ exerciseId }) => exerciseId === id)?.sets[index];
     if (!set || !activeRoutine) return;
     void run(async () => {
-      setDraftState(await removeDraftSet(id, index));
+      applySetRemoval(await removeDraftSet(id, index));
       setRemovedSet({ session: activeRoutine.startedAt, exerciseId: id, index, set });
     }, 'Couldn’t remove that set. Try again.');
   }
@@ -371,7 +399,7 @@ export function useGymTrackerViewModel() {
       const next = await removeDraftSlot(exerciseId, slot);
       beforeApply();
       setActiveRoutine(next.active);
-      setDraftState(next.draft);
+      applySetRemoval(next.draft);
       setRemovedSet(undefined);
     }, 'Couldn’t delete that set. Try again.');
   }
@@ -410,7 +438,7 @@ export function useGymTrackerViewModel() {
   }
 
   return {
-    tab, draft, draftState, lastTimed: lastTimedSet(draft), catalog,
+    tab, draft, draftState, lastTimed, catalog, restDeadline, adjustRestTimer, skipRestTimer,
     routes, activeRoute, backTab, goBack, historyRevision, chooseProgressExercise,
     chooseProgressMachine,
     onHistoryChanged: () => {

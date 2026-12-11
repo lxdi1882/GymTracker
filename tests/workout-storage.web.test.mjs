@@ -26,8 +26,11 @@ test('browser preview preserves old local history and keeps logging after switch
     values.set(preferenceKey, JSON.stringify({ theme: 'dark', weightUnit: 'lb' }));
     const preferences = await loadAppPreferences();
     assert.equal(preferences.workoutHeatmapFullColorSets, 3);
-    await saveAppPreferences({ ...preferences, workoutHeatmapFullColorSets: 2 });
-    assert.deepEqual(await loadAppPreferences(), { ...preferences, workoutHeatmapFullColorSets: 2 });
+    assert.equal(preferences.restTimerSeconds, 0);
+    const updatedPreferences = { ...preferences, workoutHeatmapFullColorSets: 2, restTimerSeconds: 480,
+      restTimerByExercise: { 'barbell-squat': 275, 'barbell-bench-press': 0 } };
+    await saveAppPreferences(updatedPreferences);
+    assert.deepEqual(await loadAppPreferences(), updatedPreferences);
 
     const initial = await loadWorkoutLog();
     assert.equal(initial.workouts.length, 30);

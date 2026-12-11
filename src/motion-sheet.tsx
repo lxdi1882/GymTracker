@@ -63,7 +63,7 @@ export function MotionSheet({ children, onClose, onBack, expanded = false, compa
         <MotionPressable accessible={false} onPress={() => { if (onBack) onBack(); else dismiss(); }}
           disabled={closing || busy} style={StyleSheet.absoluteFill} />
         <Animated.View accessibilityViewIsModal pointerEvents={closing ? 'none' : 'auto'} style={[
-          styles.sheet, expanded && styles.expanded, compact && styles.compact, fullScreen && styles.fullScreen,
+          styles.sheet, !compact && styles.standardHeight, expanded && styles.expanded, compact && styles.compact, fullScreen && styles.fullScreen,
           maxHeight !== undefined && { maxHeight },
           reduced || fade
             ? { opacity: shown }
@@ -79,8 +79,9 @@ export function MotionSheet({ children, onClose, onBack, expanded = false, compa
 const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'flex-end' },
   scrim: { ...StyleSheet.absoluteFill, backgroundColor: colors.scrim },
-  sheet: { backgroundColor: colors.surfaceContainer, borderTopLeftRadius: 32, borderTopRightRadius: 32, height: '72%', width: '100%', maxWidth: 600, alignSelf: 'center' },
+  sheet: { backgroundColor: colors.surfaceContainer, borderTopLeftRadius: 32, borderTopRightRadius: 32, width: '100%', maxWidth: 600, alignSelf: 'center' },
+  standardHeight: { height: '72%' },
   expanded: { height: '91%' },
-  compact: { height: undefined, maxHeight: '75%' },
+  compact: { maxHeight: '75%' },
   fullScreen: { height: '100%', maxWidth: '100%', borderTopLeftRadius: 0, borderTopRightRadius: 0 },
 }));

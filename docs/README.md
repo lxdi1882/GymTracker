@@ -1,0 +1,41 @@
+# GymTracker project guide
+
+GymTracker is an offline strength-training tracker built with Expo, React Native, and TypeScript. Users can start a blank workout or build a routine manually or from a muscle map. They log sets, rest, and resume an unfinished session. The app tracks workout history, weekly goals, muscle coverage, lift trends, and strength ranks.
+
+The shell has three tabs: Home, History, and Profile. Workout, Muscle Split, Graphs, and Settings open from within the app. Native builds save data in SQLite. The web build uses browser local storage.
+
+## Find the owner of a feature
+
+| Task | Where to start |
+| --- | --- |
+| Entry point, tabs, and screen routing | [App.tsx](../App.tsx) → [gym-tracker-screen.tsx](../src/views/gym-tracker-screen.tsx), [bottom-navigation.tsx](../src/views/bottom-navigation.tsx), [main view model](../src/view-models/use-gym-tracker-view-model.ts) |
+| Home, weekly workout and muscle goals, heatmap | [home-screen.tsx](../src/views/home-screen.tsx), [weekly-workouts.ts](../src/weekly-workouts.ts), [training-plan.ts](../src/training-plan.ts), [muscle-heatmap.ts](../src/muscle-heatmap.ts) |
+| Routine builder, exercise priorities, and targets | [routine-picker.tsx](../src/views/routine-picker.tsx), [routine-generator.ts](../src/routine-generator.ts), [routines.ts](../src/routines.ts) |
+| In-workout logging, keypad, resume, and finish | [routine-workout.tsx](../src/views/routine-workout.tsx), [main view model](../src/view-models/use-gym-tracker-view-model.ts), [workout-resume.ts](../src/workout-resume.ts), [workout-finish-sheet.tsx](../src/views/workout-finish-sheet.tsx) |
+| Exercises, named machines, art, and instructions | [exercise-picker.tsx](../src/views/exercise-picker.tsx), [exercises.ts](../src/exercises.ts), [machine-options.tsx](../src/views/machine-options.tsx), [exercise-artwork.ts](../src/exercise-artwork.ts), [exercise instructions](../src/exercise-instructions.json), [artwork credits](../assets/exercises/ARTWORK-NOTICE.md) |
+| History calendar, session detail, and Muscle Split | [history-screen.tsx](../src/views/history-screen.tsx), [muscle-split-screen.tsx](../src/views/muscle-split-screen.tsx), [date-range sheet](../src/views/muscle-date-range-sheet.tsx), [history view model](../src/view-models/use-history-view-model.ts), [history.ts](../src/history.ts) |
+| Lift graphs, personal records, and volume calculations | [graphs-screen.tsx](../src/views/graphs-screen.tsx), [progress-screen.tsx](../src/views/progress-screen.tsx), [use-lift-trend.ts](../src/view-models/use-lift-trend.ts), [progression.ts](../src/progression.ts), [workout.ts](../src/workout.ts) |
+| Session recap, grades, and strength ranks | [rank-results.tsx](../src/views/rank-results.tsx), [workout-results.ts](../src/ranking/workout-results.ts), [strength-rank.ts](../src/ranking/strength-rank.ts), [benchmark references](reference/strength-benchmarks.md) |
+| Profile, theme, weight units, and settings | [profile-screen.tsx](../src/views/profile-screen.tsx), [settings-screen.tsx](../src/views/settings-screen.tsx), [training-profile.ts](../src/training-profile.ts), [app-preferences.ts](../src/app-preferences.ts), [UI/UX guide](ui-ux.md) |
+| Database, workout persistence, and migrations | [native storage facade](../src/workout-storage.ts), [SQLite repository](../src/storage/workout-repository.ts), [schema and migrations](../src/storage/schema.ts), [web storage](../src/workout-storage.web.ts) |
+
+## Details that affect changes
+
+- [workout.ts](../src/workout.ts) distinguishes weight, pin level, warmups, and bodyweight. Use the existing helpers for volume and load comparisons. Muscle Split counts working sets. The heatmap and session volume use different calculations.
+- [routines.ts](../src/routines.ts) owns set suggestions and slot handling. Explicit targets and Auto targets follow different paths. Check warmups, partial sessions, and named machines when changing suggestions.
+- The workout header clock in [session-clock.tsx](../src/views/session-clock.tsx) opens live rest controls and the default duration. It counts up since the last set when the countdown is off. Each exercise can use the default, set its own duration, or turn its timer off. Durations are saved by exercise ID, and custom values range from 0:05 to 8:00. Adjustments and Skip affect the current countdown.
+- Native and web storage expose the same workout actions through platform-specific files. Check both when changing the draft, History, or the shape of stored data. [Repository tests](../tests/workout-repository.test.mjs) and [web storage tests](../tests/workout-storage.web.test.mjs) cover these paths.
+
+## Run the app and checks
+
+See [Android testing with QEMU and ADB](android-testing.md) to open the latest code in Expo Go, refresh an existing preview, or rebuild the Android app.
+
+| Command | Purpose |
+| --- | --- |
+| `npm start` | Start the Expo development server |
+| `npm run web` | Open the web version for a quick flow check |
+| `npm run android` | Build and run on an Android emulator or connected device |
+| `npm run typecheck` | Check TypeScript and imports |
+| `npm test` | Run the [Node test suite](../tests/) |
+
+[Demo data generator](../scripts/generate-demo.mjs) prints synthetic workout data as JSON for isolated previews. Keep preview data separate from real workout history.

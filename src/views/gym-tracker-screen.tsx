@@ -22,6 +22,7 @@ import {
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, Image as SvgImage, Pattern, Rect } from 'react-native-svg';
 
+import { restTimerForExercise, type RestTimerPreferences } from '../app-preferences';
 import { MotionPressable, ReducedMotion, Reveal, motion, nativeMotion } from '../motion';
 import { saveWorkoutResume } from '../workout-storage';
 import type { WorkoutResume } from '../workout-resume';
@@ -43,7 +44,7 @@ import type { MachineLoadPreferences } from './machine-load-choice';
 import { RoutinePicker } from './routine-picker';
 import { RoutineKeypad, RoutineWorkout, useRoutineSetInput } from './routine-workout';
 import { WorkoutDiscardSheet, WorkoutFinishSheet } from './workout-finish-sheet';
-import { SessionLogSheet, WorkoutTimers } from './session-clock';
+import { RestTimerSheet, SessionLogSheet, WorkoutTimers } from './session-clock';
 import { SessionResults } from './rank-results';
 import { completedRoutineSlots, plannedExerciseIds } from '../routines';
 import { createThemedStyles, newspaperSerif, ThemeContext, themes, useTheme } from '../theme';
@@ -113,8 +114,8 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
     selectTab, openSettings, openWorkout, openHistory, openProgress, openGraphs, openGraphExercises, openBodyweightGraph, openMuscleSplit, openMuscleGoals, removeSet, finishWorkout,
     retryWorkoutLog, retryProgress,
     routines, activeRoutine, workoutResume, routinePicker, beginRoutine, saveRoutineTemplate, addRoutineLift, swapRoutineLift, addNamedMachine, addRoutineSlot, removeRoutineSlot, logRoutineSlot, discardWorkout, setFeedback, canUndoRemove, undoRemoveSet,
-    deleteRoutineTemplate, closeRoutinePicker, startEmptyWorkout, confirmRoutineGenerated,
-  } = useGymTrackerViewModel();
+    deleteRoutineTemplate, closeRoutinePicker, startEmptyWorkout, confirmRoutineGenerated, restDeadline, adjustRestTimer, skipRestTimer,
+  } = useGymTrackerViewModel(app.preferences);
   const { width, height: screenHeight, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const profileTopInset = width <= shellMaxWidth && !error ? insets.top : 0;
@@ -178,6 +179,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
   const [workoutFocus, setWorkoutFocus] = useState<{ session: number; id: string }>();
   const [workoutExit, setWorkoutExit] = useState<'save' | 'discard'>();
   const [showLog, setShowLog] = useState(false);
+  const [restTimerSheet, setRestTimerSheet] = useState<{ exerciseId?: string }>();
   const [choosing, setChoosing] = useState<{ swapFrom?: string }>();
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [systemReduceMotion, setSystemReduceMotion] = useState(true);
@@ -253,6 +255,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
     setChoosing(undefined);
     setWorkoutExit(undefined);
     setShowLog(false);
+    setRestTimerSheet(undefined);
     if (reduceMotion) {
       screenOffset.setValue(0);
       screenOpacity.setValue(1);
@@ -284,6 +287,23 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
   const swapping = catalog.find(({ id }) => id === choosing?.swapFrom);
   const showWorkout = loaded && tab === 'workout';
   const restSince = lastTimed?.set.loggedAtMs ?? null;
+  const timerExerciseId = restTimerSheet?.exerciseId;
+  const defaultRestSeconds = app.preferences.restTimerSeconds;
+
+  async function changeRestDuration(seconds: number | null) {
+    let patch: Partial<RestTimerPreferences>;
+    if (timerExerciseId === undefined) {
+      if (seconds === null || seconds === defaultRestSeconds) return true;
+      patch = { restTimerSeconds: seconds };
+    } else {
+      const overrides = { ...app.preferences.restTimerByExercise };
+      if (seconds === null) delete overrides[timerExerciseId];
+      patch = { restTimerByExercise: seconds === null ? overrides : { ...overrides, [timerExerciseId]: seconds } };
+    }
+    const saved = await app.change(patch);
+    if (saved && lastTimed && !restTimerForExercise({ ...app.preferences, ...patch }, lastTimed.exerciseId)) skipRestTimer();
+    return saved;
+  }
   const currentLifts = activeRoutine?.routine.lifts;
   const focusedId = workoutFocus?.session === sessionStart ? workoutFocus?.id : initialResume?.exerciseId;
   const focusedExercise = currentLifts?.find(({ exerciseId }) => exerciseId === focusedId);
@@ -367,7 +387,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                       <View style={styles.workoutHeader}>
                         {heading}
                         <WorkoutTimers draft={!totalSets ? { ...draftState, runningSinceMs: activeRoutine.startedAt } : draftState}
-                          totalSets={totalSets} restSince={restSince} planned={planned} workingSets={workingSets}
+                          totalSets={totalSets} restSince={restSince} restDeadline={restDeadline} planned={planned} workingSets={workingSets}
                           currentExercise={currentExercise && currentLifts && {
                             id: currentExercise.exerciseId,
                             name: exerciseName(currentExercise.exerciseId, catalog),
@@ -375,6 +395,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                           }}
                           feedback={setFeedback}
                           onJump={() => { if (currentExercise) jumpToWorkoutExercise(currentExercise.exerciseId); }}
+                          onOpenRest={() => { editor.close(); setRestTimerSheet({}); }}
                           onOpen={() => { editor.close(); setShowLog(true); }} />
                       </View>
                     )}
@@ -477,6 +498,8 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                       ) : route.tab === 'workout' ? (
                         activeRoutine && (
                           <RoutineWorkout active={activeRoutine} draft={draft} catalog={catalog} busy={busy || app.saving} editor={editor} machineLoad={machineLoad}
+                            restTimerPreferences={app.preferences}
+                            onRestTimer={(exerciseId) => { editor.close(); setRestTimerSheet({ exerciseId }); }}
                             onLog={logRoutineSlot} onRemove={removeSet} onAddSet={addRoutineSlot} onDeleteSlot={removeRoutineSlot}
                             onAddExercise={() => { editor.close(); setChoosing({}); }}
                             onDiscard={() => {
@@ -560,6 +583,15 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
         {showLog && tab === 'workout' && (
           <SessionLogSheet draft={draftState} catalog={catalog} restSince={restSince}
             busy={busy} error={error} onRemove={removeSet} onClose={() => setShowLog(false)} />
+        )}
+        {restTimerSheet && showWorkout && activeRoutine && (
+          <RestTimerSheet defaultSeconds={defaultRestSeconds} deadline={timerExerciseId === undefined ? restDeadline : null}
+            exercise={timerExerciseId !== undefined ? {
+              name: exerciseName(timerExerciseId, catalog), seconds: app.preferences.restTimerByExercise?.[timerExerciseId],
+            } : undefined}
+            saving={app.saving} ready={app.ready} error={app.error}
+            onChange={changeRestDuration} onAdjust={adjustRestTimer} onSkip={skipRestTimer}
+            onClose={() => setRestTimerSheet(undefined)} />
         )}
         {routinePicker && (
           <RoutinePicker machinePicker={machinePicker} machineLoad={machineLoad} routines={routines} catalog={catalog} goals={routineGoals} busy={busy} onStart={beginRoutine}

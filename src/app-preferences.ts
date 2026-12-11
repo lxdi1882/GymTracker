@@ -28,12 +28,26 @@ export const themeChoices = [
 export type ThemeChoice = (typeof themeChoices)[number]['value'];
 
 export type WorkoutHeatmapFullColorSets = 2 | 3;
+export const restTimerChoices = [
+  { seconds: 0, label: 'Off' }, { seconds: 60, label: '60s' }, { seconds: 90, label: '90s' },
+  { seconds: 120, label: '2 min' }, { seconds: 180, label: '3 min' }, { seconds: 300, label: '5 min' },
+  { seconds: 480, label: '8 min' },
+] as const;
+export const minRestTimerSeconds = 5;
+export const maxRestTimerSeconds = 480;
+
+export function isRestTimerDuration(seconds: unknown): seconds is number {
+  return typeof seconds === 'number' && Number.isInteger(seconds)
+    && seconds >= minRestTimerSeconds && seconds <= maxRestTimerSeconds;
+}
 
 export type AppPreferences = {
   theme: ThemeChoice;
   weightUnit: WeightUnit;
   reduceMotion: boolean;
   workoutHeatmapFullColorSets: WorkoutHeatmapFullColorSets;
+  restTimerSeconds: number;
+  restTimerByExercise?: Record<string, number>;
   pinnedGraphExerciseIds?: string[];
   pinLevelExerciseIds?: string[];
   lastMachineByExercise?: Record<string, string>;
@@ -44,16 +58,30 @@ export const defaultPreferences: AppPreferences = {
   weightUnit: 'kg',
   reduceMotion: false,
   workoutHeatmapFullColorSets: 3,
+  restTimerSeconds: 0,
 };
+
+export type RestTimerPreferences = Pick<AppPreferences, 'restTimerSeconds' | 'restTimerByExercise'>;
+
+export function restTimerForExercise(preferences: RestTimerPreferences, exerciseId: string) {
+  const overrides = preferences.restTimerByExercise;
+  return overrides && Object.hasOwn(overrides, exerciseId) ? overrides[exerciseId] : preferences.restTimerSeconds;
+}
 
 export function normalizePreferences(value?: Partial<AppPreferences> | null): AppPreferences {
   const pins = value?.pinnedGraphExerciseIds;
   const machines = value?.lastMachineByExercise;
+  const restTimers = value?.restTimerByExercise;
   return {
     theme: themeChoices.find((choice) => choice.value === value?.theme)?.value ?? defaultPreferences.theme,
     weightUnit: value?.weightUnit === 'lb' ? 'lb' : 'kg',
     reduceMotion: value?.reduceMotion === true,
     workoutHeatmapFullColorSets: value?.workoutHeatmapFullColorSets === 2 ? 2 : defaultPreferences.workoutHeatmapFullColorSets,
+    restTimerSeconds: isRestTimerDuration(value?.restTimerSeconds) ? value.restTimerSeconds : defaultPreferences.restTimerSeconds,
+    ...(restTimers && typeof restTimers === 'object' && !Array.isArray(restTimers) && {
+      restTimerByExercise: Object.fromEntries(Object.entries(restTimers)
+        .filter(([id, seconds]) => id.trim() && (seconds === 0 || isRestTimerDuration(seconds)))),
+    }),
     ...(machines && typeof machines === 'object' && !Array.isArray(machines) && {
       lastMachineByExercise: Object.fromEntries(Object.entries(machines).filter(([id, machine]) => id && typeof machine === 'string' && machine)),
     }),
