@@ -950,3 +950,108 @@ test('v10 upgrades keep weights and preserve machine-specific pins through resta
     { pinLevel: 15, reps: 9, value: 19.5 },
   ]);
 });
+
+test('inline warm-ups leave the working slot free and removing a blank extra preserves later logs', async (t) => {
+  const { store, setNow } = await sandbox(t);
+  const routine = { id: 'lower', name: 'Lower', lifts: [{ exerciseId: squat, setCount: 2 }] };
+  await store.startRoutine(routine);
+  await store.addSet(squat, { ...set(25, 10), routineSlot: 0, isWarmup: true }, true);
+  setNow(at(22, 13));
+  await store.addSet(squat, { ...set(55, 8), routineSlot: 0 }, true);
+  await store.updateActiveRoutine({ ...routine, lifts: [{ exerciseId: squat, setCount: 4 }] });
+  setNow(at(22, 14));
+  await store.addSet(squat, { ...set(55, 7), routineSlot: 3 }, true);
+  const { active, draft } = await store.removeSlot(squat, 2);
+  assert.equal(active.routine.lifts[0].setCount, 3);
+  assert.deepEqual(draft.exercises[0].sets.map((set) => set.routineSlot), [0, 0, 2]);
+  const original = draft.exercises[0].sets[2];
+  await store.removeSet(squat, 2);
+  assert.deepEqual((await store.restoreSet(squat, 2, original)).exercises, draft.exercises);
+  const result = await store.finishRankedWorkout();
+  assert.deepEqual(result.workout.exercises[0].sets.map((set) => [set.routineSlot, !!set.isWarmup]), [[0, true], [0, false], [2, false]]);
+  assert.equal(result.completedSets, 1);
+});
+
+test('undoing an extra set log keeps its slot, while removing the extra drops both', async (t) => {
+  const { store } = await sandbox(t);
+  const routine = { id: 'lower', name: 'Lower', lifts: [{ exerciseId: squat, setCount: 2 }] };
+  await store.startRoutine(routine);
+  await store.updateActiveRoutine({ ...routine, lifts: [{ exerciseId: squat, setCount: 4 }] });
+  const extra = { ...set(50, 8), routineSlot: 2 };
+  await store.addSet(squat, extra);
+  await store.addSet(squat, { ...set(55, 7), routineSlot: 3 });
+  await store.removeSet(squat, 0);
+  const { activeRoutine } = await store.loadWorkoutContext();
+  assert.equal(activeRoutine.routine.lifts[0].setCount, 4);
+  await store.addSet(squat, extra);
+  const { active, draft } = await store.removeSlot(squat, 2);
+  assert.equal(active.routine.lifts[0].setCount, 3);
+  assert.deepEqual(draft.exercises[0].sets, [{ ...set(55, 7), routineSlot: 2 }]);
+});
+
+test('deleting a planned set shifts the current session targets and logs', async (t) => {
+  const { store } = await sandbox(t);
+  const targets = [{ weightKg: 45 }, { weightKg: 55 }, { weightKg: 65 }];
+  const routine = { id: 'lower', name: 'Lower', lifts: [{ exerciseId: squat, setCount: 3, targets }] };
+  await store.saveRoutine(routine);
+  await store.startRoutine(routine);
+  await store.addSet(squat, { ...set(45, 10), routineSlot: 0 });
+  await store.addSet(squat, { ...set(65, 8), routineSlot: 2 });
+
+  const { active, draft } = await store.removeSlot(squat, 0);
+  assert.deepEqual(active.routine.lifts[0].targets, targets.slice(1));
+  assert.deepEqual(active.plan.map(({ slot, target }) => [slot, target.weightKg]), [[0, 55], [1, 65]]);
+  assert.deepEqual(draft.exercises[0].sets, [{ ...set(65, 8), routineSlot: 1 }]);
+  await store.removeSlot(squat, 0);
+  const empty = await store.removeSlot(squat, 0);
+  assert.equal(empty.active.routine.lifts[0].setCount, 0);
+  assert.deepEqual(empty.active.plan, []);
+  assert.deepEqual(empty.draft.exercises, []);
+  const withNewSet = { ...empty.active.routine, lifts: [{ exerciseId: squat, setCount: 1 }] };
+  await store.updateActiveRoutine(withNewSet);
+  await store.addSet(squat, { ...set(60, 8), routineSlot: 0 });
+  await store.finishRankedWorkout({ updateRoutine: true });
+  const { routines } = await store.loadWorkoutContext();
+  assert.deepEqual(routines, [routine]);
+});
+
+test('automatic rep targets follow the latest five sessions, including partial same-day workouts', async (t) => {
+  const { store, setNow } = await sandbox(t);
+  const routine = { id: 'lower', name: 'Lower', lifts: [{ exerciseId: squat, setCount: 2 }] };
+
+  await store.startRoutine(routine);
+  await store.addSet(squat, { ...set(60, 12), routineSlot: 0 });
+  await store.addSet(squat, { ...set(60, 10), routineSlot: 1 });
+  await store.finishRankedWorkout();
+
+  for (const [index, reps] of [11, 10, 9, 8, 7, 6].entries()) {
+    setNow(at(23, 8 + index));
+    await store.startRoutine(routine);
+    await store.addSet(squat, { ...set(60, 20), routineSlot: 0, isWarmup: true });
+    await store.addSet(squat, { ...set(60, reps), routineSlot: 0 });
+    await store.finishRankedWorkout();
+  }
+
+  setNow(at(23, 18));
+  const active = await store.startRoutine(routine);
+  assert.deepEqual(active.plan.map(({ target }) => target.minReps), [8, 10]);
+  assert.deepEqual(active.routine, routine);
+});
+
+test('workout resume keeps pending edits and scroll across reopening and isolates them by session', async (t) => {
+  const { sql, store, setNow } = await sandbox(t);
+  const routine = { id: 'resume', name: 'Resume', lifts: [{ exerciseId: squat, setCount: 2 }] };
+  const active = await store.startRoutine(routine);
+  const resume = {
+    session: active.startedAt, offset: 1234, exerciseId: squat,
+    values: { [squat + ':1']: { weight: '60', reps: '9', bodyweight: '', weighted: true, warmup: false, unit: 'kg' } },
+  };
+  await store.saveWorkoutResume(resume);
+  const reopened = await createWorkoutRepository(sql, () => at(23));
+  assert.deepEqual((await reopened.loadWorkoutContext()).workoutResume, resume);
+  await store.discardDraft();
+  setNow(at(24));
+  await store.startRoutine(routine);
+  await store.saveWorkoutResume(resume);
+  assert.equal((await store.loadWorkoutContext()).workoutResume, null);
+});

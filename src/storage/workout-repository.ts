@@ -1,5 +1,6 @@
+import type { WorkoutResume } from '../workout-resume';
 import { normalizePreferences, type AppPreferences } from '../app-preferences.ts';
-import { checkOpenRoutineSlot, checkRoutine, comparableRoutineHistory, resolveRoutinePlan, sessionPlan, routineProfile, completedRoutineExercises, createUnplannedWorkout, swapRoutineExercise, upsertRoutine, type Routine, type RoutineSession, type WorkoutFinishOptions } from '../routines.ts';
+import { checkOpenRoutineSlot, checkRoutine, comparableRoutineHistory, recentWorkingSets, removeRoutineSlot, restoreRoutineSet, resolveRoutinePlan, sessionPlan, routineProfile, completedRoutineExercises, createUnplannedWorkout, swapRoutineExercise, upsertRoutine, type Routine, type RoutineSession, type WorkoutFinishOptions } from '../routines.ts';
 import { namedMachine, type Exercise, type ExerciseInput } from '../exercises.ts';
 import { shiftMonth, trainingDay as localDay, type HistoryDay, type HistoryLift, type HistoryMonth, type HistorySession, type HistoryWorkout, type HomeTrainingHistory } from '../history.ts';
 import { defaultWeeklyWorkoutGoal, isWeeklyWorkoutGoal, scheduleWorkoutGoal, summarizeWeeklyWorkouts, type WeeklyWorkoutGoals } from '../weekly-workouts.ts';
@@ -304,8 +305,8 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
     return JSON.parse(await readTrainingSetting('active_routine') ?? 'null');
   }
 
-  async function validateRoutine(routine: Routine, unplanned?: boolean) {
-    checkRoutine(routine, new Set((await listCatalog()).map(({ id }) => id)), unplanned);
+  async function validateRoutine(routine: Routine, unplanned?: boolean, allowZeroSets?: boolean) {
+    checkRoutine(routine, new Set((await listCatalog()).map(({ id }) => id)), unplanned, allowZeroSets);
   }
 
   async function readProfile(): Promise<Profile> {
@@ -385,10 +386,10 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       await db.run('INSERT INTO workout_routine_details (session_id, routine_id, routine_name, note) VALUES (?, ?, ?, ?)',
         draft.id, template?.id ?? null, template?.name ?? null, note ?? null);
     }
-    if (template && options.updateRoutine) {
+    if (template && options.updateRoutine && !active?.hasDeletedSet) {
       await writeTrainingSetting('routines', upsertRoutine(await readRoutines(), template));
     }
-    if (active) await db.run("DELETE FROM settings WHERE key = 'active_routine'");
+    if (active) await db.run("DELETE FROM settings WHERE key IN ('active_routine', 'workout_resume')");
     await db.run('DELETE FROM draft_workout WHERE slot = 1');
     if (savedFocus) await db.run("DELETE FROM settings WHERE key = 'draft_training_focus'");
     return { id: draft.id, completedAt, durationSeconds, programId, trainingDayId, exercises, ...(template ? { routineName: template.name } : {}), ...(note ? { note } : {}), ...(split ? { split } : {}) };
@@ -435,7 +436,15 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       const draftState: WorkoutDraft = { exercises: JSON.parse(row.exercises), elapsedBeforeMs: row.elapsedBeforeMs, runningSinceMs: row.runningSinceMs };
       const routines: Routine[] = JSON.parse(row.routines);
       const activeRoutine: RoutineSession | null = JSON.parse(row.activeRoutine);
-      return { draft: draftState.exercises, draftState, catalog: await listCatalog(), routines, activeRoutine };
+      const resume: WorkoutResume | null = activeRoutine ? JSON.parse(await readTrainingSetting('workout_resume') ?? 'null') : null;
+      return { draft: draftState.exercises, draftState, catalog: await listCatalog(), routines, activeRoutine,
+        workoutResume: resume?.session === activeRoutine?.startedAt ? resume : null };
+    }),
+
+    saveWorkoutResume: (resume: WorkoutResume) => queued(async () => {
+      if ((await readActiveRoutine())?.startedAt === resume.session) {
+        await writeTrainingSetting('workout_resume', resume);
+      }
     }),
 
     saveRoutine: (routine: Routine) => queued(() => inTransaction(db, async () => {
@@ -458,8 +467,9 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       const previous = await routinePrevious(routine, ids);
       const now = clock();
       const pinLevelExerciseIds = (await readAppPreferences()).pinLevelExerciseIds ?? [];
-      const comparable = comparableRoutineHistory(routine, await assessmentHistory(now, ids), pinLevelExerciseIds);
-      const active = { routine, startedAt: now.getTime(), previous, pinLevelExerciseIds,
+      const history = await assessmentHistory(now, ids);
+      const comparable = comparableRoutineHistory(routine, history, pinLevelExerciseIds);
+      const active = { routine, startedAt: now.getTime(), previous, pinLevelExerciseIds, recentSets: recentWorkingSets(ids, history),
         plan: resolveRoutinePlan(routine, comparable, pinLevelExerciseIds),
         ...routineProfile(await readProfile()) };
       await db.run("DELETE FROM settings WHERE key = 'draft_training_focus'");
@@ -476,7 +486,9 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       }
       const { active, draft } = createUnplannedWorkout(currentDraft, clock().getTime());
       if (!currentDraft.exercises.length) Object.assign(active, routineProfile(await readProfile()));
-      active.previous = await routinePrevious(active.routine, active.routine.lifts.map(({ exerciseId }) => exerciseId));
+      const ids = active.routine.lifts.map(({ exerciseId }) => exerciseId);
+      active.previous = await routinePrevious(active.routine, ids);
+      active.recentSets = ids.length ? recentWorkingSets(ids, await assessmentHistory(clock(), ids)) : {};
       if (draft.exercises.length) await writeDraft(draft);
       await writeTrainingSetting('active_routine', active);
       return { active, draft };
@@ -485,9 +497,10 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
     updateActiveRoutine: (routine: Routine) => queued(() => inTransaction(db, async () => {
       const active = await readActiveRoutine();
       if (!active || active.routine.id !== routine.id) throw new Error('The routine changed.');
-      await validateRoutine(routine, active.unplanned);
+      await validateRoutine(routine, active.unplanned, active.hasDeletedSet);
       const added = routine.lifts.map(({ exerciseId }) => exerciseId).filter((id) => !Object.hasOwn(active.previous, id));
-      const next = { ...active, routine, previous: { ...active.previous, ...await routinePrevious(routine, added) } };
+      const next = { ...active, routine, previous: { ...active.previous, ...await routinePrevious(routine, added) },
+        recentSets: { ...active.recentSets, ...(added.length ? recentWorkingSets(added, await assessmentHistory(clock(), added)) : {}) } };
       await writeTrainingSetting('active_routine', next);
       return next;
     })),
@@ -496,9 +509,10 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       const active = await readActiveRoutine();
       const draft = await loadDraftState();
       const next = swapRoutineExercise(active, draft.exercises, from, to);
-      await validateRoutine(next.routine, next.unplanned);
+      await validateRoutine(next.routine, next.unplanned, next.hasDeletedSet);
       if (!Object.hasOwn(next.previous, to)) {
         next.previous = { ...next.previous, ...await routinePrevious(next.routine, [to]) };
+        next.recentSets = { ...next.recentSets, ...recentWorkingSets([to], await assessmentHistory(clock(), [to])) };
       }
       await writeTrainingSetting('active_routine', next);
       return next;
@@ -608,7 +622,8 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       const volumeKg = sets.reduce((total, { exerciseId, reps, weightKg, bodyweightKg, pinLevel }) =>
         total + workingSetVolume(exerciseId, { reps, weightKg, bodyweightKg: bodyweightKg ?? undefined,
           pinLevel: pinLevel ?? undefined }, recapPinKgPerLevel), 0);
-      return { ...result, workingSets: sets.length, volumeKg };
+      return { ...result, workingSets: sets.length, volumeKg,
+        ...(sets.some(({ pinLevel }) => pinLevel !== null) ? { estimatedVolume: true as const } : {}) };
     }),
 
     getWorkingSetCounts: (...range: [start: string, end: string] | []) => queued(() =>
@@ -735,6 +750,27 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       });
     },
 
+    removeSlot: (exerciseId: string, slot: number) => queued(() => inTransaction(db, async () => {
+      const active = await readActiveRoutine();
+      if (!active) throw new Error('No active workout.');
+      const draft = await loadDraftState();
+      const next = removeRoutineSlot(active, draft.exercises, exerciseId, slot);
+      if (!draft.exercises.length) {
+        draft.runningSinceMs = null;
+        draft.elapsedBeforeMs = 0;
+      }
+      await writeDraft(draft);
+      await writeTrainingSetting('active_routine', next);
+      return { active: next, draft };
+    })),
+
+    restoreSet: (exerciseId: string, index: number, set: WorkoutSet) => updateDraft(async (draft) => {
+      const active = await readActiveRoutine();
+      if (!active) throw new Error('No active workout.');
+      restoreRoutineSet(active, draft.exercises, exerciseId, index, set);
+      if (draft.runningSinceMs === null && !draft.elapsedBeforeMs) draft.runningSinceMs = active.startedAt;
+    }),
+
     pauseTimer: () => updateDraft((draft) => {
       if (draft.runningSinceMs === null) return;
       draft.elapsedBeforeMs = elapsedWorkoutMs(draft, clock().getTime());
@@ -746,7 +782,7 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
     }),
 
     discardDraft: () => queued(() => inTransaction(db, async () => {
-      await db.run("DELETE FROM settings WHERE key IN ('draft_training_focus', 'active_routine')");
+      await db.run("DELETE FROM settings WHERE key IN ('draft_training_focus', 'active_routine', 'workout_resume')");
       return db.run('DELETE FROM draft_workout WHERE slot = 1');
     })),
 

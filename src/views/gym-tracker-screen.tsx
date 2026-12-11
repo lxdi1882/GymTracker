@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Compone
 import {
   AccessibilityInfo,
   Animated,
+  AppState,
   BackHandler,
   I18nManager,
   Image,
@@ -21,9 +22,11 @@ import {
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, Image as SvgImage, Pattern, Rect } from 'react-native-svg';
 
-import { MotionPressable, ReducedMotion, motion, nativeMotion } from '../motion';
+import { MotionPressable, ReducedMotion, Reveal, motion, nativeMotion } from '../motion';
+import { saveWorkoutResume } from '../workout-storage';
+import type { WorkoutResume } from '../workout-resume';
 import { BottomNavigation } from '../bottom-navigation';
-import { baseExerciseId, supportsPinLevel } from '../exercises';
+import { baseExerciseId, exerciseName, supportsPinLevel } from '../exercises';
 import { ExercisePicker } from '../exercise-picker';
 import { HomeScreen } from '../home-screen';
 import { GraphExerciseScreen } from './graph-exercise-screen';
@@ -42,7 +45,7 @@ import { RoutineKeypad, RoutineWorkout, useRoutineSetInput } from './routine-wor
 import { WorkoutDiscardSheet, WorkoutFinishSheet } from './workout-finish-sheet';
 import { SessionLogSheet, WorkoutTimers } from './session-clock';
 import { SessionResults } from './rank-results';
-import { plannedExerciseIds } from '../routines';
+import { completedRoutineSlots, plannedExerciseIds } from '../routines';
 import { createThemedStyles, newspaperSerif, ThemeContext, themes, useTheme } from '../theme';
 import { WeightUnitContext } from '../weight-unit-context';
 import { useAppPreferences } from '../view-models/use-app-preferences';
@@ -109,10 +112,10 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
     currentDay, currentWeek, weeklyWorkouts, weeklyWorkoutsFailed, retryWeeklyWorkouts, changeWeeklyWorkoutGoal,
     selectTab, openSettings, openWorkout, openHistory, openProgress, openGraphs, openGraphExercises, openBodyweightGraph, openMuscleSplit, openMuscleGoals, removeSet, finishWorkout,
     retryWorkoutLog, retryProgress,
-    routines, activeRoutine, routinePicker, beginRoutine, saveRoutineTemplate, addRoutineLift, swapRoutineLift, addNamedMachine, addRoutineSlot, logRoutineSlot, discardWorkout,
+    routines, activeRoutine, workoutResume, routinePicker, beginRoutine, saveRoutineTemplate, addRoutineLift, swapRoutineLift, addNamedMachine, addRoutineSlot, removeRoutineSlot, logRoutineSlot, discardWorkout, setFeedback, canUndoRemove, undoRemoveSet,
     deleteRoutineTemplate, closeRoutinePicker, startEmptyWorkout, confirmRoutineGenerated,
   } = useGymTrackerViewModel();
-  const { width, fontScale } = useWindowDimensions();
+  const { width, height: screenHeight, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const profileTopInset = width <= shellMaxWidth && !error ? insets.top : 0;
   const profileAtStatusBar = tab === 'profile' && profileTopInset > 0;
@@ -120,7 +123,35 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
   const [scrolledProfileKey, setScrolledProfileKey] = useState<number>();
   const coverAtStatusBar = profileAtStatusBar && scrolledProfileKey !== activeRoute.key;
   const compactHeader = width < 370 || fontScale >= 1.5;
-  const editor = useRoutineSetInput(activeRoutine?.startedAt, draft, activeRoutine?.bodyweightKg);
+  const sessionStart = activeRoutine?.startedAt;
+  const initialResume = workoutResume?.session === sessionStart ? workoutResume : null;
+  const resume = useRef<WorkoutResume | null>(null);
+  if (resume.current?.session !== sessionStart) {
+    resume.current = sessionStart === undefined ? null : initialResume ?? { session: sessionStart, offset: 0, values: {} };
+  }
+  const scrollSave = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const persistResume = useCallback(() => {
+    clearTimeout(scrollSave.current);
+    scrollSave.current = undefined;
+    if (resume.current) void saveWorkoutResume(resume.current).catch(() => {});
+  }, []);
+  const editor = useRoutineSetInput(sessionStart, draft, activeRoutine?.bodyweightKg, initialResume?.values, (values) => {
+    if (!resume.current) return;
+    resume.current = { ...resume.current, values };
+    persistResume();
+  });
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active' && scrollSave.current) persistResume();
+    });
+    const flush = () => { if (scrollSave.current) persistResume(); };
+    if (Platform.OS === 'web') window.addEventListener('pagehide', flush);
+    return () => {
+      flush();
+      subscription.remove();
+      if (Platform.OS === 'web') window.removeEventListener('pagehide', flush);
+    };
+  }, [persistResume]);
   const machineLoad: MachineLoadPreferences = {
     pinIds: app.preferences.pinLevelExerciseIds ?? [],
     saving: app.saving || !app.ready,
@@ -139,7 +170,12 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
     },
   };
   const keypadOpen = tab === 'workout' && !!activeRoutine && !!editor.focus;
-  const workoutScroll = useRef({ offset: 0, height: 0 });
+  const workoutScroll = useRef({ route: -1, offset: 0, height: 0, contentHeight: 0, restoreTo: 0 });
+  if (tab === 'workout' && workoutScroll.current.route !== activeRoute.key) {
+    workoutScroll.current = { route: activeRoute.key, offset: 0, height: 0, contentHeight: 0, restoreTo: resume.current?.offset ?? 0 };
+  }
+  const exerciseOffsets = useRef(new Map<string, () => number>());
+  const [workoutFocus, setWorkoutFocus] = useState<{ session: number; id: string }>();
   const [workoutExit, setWorkoutExit] = useState<'save' | 'discard'>();
   const [showLog, setShowLog] = useState(false);
   const [choosing, setChoosing] = useState<{ swapFrom?: string }>();
@@ -242,11 +278,26 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
   }, [reduceMotion, screenOffset, screenOpacity]);
 
   const template = activeRoutine && !activeRoutine.unplanned && routines.find(({ id }) => id === activeRoutine.routine.id);
-  const routineChanged = !!template && JSON.stringify(template.lifts) !== JSON.stringify(activeRoutine?.routine.lifts);
+  const routineChanged = !!template && !activeRoutine?.hasDeletedSet
+    && JSON.stringify(template.lifts) !== JSON.stringify(activeRoutine?.routine.lifts);
   const usedRoutineExercises = activeRoutine && plannedExerciseIds(activeRoutine);
   const swapping = catalog.find(({ id }) => id === choosing?.swapFrom);
   const showWorkout = loaded && tab === 'workout';
   const restSince = lastTimed?.set.loggedAtMs ?? null;
+  const currentLifts = activeRoutine?.routine.lifts;
+  const focusedId = workoutFocus?.session === sessionStart ? workoutFocus?.id : initialResume?.exerciseId;
+  const focusedExercise = currentLifts?.find(({ exerciseId }) => exerciseId === focusedId);
+  const lastExercise = currentLifts?.find(({ exerciseId }) => exerciseId === lastTimed?.exerciseId
+    || activeRoutine?.swappedFrom?.[exerciseId]?.includes(lastTimed?.exerciseId ?? ''));
+  const currentExercise = focusedExercise ?? lastExercise ?? currentLifts?.find(({ exerciseId, setCount }) =>
+    completedRoutineSlots(activeRoutine!, exerciseId, draft).size < setCount) ?? currentLifts?.[0];
+  const workingSets = draft.reduce((count, lift) => count + lift.sets.filter((set) => !set.isWarmup).length, 0);
+  const plan = activeRoutine?.plan;
+  const planned = plan?.length ? {
+    total: plan.length,
+    done: plan.filter(({ exerciseId, slot }) => draft.some((lift) => lift.exerciseId === exerciseId
+      && lift.sets.some((set) => !set.isWarmup && set.routineSlot === slot))).length,
+  } : undefined;
 
   return (
     <SafeAreaView edges={profileAtStatusBar ? ['left', 'right']
@@ -262,6 +313,20 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                 const visible = route.key === activeRoute.key;
                 const parentTab = routes[index - 1]?.tab;
                 const workoutRoute = route.tab === 'workout' && loaded;
+                const showRestore = workoutRoute && visible && canUndoRemove && !keypadOpen;
+                function restoreWorkoutScroll() {
+                  const scroll = workoutScroll.current;
+                  const view = scrollViews.current.get(route.key);
+                  if (!view || scroll.route !== route.key || !scroll.height || !scroll.contentHeight || !scroll.restoreTo) return;
+                  const y = Math.max(0, Math.min(scroll.restoreTo, scroll.contentHeight - scroll.height));
+                  scroll.restoreTo = 0;
+                  scroll.offset = y;
+                  view.scrollTo({ y, animated: false });
+                }
+                function jumpToWorkoutExercise(id: string) {
+                  const y = exerciseOffsets.current.get(id)?.();
+                  if (y !== undefined) scrollViews.current.get(route.key)?.scrollTo({ y: Math.max(0, y - 4), animated: !reduceMotion });
+                }
                 const heading = route.tab !== 'home' && route.tab !== 'profile' && (
                   <View style={[styles.topBar, workoutRoute && compactHeader && styles.compactTopBar]}>
                     {parentTab && (
@@ -274,7 +339,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                       </MotionPressable>
                     )}
                     <Text accessibilityRole="header" style={[styles.appTitle, (isPaper || isNewspaper) && styles.serifTitle,
-                      workoutRoute && compactHeader && styles.compactTitle]}>
+                      workoutRoute && styles.compactTitle]}>
                       {titles[route.tab]}
                     </Text>
                     {workoutRoute && totalSets > 0 && (
@@ -298,6 +363,21 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                     pointerEvents={visible ? 'auto' : 'none'}
                     aria-hidden={!visible} accessibilityElementsHidden={!visible}
                     importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}>
+                    {workoutRoute && visible && activeRoutine && (
+                      <View style={styles.workoutHeader}>
+                        {heading}
+                        <WorkoutTimers draft={!totalSets ? { ...draftState, runningSinceMs: activeRoutine.startedAt } : draftState}
+                          totalSets={totalSets} restSince={restSince} planned={planned} workingSets={workingSets}
+                          currentExercise={currentExercise && currentLifts && {
+                            id: currentExercise.exerciseId,
+                            name: exerciseName(currentExercise.exerciseId, catalog),
+                            index: currentLifts.indexOf(currentExercise),
+                          }}
+                          feedback={setFeedback}
+                          onJump={() => { if (currentExercise) jumpToWorkoutExercise(currentExercise.exerciseId); }}
+                          onOpen={() => { editor.close(); setShowLog(true); }} />
+                      </View>
+                    )}
                     {route.tab === 'graph-exercises' ? (
                       <GraphExerciseScreen
                         heading={heading}
@@ -313,23 +393,30 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                     }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={route.tab !== 'workout'}
                       onLayout={route.tab === 'workout' && visible ? ({ nativeEvent }) => {
                         workoutScroll.current.height = nativeEvent.layout.height;
+                        restoreWorkoutScroll();
+                      } : undefined}
+                      onContentSizeChange={workoutRoute && visible ? (_, height) => {
+                        workoutScroll.current.contentHeight = height;
+                        restoreWorkoutScroll();
                       } : undefined}
                       automaticallyAdjustContentInsets={route.tab === 'profile' ? false : undefined}
                       onScroll={route.tab === 'workout' && visible ? ({ nativeEvent }) => {
-                        workoutScroll.current.offset = nativeEvent.contentOffset.y;
+                        const scroll = workoutScroll.current;
+                        if (scroll.restoreTo) return;
+                        scroll.offset = Math.max(0, nativeEvent.contentOffset.y);
+                        if (!resume.current || resume.current.offset === scroll.offset) return;
+                        resume.current = { ...resume.current, offset: scroll.offset };
+                        clearTimeout(scrollSave.current);
+                        scrollSave.current = setTimeout(persistResume, 150);
                       } : route.tab === 'profile' && visible && profileAtStatusBar ? ({ nativeEvent }) => {
                       const beyondCover = profileCoverHeight.current > 0
                         && nativeEvent.contentOffset.y >= profileCoverHeight.current - profileTopInset;
                         setScrolledProfileKey(beyondCover ? route.key : undefined);
                       } : undefined}
                       scrollEventThrottle={16}
-                      contentContainerStyle={[styles.content, route.tab === 'workout' && styles.workoutContent,
+                      contentContainerStyle={[styles.content, route.tab === 'workout' && styles.workoutContent, showRestore && styles.workoutRestoreInset,
                         route.tab === 'profile' && styles.profileContent]}>
-                      {heading}
-                      {workoutRoute && visible && !keyboardOpen && (
-                        <WorkoutTimers draft={activeRoutine && !totalSets ? { ...draftState, runningSinceMs: activeRoutine.startedAt } : draftState}
-                          totalSets={totalSets} restSince={restSince} onOpen={() => setShowLog(true)} />
-                      )}
+                      {(!workoutRoute || !activeRoutine) && heading}
                       {route.tab === 'settings' ? (
                         <SettingsScreen app={app} profile={profile} onProfileChange={saveProfile} onRetryProfile={retryProgress}
                           trainingPlan={trainingPlan} trainingPlanFailed={trainingPlanFailed}
@@ -390,7 +477,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                       ) : route.tab === 'workout' ? (
                         activeRoutine && (
                           <RoutineWorkout active={activeRoutine} draft={draft} catalog={catalog} busy={busy || app.saving} editor={editor} machineLoad={machineLoad}
-                            onLog={logRoutineSlot} onRemove={removeSet} onAddSet={addRoutineSlot}
+                            onLog={logRoutineSlot} onRemove={removeSet} onAddSet={addRoutineSlot} onDeleteSlot={removeRoutineSlot}
                             onAddExercise={() => { editor.close(); setChoosing({}); }}
                             onDiscard={() => {
                               editor.close();
@@ -398,10 +485,19 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                               else void discardWorkout();
                             }}
                             onSwap={(exerciseId) => { editor.close(); setChoosing({ swapFrom: exerciseId }); }}
-                            onJump={(y) => scrollViews.current.get(route.key)?.scrollTo({ y, animated: !reduceMotion })}
+                            onExercise={(id) => {
+                              setWorkoutFocus((current) => current?.session === activeRoutine.startedAt && current.id === id
+                                ? current : { session: activeRoutine.startedAt, id });
+                              if (!resume.current || resume.current.exerciseId === id) return;
+                              resume.current = { ...resume.current, exerciseId: id };
+                              persistResume();
+                            }}
+                            onLocate={(id, offset) => exerciseOffsets.current.set(id, offset)}
+                            onJump={jumpToWorkoutExercise}
                             onReveal={(y) => {
                               const { offset, height } = workoutScroll.current;
-                              const available = height - (keypadOpen ? 0 : 245);
+                              const keypadSpace = width > screenHeight && screenHeight < 480 ? 150 : 245;
+                              const available = height - (keypadOpen ? 0 : keypadSpace);
                               if (y < offset || y + 62 > offset + available) {
                                 scrollViews.current.get(route.key)?.scrollTo({ y: Math.max(0, y - 12), animated: !reduceMotion });
                               }
@@ -427,6 +523,15 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                         />
                       )}
                     </ScrollView>}
+                    {showRestore && (
+                      <Reveal change="restore set log" distance={8} style={styles.workoutRestore}>
+                        <Text accessibilityLiveRegion="polite" style={styles.workoutRestoreMessage}>Set log undone</Text>
+                        <MotionPressable accessibilityRole="button" accessibilityLabel="Restore set log" onPress={undoRemoveSet}
+                          disabled={busy} pressCorners={[16, 10]} style={styles.workoutRestoreButton}>
+                          <Text style={styles.workoutRestoreLabel}>Restore</Text>
+                        </MotionPressable>
+                      </Reveal>
+                    )}
                   </Animated.View>
                 );
               })}
@@ -514,7 +619,15 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   appTitle: { minWidth: 0, flexShrink: 1, color: colors.onSurface, fontSize: 22, fontWeight: '700' },
   serifTitle: { fontFamily: newspaperSerif },
   content: { gap: 16, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 24 },
-  workoutContent: { paddingTop: 12, paddingBottom: 22 },
+  workoutHeader: { paddingHorizontal: 12, paddingBottom: 8, gap: 3, backgroundColor: colors.surface,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.surfaceHigh },
+  workoutContent: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 22 },
+  workoutRestoreInset: { paddingBottom: 80 },
+  workoutRestore: { position: 'absolute', bottom: 8, start: 16, end: 16, flexDirection: 'row', alignItems: 'center',
+    gap: 8, paddingStart: 14, paddingEnd: 4, borderRadius: 20, backgroundColor: colors.chartSurface, boxShadow: depth.compact },
+  workoutRestoreMessage: { flex: 1, color: colors.chartInk, fontWeight: '700', paddingVertical: 8 },
+  workoutRestoreButton: { minHeight: 48, paddingHorizontal: 12, justifyContent: 'center' },
+  workoutRestoreLabel: { color: colors.chartAccent, fontWeight: '800' },
   profileContent: { paddingHorizontal: 0, paddingTop: 0 },
   profileBody: { paddingHorizontal: 20 },
   profileStatusBar: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: colors.surface },

@@ -1,3 +1,4 @@
+import type { WorkoutResume } from './workout-resume';
 import { openDatabaseAsync } from 'expo-sqlite';
 
 import { createWorkoutRepository, type WorkoutRepository } from './storage/workout-repository';
@@ -55,6 +56,14 @@ export async function removeDraftSet(exerciseId: string, index: number) {
   return (await getWorkoutRepository()).removeSet(exerciseId, index);
 }
 
+export async function removeDraftSlot(exerciseId: string, slot: number) {
+  return (await getWorkoutRepository()).removeSlot(exerciseId, slot);
+}
+
+export async function restoreDraftSet(exerciseId: string, index: number, set: WorkoutSet) {
+  return (await getWorkoutRepository()).restoreSet(exerciseId, index, set);
+}
+
 export async function finishDraft() {
   return (await getWorkoutRepository()).finishDraft();
 }
@@ -65,6 +74,10 @@ export async function loadExerciseBaseline(exerciseId: string) {
 
 export async function loadWeeklyProgress() {
   return (await getWorkoutRepository()).getWeeklyProgress();
+}
+
+export async function saveWorkoutResume(resume: WorkoutResume) {
+  return (await getWorkoutRepository()).saveWorkoutResume(resume);
 }
 
 export async function loadWorkoutContext() {

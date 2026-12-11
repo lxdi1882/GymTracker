@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { comparableRoutineHistory, resolveRoutinePlan } from '../src/routines.ts';
+import { comparableRoutineHistory, recentWorkingSets, resolveRoutinePlan, workoutSetSuggestion } from '../src/routines.ts';
 import { assessWorkout, badgesFromHistory, describePersonalTarget, describeSessionGrade, describeWorkingSet, groupBadges, legacyBenchmarkVersion, performanceBadge, personalEstimate, profileLiftHistory } from '../src/workout-results.ts';
-import { workingVolume } from '../src/workout.ts';
+import { sessionVolume, totalVolume, workingVolume } from '../src/workout.ts';
 
 const bench = 'barbell-bench-press';
 const squat = 'barbell-squat';
@@ -20,6 +20,7 @@ test('volume uses every actual non-warm-up set, with decimal weights and zero-vo
     { ...set(20, 10), isWarmup: true }, set(60, 8, 0), set(60, 8, 1), set(60, 7, 2),
   ]));
   assert.equal(workingVolume(workout.exercises), 1380);
+  assert.equal(totalVolume(workout.exercises), 1580);
   const partial = grade(workout, plan, [], context);
   assert.deepEqual([partial.grade, partial.completedSets, partial.hits], ['B', 3, 2]);
   workout.exercises[0].sets.push(set(62.5, 3, 3));
@@ -291,4 +292,33 @@ test('automatic targets use five comparable workouts and reps at the selected we
     { weightKg: 35, minReps: 6, maxReps: 8 },
     { pinLevel: 5, minReps: 5, maxReps: 6 },
   ]);
+});
+
+test('logging suggestions start with one workout, cap samples at five, and carry a working set forward', () => {
+  const active = { routine: { id: 'push', name: 'Push', lifts: [{ exerciseId: bench, setCount: 3 }] },
+    startedAt: 1, previous: {} };
+  const warmup = { ...set(20, 12, 0), isWarmup: true };
+  const warmupOnly = workoutSetSuggestion(active, bench, 1, 1, false, [warmup]);
+  assert.equal(warmupOnly.target.minReps, undefined);
+  const today = workoutSetSuggestion(active, bench, 1, 1, false, [warmup, set(45, 7, 0)]);
+  assert.equal(today.fromToday, true);
+  assert.deepEqual(today.target, { weightKg: 45, minReps: 7, maxReps: undefined });
+  const history = [20, 6, 7, 8, 9, 10].map((reps, index) => ({
+    ...session(exercise(bench, [warmup, set(50, reps, 0)])),
+    completedAt: new Date(Date.UTC(2026, 10, 20 + index)).toISOString(),
+  }));
+  const suggestion = (workouts) => workoutSetSuggestion(
+    { ...active, recentSets: recentWorkingSets([bench], workouts) }, bench, 0, 0, false, []).target;
+  assert.equal(suggestion(history.slice(-1)).minReps, 10);
+  assert.equal(suggestion(history.slice(-2)).minReps, 9);
+  assert.deepEqual([suggestion(history.slice(-4)).minReps, suggestion(history.slice(-4)).maxReps], [8, 9]);
+  assert.equal(suggestion(history).minReps, 8);
+  assert.equal(workoutSetSuggestion({ ...active, plan: planFor(bench, 55, 6, 3) }, bench, 1, 1, false,
+    [set(45, 7, 0)]).target.minReps, 6);
+});
+
+test('session volume labels pin estimates and counts warm-ups consistently', () => {
+  const pins = [{ ...set(0, 10), pinLevel: 4 }, { ...set(0, 5), pinLevel: 2, isWarmup: true }];
+  assert.deepEqual(sessionVolume([exercise(pulldown, pins)]), { label: 'Estimated total volume', kg: 250 });
+  assert.deepEqual(sessionVolume([exercise(bench, [{ ...set(30, 8), isWarmup: true }])]), { label: 'Total volume', kg: 240 });
 });

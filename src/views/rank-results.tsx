@@ -14,7 +14,7 @@ import { useWeightUnit } from '../weight-unit-context';
 import { formatWeight } from '../weight-units';
 import { createThemedStyles, newspaperSerif, themes, useTheme } from '../theme';
 import type { Comparison } from '../training-profile';
-import { formatSessionMinutes, recapPinKgPerLevel, workingVolume } from '../workout';
+import { formatSessionMinutes, recapPinKgPerLevel, sessionVolume } from '../workout';
 import { ComicBurst, ComicHalftone } from './comic-art';
 import { MuscleGoalReveal } from './muscle-goal-reveal';
 import { MuscleHeatmapCard } from './muscle-heatmap-card';
@@ -230,12 +230,11 @@ export function SessionResults({ result, catalog, profileSex, workoutHeatmapFull
 
   const duration = result.workout.durationSeconds;
   const time = duration < 60 ? '<1 min' : formatSessionMinutes(duration * 1000);
-  const volume = workingVolume(result.workout.exercises, recapPinKgPerLevel);
+  const { kg: volume, label: volumeLabel } = sessionVolume(result.workout.exercises);
   const pinSets = result.workout.exercises.flatMap(({ exerciseId, sets }) => sets
     .filter((set) => set.pinLevel !== undefined)
     .map((set) => ({ exerciseId, set })));
   const featuredPin = volume === 0 ? pinSets.find(({ set }) => !set.isWarmup) ?? pinSets[0] : undefined;
-  const volumeLabel = 'Volume lifted';
   const heatmapCounts = useMemo(() => workoutHeatmapCounts(result.workout.exercises), [result.workout.exercises]);
   const bigWin = result.grade === 'S' || result.grade === 'SS';
   const featuredBadge = result.badgeChanges.find(({ previous }) => previous) ?? result.badgeChanges[0];

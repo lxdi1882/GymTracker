@@ -1,3 +1,4 @@
+import type { WorkoutResume } from '../workout-resume';
 import { AndroidHaptics, ImpactFeedbackStyle, impactAsync, performAndroidHapticsAsync } from 'expo-haptics';
 import { AppState, Platform } from 'react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -6,12 +7,12 @@ import { exerciseName, exercises, type Exercise } from '../exercises';
 import { dateForDay, trainingDay, type HomeTrainingHistory } from '../history';
 import type { LiftChartTarget, WeeklyProgress } from '../progression';
 import type { Muscle, PlanContext } from '../training-plan';
-import { plannedExerciseIds, type Routine, type RoutineSession, type WorkoutFinishOptions } from '../routines';
+import { completedRoutineSlots, plannedExerciseIds, type Routine, type RoutineSession, type WorkoutFinishOptions } from '../routines';
 import { type ProfileAction } from '../training-profile';
 import { workoutWeek, type WeeklyWorkouts } from '../weekly-workouts';
 import { emptyWorkoutDraft, lastTimedSet, type WorkoutDraft, type WorkoutSet } from '../workout';
 import {
-  deleteRoutine, discardRoutine, saveNamedMachine, saveRoutine, startRoutine, startUnplannedWorkout, swapActiveRoutineExercise, updateActiveRoutine, finishRankedWorkout, logTimedSet, loadTrainingProfile, loadProfile, changeProfile, loadHomeTrainingHistory, loadWeeklyProgress, loadTrainingPlan, loadWorkoutContext, removeDraftSet, saveMuscleGoal, loadWeeklyWorkouts, saveWeeklyWorkoutGoal,
+  deleteRoutine, discardRoutine, saveNamedMachine, saveRoutine, startRoutine, startUnplannedWorkout, swapActiveRoutineExercise, updateActiveRoutine, finishRankedWorkout, logTimedSet, loadTrainingProfile, loadProfile, changeProfile, loadHomeTrainingHistory, loadWeeklyProgress, loadTrainingPlan, loadWorkoutContext, removeDraftSet, removeDraftSlot, restoreDraftSet, saveMuscleGoal, loadWeeklyWorkouts, saveWeeklyWorkoutGoal,
 } from '../workout-storage';
 
 
@@ -47,6 +48,8 @@ export function useGymTrackerViewModel() {
   const { tab } = activeRoute;
   const backTab = routes.at(-2)?.tab;
   const [draftState, setDraftState] = useState<WorkoutDraft>(emptyWorkoutDraft);
+  const [setFeedback, setSetFeedback] = useState<{ session: number; warmup: boolean; exerciseDone: boolean }>();
+  const [removedSet, setRemovedSet] = useState<{ session: number; exerciseId: string; index: number; set: WorkoutSet }>();
   const draft = draftState.exercises;
   const [lastWorkoutId, setLastWorkoutId] = useState<string>();
   const [historyRevision, setHistoryRevision] = useState(0);
@@ -55,6 +58,7 @@ export function useGymTrackerViewModel() {
   const [trainingPlanFailed, setTrainingPlanFailed] = useState(false);
   const [trainingPlanAttempt, setTrainingPlanAttempt] = useState(0);
   const [routines, setRoutines] = useState<Routine[]>([]);
+  const [workoutResume, setWorkoutResume] = useState<WorkoutResume | null>(null);
   const [activeRoutine, setActiveRoutine] = useState<RoutineSession | null>(null);
   const [routinePicker, setRoutinePicker] = useState(false);
   const [recap, setRecap] = useState<{ progress: WeeklyProgress; training: HomeTrainingHistory } | null>(null);
@@ -161,6 +165,7 @@ export function useGymTrackerViewModel() {
     setDraftState(log.draftState);
     setRoutines(log.routines);
     setActiveRoutine(log.activeRoutine);
+    setWorkoutResume(log.workoutResume);
     setCatalog(log.catalog);
     setLoaded(true);
   }
@@ -260,6 +265,7 @@ export function useGymTrackerViewModel() {
   function swapRoutineLift(from: string, to: string) {
     return run(async () => {
       setActiveRoutine(await swapActiveRoutineExercise(from, to));
+      setRemovedSet(undefined);
     }, 'Couldn’t swap that exercise. Try again.');
   }
 
@@ -287,10 +293,16 @@ export function useGymTrackerViewModel() {
   }
 
   function logRoutineSlot(exerciseId: string, slot: number, set: WorkoutSet) {
+    if (!activeRoutine) return Promise.resolve(false);
     return run(async () => {
-      const next = await logTimedSet(exerciseId, set.isWarmup ? set : { ...set, routineSlot: slot });
+      const next = await logTimedSet(exerciseId, { ...set, routineSlot: slot });
+      const lift = activeRoutine.routine.lifts.find((item) => item.exerciseId === exerciseId);
+      const exerciseDone = !set.isWarmup && !!lift
+        && completedRoutineSlots(activeRoutine, exerciseId, next.exercises).size === lift.setCount;
       setDraftState(next);
-      workoutHaptic(profile);
+      setRemovedSet(undefined);
+      setSetFeedback({ session: activeRoutine.startedAt, warmup: !!set.isWarmup, exerciseDone });
+      workoutHaptic(profile, exerciseDone);
     }, 'Couldn’t log that set. Try again.');
   }
 
@@ -337,16 +349,38 @@ export function useGymTrackerViewModel() {
   }
 
   function removeSet(id: string, index: number) {
+    const set = draft.find(({ exerciseId }) => exerciseId === id)?.sets[index];
+    if (!set || !activeRoutine) return;
     void run(async () => {
       setDraftState(await removeDraftSet(id, index));
+      setRemovedSet({ session: activeRoutine.startedAt, exerciseId: id, index, set });
     }, 'Couldn’t remove that set. Try again.');
+  }
+
+  function undoRemoveSet() {
+    if (!removedSet || removedSet.session !== activeRoutine?.startedAt) return;
+    const { exerciseId, index, set } = removedSet;
+    void run(async () => {
+      setDraftState(await restoreDraftSet(exerciseId, index, set));
+      setRemovedSet(undefined);
+    }, 'Couldn’t restore that set. Try again.');
+  }
+
+  function removeRoutineSlot(exerciseId: string, slot: number, beforeApply: () => void) {
+    return run(async () => {
+      const next = await removeDraftSlot(exerciseId, slot);
+      beforeApply();
+      setActiveRoutine(next.active);
+      setDraftState(next.draft);
+      setRemovedSet(undefined);
+    }, 'Couldn’t delete that set. Try again.');
   }
 
   function finishWorkout(options: WorkoutFinishOptions) {
     if (!totalSets) return;
     return run(async () => {
       const result = await finishRankedWorkout(options);
-      if (options.updateRoutine && activeRoutine && !activeRoutine.unplanned) {
+      if (options.updateRoutine && activeRoutine && !activeRoutine.unplanned && !activeRoutine.hasDeletedSet) {
         setRoutines((saved) => saved.map((routine) => routine.id === activeRoutine.routine.id ? activeRoutine.routine : routine));
       }
       setActiveRoutine(null);
@@ -385,7 +419,9 @@ export function useGymTrackerViewModel() {
     }, totalSets, recap,
     draftSummary: activeRoutine ? { name: activeRoutine.routine.name, setCount: totalSets }
       : draft.length ? { name: exerciseName(draft[draft.length - 1].exerciseId, catalog), setCount: totalSets } : null,
-    routines, activeRoutine, routinePicker, beginRoutine, saveRoutineTemplate, addRoutineLift, swapRoutineLift, addNamedMachine, addRoutineSlot, logRoutineSlot, discardWorkout,
+    routines, activeRoutine, workoutResume, routinePicker, beginRoutine, saveRoutineTemplate, addRoutineLift, swapRoutineLift, addNamedMachine, addRoutineSlot, removeRoutineSlot, logRoutineSlot, discardWorkout,
+    setFeedback: activeRoutine && setFeedback?.session === activeRoutine.startedAt ? setFeedback : undefined,
+    canUndoRemove: !!activeRoutine && removedSet?.session === activeRoutine.startedAt, undoRemoveSet,
     deleteRoutineTemplate, closeRoutinePicker: () => setRoutinePicker(false),
     confirmRoutineGenerated: () => workoutHaptic(profile, true),
     startEmptyWorkout,

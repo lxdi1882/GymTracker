@@ -6,7 +6,7 @@ import { motion, nativeMotion, ReducedMotion } from '../motion';
 import { createThemedStyles } from '../theme';
 import { useWeightUnit } from '../weight-unit-context';
 import { describeWorkingSet } from '../workout-results';
-import { workingSetVolume, type WorkoutExercise, type WorkoutSet } from '../workout';
+import { setVolume, type WorkoutExercise, type WorkoutSet } from '../workout';
 
 const entranceDuration = 360;
 
@@ -81,7 +81,7 @@ export function WorkoutSetReplay({ exercises, catalog, delay, pinKgPerLevel, onC
     const volumes = [0];
     const groups = exercises.filter(({ sets }) => sets.length > 0).map(({ exerciseId, sets }) => {
       const start = volumes.length - 1;
-      for (const set of sets) volumes.push(volumes[volumes.length - 1] + workingSetVolume(exerciseId, set, pinKgPerLevel));
+      for (const set of sets) volumes.push(volumes[volumes.length - 1] + setVolume(exerciseId, set, pinKgPerLevel));
       return { exerciseId, sets, start, name: exerciseName(exerciseId, catalog) };
     });
     return { groups, volumes };

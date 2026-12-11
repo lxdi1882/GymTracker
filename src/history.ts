@@ -19,6 +19,7 @@ export type HistoryMonth = {
   days: HistoryDay[];
   workouts: number;
   volumeKg: number;
+  estimatedVolume?: true;
   durationSeconds: number;
   workingSets: number;
 };

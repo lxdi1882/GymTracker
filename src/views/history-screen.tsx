@@ -14,7 +14,7 @@ import { formatWeight } from '../weight-units';
 import { createThemedStyles, useTheme } from '../theme';
 import { useHistoryViewModel } from '../view-models/use-history-view-model';
 import { splitName } from '../training-plan';
-import { formatElapsed, formatSessionMinutes, loggedSetGaps, workingVolume } from '../workout';
+import { formatElapsed, formatSessionMinutes, loggedSetGaps, sessionVolume } from '../workout';
 import { MuscleSplitCard } from './muscle-split-screen';
 import { WorkoutActions } from './workout-actions';
 
@@ -43,11 +43,13 @@ function MonthTotals({ month }: { month: HistoryMonth }) {
     ? '<1 min' : formatSessionMinutes(month.durationSeconds * 1000);
   const workouts = workoutLabel(month.workouts);
   const sets = countFormat.format(month.workingSets);
-  const volume = formatWeight(month.volumeKg, unit, compactVolumeFormat);
+  const weight = formatWeight(month.volumeKg, unit, compactVolumeFormat);
+  const volume = month.estimatedVolume ? `≈${weight}` : weight;
+  const volumeLabel = month.estimatedVolume ? 'estimated working volume' : 'working volume';
 
   return (
     <Text style={styles.monthTotals}
-      accessibilityLabel={`Monthly totals, ${workouts}, volume ${formatWeight(month.volumeKg, unit)}, time ${duration}, ${sets} working ${month.workingSets === 1 ? 'set' : 'sets'}`}>
+      accessibilityLabel={`Monthly totals, ${workouts}, ${volumeLabel} ${formatWeight(month.volumeKg, unit)}, time ${duration}, ${sets} working ${month.workingSets === 1 ? 'set' : 'sets'}`}>
       {workouts} · {volume} · {duration} · {sets} {month.workingSets === 1 ? 'set' : 'sets'}
     </Text>
   );
@@ -152,6 +154,7 @@ function WorkoutDetails({ detail, catalog, onProgress }: {
   const unit = useWeightUnit();
   const { workout, rank, assessment } = detail;
   const gaps = loggedSetGaps(workout.exercises);
+  const volume = sessionVolume(workout.exercises);
   const legacyResults = new Map(rank?.lifts.map((lift) => [lift.exerciseId, lift]));
   const training = assessment ?? rank;
   return (
@@ -163,7 +166,7 @@ function WorkoutDetails({ detail, catalog, onProgress }: {
         </View>
       )}
       <View style={styles.resultMeta}>
-        <Text style={styles.metaStrong}>Volume lifted · {formatWeight(workingVolume(workout.exercises), unit)}</Text>
+        <Text style={styles.metaStrong}>{volume.label} · {formatWeight(volume.kg, unit)}</Text>
         {training && <Text style={styles.metaStrong}>Training Level {training.training.level}</Text>}
         {training?.newTrainingDay && <Text style={styles.ppInk}>+1 training day</Text>}
       </View>

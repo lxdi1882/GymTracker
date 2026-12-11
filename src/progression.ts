@@ -1,4 +1,5 @@
 import { exerciseLoad } from './exercises.ts';
+import type { SetTarget } from './routines.ts';
 import { displayWeight, formatWeight, type WeightUnit } from './weight-units.ts';
 import { sameSetLoad, type WorkoutSet } from './workout.ts';
 
@@ -107,6 +108,31 @@ export function baselineTarget(baseline: Pick<ExerciseBaseline, 'sets'>, weight:
     ?? null;
 }
 
+function loadChange(set: WorkoutSet, referenceLoad: number, referenceReps: number | undefined,
+  reference: 'Target' | 'Last time', unit: WeightUnit) {
+  const isPin = set.pinLevel !== undefined;
+  const actualLoad = set.pinLevel ?? set.weightKg;
+  const load = isPin ? 'pin' : 'weight';
+  const direction = actualLoad > referenceLoad ? 'Higher' : 'Lower';
+  const reps = referenceReps === undefined || set.reps === referenceReps ? ''
+    : set.reps > referenceReps ? ' and more reps' : ' and fewer reps';
+  const label = (value: number) => isPin ? `Pin ${value}` : formatWeight(value, unit);
+  return {
+    headline: `${direction} ${load}${reps}`,
+    detail: `${reference} ${label(referenceLoad)}${referenceReps === undefined ? '' : ` × ${referenceReps}`} · Logged ${label(actualLoad)} × ${set.reps}`,
+  };
+}
+
+function estimatedStrengthChange(set: WorkoutSet, reference: WorkoutSet, unit: WeightUnit) {
+  const current = estimateStrength(set);
+  const previous = estimateStrength(reference);
+  if (current === null || previous === null) return null;
+  const difference = Math.round(displayWeight(current - previous, unit) * 10) / 10;
+  if (difference > 0) return `+${difference} ${unit} estimated strength`;
+  if (difference === 0) return 'Matched estimated strength';
+  return `${-difference} ${unit} below last estimate`;
+}
+
 export function setComparison(set: WorkoutSet, baseline: Pick<ExerciseBaseline, 'sets'> | null, unit: WeightUnit = 'kg') {
   if (set.isWarmup) return { headline: 'Warm-up logged', detail: null };
   if (!baseline) return { headline: 'Baseline logged', detail: null };
@@ -125,16 +151,34 @@ export function setComparison(set: WorkoutSet, baseline: Pick<ExerciseBaseline, 
     return { headline: `${-difference} ${reps} short of last time`, detail: `${target.reps} reps is your mark to match.` };
   }
 
-  if (set.pinLevel !== undefined) {
-    return { headline: 'Working set logged', detail: `Pin ${target.pinLevel} last time · Pin ${set.pinLevel} today` };
+  const headline = set.pinLevel === undefined ? estimatedStrengthChange(set, target, unit) : null;
+  if (!headline) {
+    return loadChange(set, target.pinLevel ?? target.weightKg, target.reps, 'Last time', unit);
   }
-  const current = estimateStrength(set);
-  const previous = estimateStrength(target);
-  if (current === null || previous === null) return { headline: 'Working set logged', detail: 'These sets use different weights or rep ranges.' };
 
-  const difference = Math.round(displayWeight(current - previous, unit) * 10) / 10;
   const detail = `${formatWeight(target.weightKg, unit)} × ${target.reps} last time · ${formatWeight(set.weightKg, unit)} × ${set.reps} today`;
-  if (difference > 0) return { headline: `+${difference} ${unit} estimated strength`, detail };
-  if (difference === 0) return { headline: 'Matched estimated strength', detail };
-  return { headline: `${-difference} ${unit} below last estimate`, detail };
+  return { headline, detail };
+}
+
+export function workoutSetComparison(set: WorkoutSet, target: SetTarget | undefined, previous: WorkoutSet | undefined, unit: WeightUnit) {
+  if (set.isWarmup) return setComparison(set, null, unit);
+  const targetLoad = set.pinLevel === undefined ? target?.weightKg : target?.pinLevel;
+  const actualLoad = set.pinLevel ?? set.weightKg;
+  if (targetLoad !== undefined && targetLoad !== actualLoad) {
+    const info = loadChange(set, targetLoad, target?.minReps, 'Target', unit);
+    const estimate = previous && set.pinLevel === undefined && previous.pinLevel === undefined
+      && !sameSetLoad(set, previous) ? estimatedStrengthChange(set, previous, unit) : null;
+    return estimate ? { ...info, detail: `${info.detail}\n${estimate}` } : info;
+  }
+  if (target?.minReps !== undefined) {
+    const difference = set.reps - target.minReps;
+    if (!difference) return { headline: 'Matched target', detail: null };
+    const count = Math.abs(difference);
+    const reps = count === 1 ? 'rep' : 'reps';
+    return {
+      headline: difference > 0 ? `${count} more ${reps} than target` : `${count} ${reps} below target`,
+      detail: null,
+    };
+  }
+  return setComparison(set, previous ? { sets: [previous] } : null, unit);
 }

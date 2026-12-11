@@ -1,30 +1,24 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Fragment, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
+import { Animated, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { exerciseLoad, exerciseName, supportsPinLevel, type Exercise } from '../exercises';
-import { MotionPressable, Reveal } from '../motion';
-import { setComparison } from '../progression';
-import { completedRoutineSlots, sessionSetTarget, setTargetLoad, type RoutineSession, type SetTarget } from '../routines';
+import { MotionPressable, ReducedMotion, Reveal, motion } from '../motion';
+import { workoutSetComparison } from '../progression';
+import { completedRoutineSlots, setTargetLoad, workoutSetSuggestion, type RoutineSession, type SetTarget } from '../routines';
 import { useWeightUnit } from '../weight-unit-context';
 import { formatWeight, parseWeightInput, weightInput, type WeightUnit } from '../weight-units';
 import { createThemedStyles, useTheme } from '../theme';
+import type { PendingSetInput as SetInput, SetField as Field } from '../workout-resume';
 import { formatSetLoad, isPinLevel, lastTimedSet, parseSetInput, type WorkoutExercise, type WorkoutSet } from '../workout';
 
 import { MachineLoadChoice, type MachineLoadPreferences } from './machine-load-choice';
 import { ExerciseDetails, ExerciseInfoButton } from './exercise-details';
+import { WorkoutSwipeRow } from './workout-swipe-row';
 
 type LogSet = (exerciseId: string, slot: number, set: WorkoutSet) => Promise<boolean>;
-type Field = 'weight' | 'reps' | 'bodyweight';
 type Slot = { exerciseId: string; slot: number; pinMode: boolean; previous?: WorkoutSet; prescription?: SetTarget };
-type SetInput = Record<Field, string> & {
-  weighted: boolean;
-  warmup: boolean;
-  unit: WeightUnit;
-  weightKg?: number;
-  bodyweightKg?: number;
-};
 
 function inputKey({ exerciseId, slot }: Slot) {
   return `${exerciseId}:${slot}`;
@@ -60,28 +54,43 @@ function convertSetInput(input: SetInput, unit: WeightUnit, pinMode: boolean): S
   };
 }
 
-export function useRoutineSetInput(sessionStart: number | undefined, draft: WorkoutExercise[], profileWeight?: number) {
+export function useRoutineSetInput(sessionStart: number | undefined, draft: WorkoutExercise[], profileWeight: number | undefined,
+  initialValues: Record<string, SetInput> | undefined, onValuesChange: (values: Record<string, SetInput>) => void) {
   const unit = useWeightUnit();
-  const [values, setValues] = useState<Record<string, SetInput>>({});
+  const values = useRef<Record<string, SetInput>>({});
+  const [, refresh] = useState(values.current);
+
+  function updateValues(update: (current: Record<string, SetInput>) => Record<string, SetInput>) {
+    const updated = update(values.current);
+    if (updated === values.current) return;
+    values.current = updated;
+    refresh(updated);
+    onValuesChange(updated);
+  }
   const [focus, setFocus] = useState<{ slot: Slot; field: Field; replace: boolean }>();
   const bodyweight = draft.flatMap(({ sets }) => sets).findLast((set) => set.bodyweightKg !== undefined)?.bodyweightKg ?? profileWeight;
 
-  useEffect(() => {
-    setValues({});
+  useLayoutEffect(() => {
+    values.current = initialValues ?? {};
+    refresh(values.current);
     setFocus(undefined);
-  }, [sessionStart]);
+  }, [sessionStart, initialValues]);
 
   function readInput(slot: Slot, input?: SetInput) {
     return input ? convertSetInput(input, unit, slot.pinMode) : startingInput(slot, unit, bodyweight);
   }
 
   function read(slot: Slot) {
-    return readInput(slot, values[inputKey(slot)]);
+    return readInput(slot, values.current[inputKey(slot)]);
   }
 
-  function edit(slot: Slot, patch: Partial<SetInput>) {
+  function edit(slot: Slot, patch: Partial<SetInput>, field?: Field) {
     const key = inputKey(slot);
-    setValues((current) => ({ ...current, [key]: { ...readInput(slot, current[key]), ...patch } }));
+    updateValues((current) => {
+      const input = readInput(slot, current[key]);
+      const edited = field ? { ...input.edited, [field]: true as const } : input.edited;
+      return { ...current, [key]: { ...input, ...patch, edited } };
+    });
   }
 
   function open(slot: Slot, field: Field) {
@@ -93,7 +102,7 @@ export function useRoutineSetInput(sessionStart: number | undefined, draft: Work
   function saved(slot: Slot) {
     const key = inputKey(slot);
     setFocus((current) => current && inputKey(current.slot) === key ? undefined : current);
-    setValues((current) => {
+    updateValues((current) => {
       if (!Object.hasOwn(current, key)) return current;
       const next = { ...current };
       delete next[key];
@@ -115,20 +124,35 @@ export function useRoutineSetInput(sessionStart: number | undefined, draft: Work
     }
     if (next === '.') next = '0.';
     if (next.length > 7) return;
-    edit(slot, { [field]: next });
+    edit(slot, { [field]: next }, field);
     setFocus({ ...focus, replace: false });
   }
 
   function clearLift(exerciseId: string) {
-    setValues((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !key.startsWith(`${exerciseId}:`))));
+    updateValues((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !key.startsWith(`${exerciseId}:`))));
   }
 
-  return { focus, read, edit, open, close, saved, clearLift, keypress };
+  function removeSlot(exerciseId: string, slot: number) {
+    const prefix = `${exerciseId}:`;
+    updateValues((current) => Object.fromEntries(Object.entries(current).flatMap(([key, value]) => {
+      if (!key.startsWith(prefix)) return [[key, value]];
+      const position = Number(key.slice(prefix.length));
+      if (position === slot) return [];
+      return [[position > slot ? `${prefix}${position - 1}` : key, value]];
+    })));
+    setFocus((current) => {
+      if (!current || current.slot.exerciseId !== exerciseId || current.slot.slot < slot) return current;
+      if (current.slot.slot === slot) return undefined;
+      return { ...current, slot: { ...current.slot, slot: current.slot.slot - 1 } };
+    });
+  }
+
+  return { focus, read, edit, open, close, saved, clearLift, removeSlot, keypress };
 }
 
 type Editor = ReturnType<typeof useRoutineSetInput>;
 
-export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLoad, onLog, onRemove, onAddSet, onAddExercise, onSwap, onDiscard, onJump, onReveal }: {
+export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLoad, onLog, onRemove, onAddSet, onDeleteSlot, onAddExercise, onSwap, onDiscard, onExercise, onLocate, onJump, onReveal }: {
   active: RoutineSession;
   draft: WorkoutExercise[];
   catalog: Exercise[];
@@ -138,40 +162,59 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
   onLog: LogSet;
   onRemove: (exerciseId: string, index: number) => void;
   onAddSet: (exerciseId: string) => void;
+  onDeleteSlot: (exerciseId: string, slot: number, beforeApply: () => void) => Promise<boolean>;
   onAddExercise: () => void;
   onSwap: (exerciseId: string) => void;
   onDiscard: () => void;
-  onJump: (offset: number) => void;
+  onExercise: (id: string) => void;
+  onLocate: (id: string, offset: () => number) => void;
+  onJump: (id: string) => void;
   onReveal: (offset: number) => void;
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
   const unit = useWeightUnit();
+  const reduced = useContext(ReducedMotion);
   const [invalid, setInvalid] = useState<{ key: string; message: string }>();
   const [details, setDetails] = useState<Exercise>();
+  const [swiped, setSwiped] = useState<string>();
+  const [removedRow, setRemovedRow] = useState<{ exerciseId: string; slot: number; remaining: number }>();
+  const collapseHeight = useRef(new Animated.Value(0)).current;
   const rowOffsets = useRef<Record<string, number>>({});
+  const fieldOffsets = useRef<Record<string, number>>({});
+  const fieldHeights = useRef<Record<string, number>>({});
   const positions = useRef<Record<string, number>>({});
   const contentOffset = useRef(0);
-  const completed = draft.reduce((count, lift) => count + lift.sets.length, 0);
   const latest = lastTimedSet(draft);
-  const planned = active.plan?.length;
-  const workingCount = draft.reduce((sum, { sets }) => sum + sets.filter(({ isWarmup }) => !isWarmup).length, 0);
-  const plannedDone = active.plan?.filter(({ exerciseId, slot }) => draft.some((lift) =>
-    lift.exerciseId === exerciseId && lift.sets.some((set) => !set.isWarmup && set.routineSlot === slot))).length;
-  const next = active.routine.lifts.find(({ exerciseId, setCount }) =>
-    completedRoutineSlots(active, exerciseId, draft).size < setCount);
+  const next = draft.length ? active.routine.lifts.find(({ exerciseId, setCount }) =>
+    completedRoutineSlots(active, exerciseId, draft).size < setCount) : undefined;
+
+  useLayoutEffect(() => {
+    if (!removedRow) return;
+    const collapse = Animated.timing(collapseHeight, {
+      toValue: 0, duration: reduced ? 0 : 165, easing: motion.enter, useNativeDriver: false, isInteraction: false,
+    });
+    collapse.start(({ finished }) => {
+      if (finished) setRemovedRow((current) => current === removedRow ? undefined : current);
+    });
+    return () => collapse.stop();
+  }, [collapseHeight, reduced, removedRow]);
 
   function openField(slot: Slot, field: Field) {
+    onExercise(slot.exerciseId);
+    setSwiped(undefined);
     const key = inputKey(slot);
     if (!editor.focus || inputKey(editor.focus.slot) !== key) {
       const lift = positions.current[slot.exerciseId] ?? 0;
-      onReveal(contentOffset.current + lift + (rowOffsets.current[key] ?? 0));
+      onReveal(contentOffset.current + lift + (rowOffsets.current[key] ?? 0) + (fieldOffsets.current[key] ?? 0));
     }
     if (invalid?.key === key) setInvalid(undefined);
     editor.open(slot, field);
   }
 
   async function complete(slot: Slot, input: SetInput) {
+    onExercise(slot.exerciseId);
+    setSwiped(undefined);
     const key = inputKey(slot);
     let set: WorkoutSet;
     try {
@@ -194,25 +237,69 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
 
   return (
     <View style={styles.list} onLayout={({ nativeEvent }) => { contentOffset.current = nativeEvent.layout.y; }}>
-      <View style={styles.header}>
-        <View style={styles.grow}>
+      {(!active.unplanned || next) && (
+        <View style={styles.header}>
           {!active.unplanned && <Text accessibilityRole="header" style={styles.title}>{active.routine.name}</Text>}
-          <Text style={styles.meta}>{planned ? `${plannedDone}/${planned} planned sets completed` : `${workingCount} working sets logged`}</Text>
-        </View>
-        {next && completed > 0 && (
-          <MotionPressable accessibilityRole="button" accessibilityLabel="Jump to next unfinished exercise" style={styles.action}
-            onPress={() => onJump(contentOffset.current + (positions.current[next.exerciseId] ?? 0))}>
+          {next && <MotionPressable accessibilityRole="button" accessibilityLabel="Jump to next unfinished exercise"
+            style={styles.action} onPress={() => { onExercise(next.exerciseId); onJump(next.exerciseId); }}>
             <Text style={styles.accent}>Next unfinished</Text>
-          </MotionPressable>
-        )}
-      </View>
+          </MotionPressable>}
+        </View>
+      )}
       {active.routine.lifts.map(({ exerciseId, setCount }) => {
         const exercise = catalog.find(({ id }) => id === exerciseId);
         const name = exercise?.name ?? exerciseId;
         const logged = completedRoutineSlots(active, exerciseId, draft);
+        const currentSets = draft.find((lift) => lift.exerciseId === exerciseId)?.sets ?? [];
+        const ids = new Set([exerciseId, ...(active.swappedFrom?.[exerciseId] ?? [])]);
+        const warmups = new Map<number, { exerciseId: string; set: WorkoutSet; index: number }[]>();
+        for (const lift of draft) {
+          if (!ids.has(lift.exerciseId)) continue;
+          lift.sets.forEach((set, index) => {
+            if (!set.isWarmup) return;
+            const slot = Math.min(set.routineSlot ?? 0, Math.max(0, setCount - 1));
+            const group = warmups.get(slot) ?? [];
+            group.push({ exerciseId: lift.exerciseId, set, index });
+            warmups.set(slot, group);
+          });
+        }
+        const renderWarmups = (slot: number) => warmups.get(slot)?.map(({ exerciseId: warmupId, set, index }) => {
+          const warmupKey = `${warmupId}:warmup:${index}`;
+          const warmupName = exerciseName(warmupId, catalog);
+          const isLatestWarmup = latest?.exerciseId === warmupId && latest.set.isWarmup
+            && latest.set.loggedAtMs === set.loggedAtMs && latest.set.routineSlot === set.routineSlot;
+          return (
+            <Fragment key={warmupKey}>
+              <WorkoutSwipeRow open={swiped === warmupKey} disabled={busy}
+                onOpen={(open) => setSwiped((current) => open ? warmupKey : current === warmupKey ? undefined : current)}
+                deleteAction={{ label: `Delete ${warmupName} warm-up`,
+                  onPress: () => { setSwiped(undefined); onRemove(warmupId, index); } }}>
+                <View style={[styles.setRow, styles.logged]}>
+                  <Text style={styles.warmupText}>Warm-up</Text>
+                  <Text style={styles.warmupLoad}>{warmupId !== exerciseId ? `${warmupName} · ` : ''}
+                    {exerciseLoad(warmupId) === 'reps-only' ? `${set.reps} reps` : `${formatSetLoad(set, unit)} × ${set.reps}`}
+                  </Text>
+                  <MotionPressable accessibilityRole="button" accessibilityLabel={`Actions for ${warmupName} warm-up`}
+                    accessibilityState={{ expanded: swiped === warmupKey }} disabled={busy}
+                    onPress={() => setSwiped(swiped === warmupKey ? undefined : warmupKey)} style={styles.check}>
+                    <MaterialCommunityIcons name="dots-horizontal" size={20} color={colors.primary} accessible={false} />
+                  </MotionPressable>
+                </View>
+              </WorkoutSwipeRow>
+              {isLatestWarmup && (
+                <Reveal change={latest.set.loggedAtMs} distance={6} style={styles.feedback}>
+                  <Text accessibilityLiveRegion="polite" style={styles.feedbackTitle}>Warm-up logged</Text>
+                </Reveal>
+              )}
+            </Fragment>
+          );
+        });
         let inheritedCount = 0;
         return (
-          <View key={exerciseId} onLayout={({ nativeEvent }) => { positions.current[exerciseId] = nativeEvent.layout.y; }} style={styles.lift}>
+          <View key={exerciseId} onLayout={({ nativeEvent }) => {
+            positions.current[exerciseId] = nativeEvent.layout.y;
+            onLocate(exerciseId, () => contentOffset.current + positions.current[exerciseId]);
+          }} style={styles.lift}>
             <View style={styles.header}>
               {exercise && <ExerciseInfoButton exercise={exercise} onOpen={setDetails} />}
               <Text accessibilityRole="header" style={styles.liftTitle}>{name}</Text>
@@ -235,7 +322,11 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
                   return true;
                 }} />
             )}
-            {Array.from({ length: setCount }, (_, slot) => {
+            {setCount === 0 && renderWarmups(0)}
+            {Array.from({ length: setCount + Number(removedRow?.exerciseId === exerciseId && removedRow.remaining === setCount) }, (_, position) => {
+              const collapsing = removedRow?.exerciseId === exerciseId && removedRow.remaining === setCount ? removedRow.slot : undefined;
+              if (position === collapsing) return <Animated.View key="removed-slot" aria-hidden style={{ height: collapseHeight }} />;
+              const slot = collapsing !== undefined && position > collapsing ? position - 1 : position;
               const entry = logged.get(slot);
               const saved = entry?.set;
               const rowExerciseId = entry?.exerciseId ?? exerciseId;
@@ -246,56 +337,106 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
               if (inherited) inheritedCount += 1;
               const rowName = inherited ? exerciseName(rowExerciseId, catalog) : name;
               const load = exerciseLoad(rowExerciseId);
-              const prescription = sessionSetTarget(active, rowExerciseId, slot, pinMode);
-              const targetLoad = setTargetLoad(prescription, pinMode);
-              const target = { exerciseId, slot, previous, prescription, pinMode };
-              const targetReps = prescription?.maxReps ? `${prescription.minReps}–${prescription.maxReps}` : prescription?.minReps;
-              const suggestBaselineReps = !saved && targetReps === undefined && !previous;
+              const isLatest = !!saved && latest?.exerciseId === rowExerciseId && !latest.set.isWarmup
+                && latest.set.routineSlot === slot;
+              const { target: suggested, fromToday } = workoutSetSuggestion(
+                active, rowExerciseId, slot, Math.max(0, slot - inheritedCount), pinMode,
+                isLatest ? currentSets.filter((set) => set !== saved) : currentSets);
+              const target = { exerciseId, slot, previous, prescription: suggested, pinMode };
+              const suggestBaselineReps = !saved && suggested.minReps === undefined;
               const key = inputKey(target);
               const input = editor.read(target);
               const focused = !!editor.focus && inputKey(editor.focus.slot) === key;
               const weighted = saved ? load !== 'reps-only' && (load !== 'bodyweight-plus-added' || !!saved.weightKg) : input.weighted;
               const fields = weighted ? ['weight', 'reps'] as const : ['reps'] as const;
-              const isLatest = latest?.exerciseId === rowExerciseId && latest.set.routineSlot === slot;
-              const comparison = saved && isLatest && !inherited
-                ? setComparison(saved, previous ? { sets: [previous] } : null, unit)
+              const comparison = saved && isLatest
+                ? workoutSetComparison(saved, suggested, previous, unit)
                 : null;
+              const open = swiped === key;
+              const revealDelete = (show: boolean) => setSwiped((current) => show ? key : current === key ? undefined : current);
+              const toggleWarmup = () => {
+                onExercise(exerciseId);
+                setSwiped(undefined);
+                editor.edit(target, { warmup: !input.warmup });
+              };
+              const deleteAction = {
+                label: `Delete ${rowName} set ${slot + 1}`,
+                onPress: () => {
+                  void onDeleteSlot(exerciseId, slot, () => {
+                    const height = fieldHeights.current[key];
+                    if (height && !reduced) {
+                      collapseHeight.setValue(height);
+                      setRemovedRow({ exerciseId, slot, remaining: setCount - 1 });
+                    }
+                    editor.removeSlot(exerciseId, slot);
+                    setInvalid(undefined);
+                    setSwiped(undefined);
+                  });
+                },
+              };
+
               return (
                 <View key={slot} onLayout={({ nativeEvent }) => { rowOffsets.current[key] = nativeEvent.layout.y; }} style={styles.setBlock}>
+                  {renderWarmups(slot)}
                   {inherited && <Text style={styles.meta}>Logged as {rowName}</Text>}
-                  {!!prescription && (
-                    <Text style={styles.meta}>{targetLoad === undefined || targetReps === undefined
-                      ? suggestBaselineReps ? 'Baseline set · Try 8 reps' : 'Baseline set'
-                      : `Target · ${load === 'reps-only' ? '' : `${pinMode ? `Pin ${targetLoad}` : formatWeight(targetLoad, unit)}${load === 'per-hand' ? ' each' : load === 'bodyweight-plus-added' ? ' added' : ''} × `}${targetReps} reps`}</Text>
-                  )}
-                  <View style={[styles.setRow, saved && styles.logged]}>
-                    <Text accessibilityLabel={`Set ${slot + 1}`} style={styles.slot}>{slot + 1}</Text>
-                    {fields.map((field) => {
-                      const label = field === 'reps' ? 'Reps' : pinMode ? 'Pin level' : load === 'per-hand' ? `${unit} each` : load === 'bodyweight-plus-added' ? `Added ${unit}` : `Weight (${unit})`;
-                      const amount = saved ? (field === 'reps' ? saved.reps : pinMode ? saved.pinLevel : weightInput(saved.weightKg, unit)) : input[field];
-                      const oldAmount = field === 'reps' ? previous?.reps : pinMode ? previous?.pinLevel : previous && weightInput(previous.weightKg, unit);
-                      const isPrevious = !saved && oldAmount !== undefined && String(amount) === String(oldAmount);
-                      const selected = focused && editor.focus?.field === field;
-                      return (
-                        <MotionPressable key={field} accessibilityRole={saved ? undefined : 'button'}
-                          accessibilityLabel={`${rowName} set ${slot + 1} ${label.toLowerCase()}${amount === '' ? '' : `, ${amount}`}${isPrevious ? ', previous workout' : ''}`}
-                          accessibilityState={{ selected }} disabled={busy || !!saved} onPress={() => openField(target, field)}
-                          style={[styles.valueBox, saved && styles.savedBox, selected && styles.focusedBox]}>
-                          <Text style={styles.fieldLabel}>{label}</Text>
-                          <Text style={[styles.valuesText, isPrevious && styles.previewValue]}>{amount === '' ? '—' : amount}</Text>
+                  <View onLayout={({ nativeEvent }) => {
+                    fieldOffsets.current[key] = nativeEvent.layout.y;
+                    fieldHeights.current[key] = nativeEvent.layout.height;
+                  }}>
+                    <WorkoutSwipeRow open={open} disabled={busy} deleteAction={deleteAction} onOpen={revealDelete}>
+                      <View style={[styles.setRow, saved && styles.logged]}>
+                        {saved ? (
+                          <MotionPressable accessibilityRole="button" accessibilityLabel={`Actions for ${rowName} set ${slot + 1}`}
+                            accessibilityState={{ expanded: open }} disabled={busy} onPress={() => revealDelete(!open)} style={styles.slotButton}>
+                            <Text style={styles.savedSlot}>{slot + 1}</Text>
+                          </MotionPressable>
+                        ) : (
+                          <MotionPressable accessibilityRole="switch" disabled={busy}
+                            accessibilityState={{ checked: input.warmup }}
+                            accessibilityLabel={`${name} set ${slot + 1} warm-up`}
+                            accessibilityActions={[{ name: 'showDelete', label: 'Show Delete' }]}
+                            onAccessibilityAction={() => revealDelete(true)}
+                            onLongPress={() => revealDelete(true)}
+                            onPress={toggleWarmup}
+                            style={[styles.slotButton, input.warmup && styles.warmupChip]}>
+                            <Text style={input.warmup ? styles.warmupText : styles.slotText}>{input.warmup ? 'Warm-up' : `Set ${slot + 1}`}</Text>
+                          </MotionPressable>
+                        )}
+                        {fields.map((field) => {
+                          const label = field === 'reps' ? 'Reps' : pinMode ? 'Pin level' : load === 'per-hand' ? `${unit} each` : load === 'bodyweight-plus-added' ? `Added ${unit}` : `Weight (${unit})`;
+                          const amount = saved ? (field === 'reps' ? saved.reps : pinMode ? saved.pinLevel : weightInput(saved.weightKg, unit)) : input[field];
+                          const isSuggested = !saved && amount !== '' && !input.edited?.[field];
+                          const selected = focused && editor.focus?.field === field;
+                          const showTry = field === 'reps' && amount === '' && suggestBaselineReps && !selected;
+                          return (
+                            <MotionPressable key={field} accessibilityRole={saved ? undefined : 'button'}
+                              accessibilityLabel={`${rowName} set ${slot + 1} ${label.toLowerCase()}${amount === '' ? '' : `, ${amount}`}${showTry ? ', try 8 reps' : isSuggested ? fromToday ? ', suggested from this workout' : ', suggested' : ''}`}
+                              accessibilityState={{ selected }} disabled={busy || !!saved} onPress={() => {
+                                if (showTry) {
+                                  onExercise(exerciseId);
+                                  setSwiped(undefined);
+                                  editor.edit(target, { reps: '8' }, 'reps');
+                                } else openField(target, field);
+                              }}
+                              style={[styles.valueBox, saved && styles.savedBox, selected && styles.focusedBox]}>
+                              <Text style={styles.fieldLabel}>{label}</Text>
+                              <Text style={[styles.valuesText, (isSuggested || showTry) && styles.previewValue, showTry && styles.tryValue]}>{showTry ? 'Try 8 reps' : amount === '' ? '—' : amount}</Text>
+                            </MotionPressable>
+                          );
+                        })}
+                        <MotionPressable accessibilityRole="button" disabled={busy}
+                          accessibilityLabel={saved ? `Undo log for ${rowName} set ${slot + 1}` : `Complete ${name} set ${slot + 1}`}
+                          pressCorners={[18, 13]} onPress={() => {
+                            if (open) setSwiped(undefined);
+                            else if (entry) onRemove(entry.exerciseId, entry.index);
+                            else void complete(target, input);
+                          }} style={[styles.check, saved && styles.checkDone]}>
+                          <Reveal change={saved ? 'logged' : 'planned'} distance={3}>
+                            <MaterialCommunityIcons name="check" size={21} color={saved ? colors.onPrimary : colors.primary} accessible={false} />
+                          </Reveal>
                         </MotionPressable>
-                      );
-                    })}
-                    <MotionPressable accessibilityRole="button" disabled={busy}
-                      accessibilityLabel={saved ? `Undo ${rowName} set ${slot + 1}` : `Complete ${name} set ${slot + 1}`}
-                      pressCorners={[18, 13]} onPress={() => {
-                        if (entry) onRemove(entry.exerciseId, entry.index);
-                        else void complete(target, input);
-                      }} style={[styles.check, saved && styles.checkDone]}>
-                      <Reveal change={saved ? 'logged' : 'planned'} distance={3}>
-                        <MaterialCommunityIcons name="check" size={21} color={saved ? colors.onPrimary : colors.primary} accessible={false} />
-                      </Reveal>
-                    </MotionPressable>
+                      </View>
+                    </WorkoutSwipeRow>
                   </View>
                   {invalid?.key === key && <Text accessibilityRole="alert" style={styles.meta}>{invalid.message}</Text>}
                   {comparison && (
@@ -309,15 +450,8 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
                 </View>
               );
             })}
-            {draft.find((lift) => lift.exerciseId === exerciseId)?.sets.map((set, index) =>
-              set.isWarmup && set.routineSlot === undefined ? (
-                <MotionPressable key={index} accessibilityRole="button" accessibilityLabel={`Undo ${name} warm-up ${index + 1}`}
-                  onPress={() => onRemove(exerciseId, index)} style={styles.action} disabled={busy}>
-                  <Text style={styles.meta}>Warm-up · {formatSetLoad(set, unit)} × {set.reps} · Undo</Text>
-                </MotionPressable>
-              ) : null)}
             <MotionPressable accessibilityRole="button" accessibilityLabel={`Add set for ${name}`}
-              onPress={() => onAddSet(exerciseId)} disabled={busy || (!active.unplanned && setCount >= 30)} style={styles.action}>
+              onPress={() => { onExercise(exerciseId); setSwiped(undefined); onAddSet(exerciseId); }} disabled={busy || (!active.unplanned && setCount >= 30)} style={styles.action}>
               <Text style={styles.accent}>+ Add set</Text>
             </MotionPressable>
           </View>
@@ -337,6 +471,8 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
 export function RoutineKeypad({ editor, busy }: { editor: Editor; busy: boolean }) {
   const styles = useStyles();
   const unit = useWeightUnit();
+  const { width, height } = useWindowDimensions();
+  const shortLandscape = width > height && height < 480;
   const focus = editor.focus;
   if (!focus) return null;
   const { slot, field } = focus;
@@ -347,12 +483,8 @@ export function RoutineKeypad({ editor, busy }: { editor: Editor; busy: boolean 
   return (
     <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.padSurface}>
       <Reveal change="inline keypad" distance={12} style={styles.pad}>
-        <View style={styles.header}>
-          <MotionPressable accessibilityRole="switch" accessibilityState={{ checked: input.warmup }} disabled={busy}
-            onPress={() => editor.edit(slot, { warmup: !input.warmup })} style={styles.action}>
-            <Text style={styles.accent}>{input.warmup ? 'Warm-up on' : 'Warm-up'}</Text>
-          </MotionPressable>
-          {bodyweightLift && (
+        {bodyweightLift && (
+          <View style={styles.header}>
             <MotionPressable accessibilityRole="switch" accessibilityState={{ checked: input.weighted }} disabled={busy}
               onPress={() => {
                 editor.edit(slot, { weighted: !input.weighted });
@@ -360,23 +492,23 @@ export function RoutineKeypad({ editor, busy }: { editor: Editor; busy: boolean 
               }} style={styles.action}>
               <Text style={styles.accent}>{input.weighted ? 'Bodyweight only' : '+ Add weight'}</Text>
             </MotionPressable>
-          )}
-          {bodyweightLift && input.weighted && (
-            <MotionPressable accessibilityRole="button" accessibilityState={{ selected: field === 'bodyweight' }} disabled={busy}
-              onPress={() => editor.open(slot, 'bodyweight')} style={styles.action}>
-              <Text style={styles.accent}>{input.bodyweight ? `${input.bodyweight} ${unit} BW` : 'Set BW'}</Text>
-            </MotionPressable>
-          )}
-        </View>
+            {input.weighted && (
+              <MotionPressable accessibilityRole="button" accessibilityState={{ selected: field === 'bodyweight' }} disabled={busy}
+                onPress={() => editor.open(slot, 'bodyweight')} style={styles.action}>
+                <Text style={styles.accent}>{input.bodyweight ? `${input.bodyweight} ${unit} BW` : 'Set BW'}</Text>
+              </MotionPressable>
+            )}
+          </View>
+        )}
         <View style={styles.keys}>
           {keys.map((key) => (
             <MotionPressable key={key} accessibilityRole="button"
               accessibilityLabel={key === 'delete' ? 'Backspace' : key === '+' ? 'Increase value' : key === '−' ? 'Decrease value' : key}
-              disabled={busy || (key === '.' && (field === 'reps' || (field === 'weight' && slot.pinMode)))} onPress={() => editor.keypress(key)} style={styles.digit}>
+              disabled={busy || (key === '.' && (field === 'reps' || (field === 'weight' && slot.pinMode)))} onPress={() => editor.keypress(key)} style={[styles.digit, shortLandscape && styles.landscapeDigit]}>
               <Text style={styles.valuesText}>{key === 'delete' ? '⌫' : key}</Text>
             </MotionPressable>
           ))}
-          <MotionPressable accessibilityRole="button" onPress={editor.close} style={styles.done}>
+          <MotionPressable accessibilityRole="button" onPress={editor.close} style={[styles.done, shortLandscape && styles.landscapeDone]}>
             <Text style={styles.doneText}>Done</Text>
           </MotionPressable>
         </View>
@@ -386,29 +518,35 @@ export function RoutineKeypad({ editor, busy }: { editor: Editor; busy: boolean 
 }
 
 const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
-  list: { gap: 14 },
+  list: { gap: 9 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   grow: { flex: 1, gap: 3 },
-  title: { color: colors.onSurface, fontSize: 24, fontWeight: '900' },
+  title: { flexShrink: 1, color: colors.onSurface, fontSize: 19, fontWeight: '800' },
   meta: { color: colors.onSurfaceVariant, fontSize: 13 },
-  lift: { backgroundColor: colors.surfaceContainer, boxShadow: depth.compact, borderRadius: 22, paddingHorizontal: 12, paddingTop: 14, gap: 8 },
+  lift: { backgroundColor: colors.surfaceContainer, boxShadow: depth.compact, borderRadius: 22, paddingHorizontal: 8, paddingTop: 4, gap: 3 },
   swap: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8 },
   liftTitle: { flex: 1, color: colors.onSurface, fontWeight: '800', fontSize: 18 },
-  setRow: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 8, borderRadius: 16, backgroundColor: colors.surfaceHigh },
+  setRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 4, borderRadius: 12, backgroundColor: colors.surfaceHigh },
   logged: { backgroundColor: colors.secondaryContainer },
-  slot: { minWidth: 20, color: colors.onSurfaceVariant, fontSize: 14, fontWeight: '800' },
-  setBlock: { gap: 5 },
-  valueBox: { flex: 1, minWidth: 0, minHeight: 48, justifyContent: 'center', gap: 2, paddingHorizontal: 7, paddingVertical: 4,
+  slotButton: { minWidth: 48, minHeight: 48, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 3 },
+  slotText: { color: colors.onSurfaceVariant, fontSize: 13, fontWeight: '800' },
+  savedSlot: { width: 48, textAlign: 'center', color: colors.onSecondaryContainer, fontSize: 13, fontWeight: '800' },
+  warmupChip: { backgroundColor: colors.primaryContainer, borderRadius: 10, maxWidth: '28%' },
+  warmupText: { color: colors.onSurface, fontSize: 12, fontWeight: '800', paddingHorizontal: 3 },
+  warmupLoad: { flex: 1, color: colors.onSurface, fontSize: 14, fontWeight: '700' },
+  tryValue: { fontSize: 13 },
+  setBlock: { gap: 2 },
+  valueBox: { flex: 1, minWidth: 0, minHeight: 48, justifyContent: 'center', gap: 0, paddingHorizontal: 6, paddingVertical: 2,
     borderRadius: 11, borderWidth: 1, borderColor: colors.outlineVariant, backgroundColor: colors.surfaceContainer },
   focusedBox: { borderColor: colors.primary, backgroundColor: colors.primaryContainer },
   savedBox: { borderColor: colors.secondaryContainer, backgroundColor: colors.secondaryContainer },
   fieldLabel: { color: colors.onSurfaceVariant, fontSize: 11, fontWeight: '600' },
-  previewValue: { color: colors.onSurfaceVariant },
+  previewValue: { color: colors.onSurfaceVariant, opacity: 0.8 },
   feedback: { marginStart: 27, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 14, backgroundColor: colors.primaryContainer },
   feedbackCopy: { gap: 3 },
   feedbackTitle: { color: colors.onPrimaryContainer, fontSize: 14, fontWeight: '800' },
   valuesText: { color: colors.onSurface, fontWeight: '800', fontSize: 17, fontVariant: ['tabular-nums'] },
-  check: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22, backgroundColor: colors.primaryContainer },
+  check: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 22, backgroundColor: colors.primaryContainer },
   checkDone: { backgroundColor: colors.primary },
   action: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start', paddingHorizontal: 6 },
   accent: { color: colors.primary, fontSize: 14, fontWeight: '800' },
@@ -417,6 +555,8 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   pad: { width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: 12, paddingBottom: 7 },
   keys: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
   digit: { flexBasis: '23%', flexGrow: 1, minHeight: 44, borderRadius: 13, backgroundColor: colors.surfaceHigh, justifyContent: 'center', alignItems: 'center' },
+  landscapeDigit: { flexBasis: '11.5%' },
+  landscapeDone: { flexBasis: '23%' },
   done: { flexBasis: '48%', flexGrow: 1, minHeight: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary },
   doneText: { color: colors.onPrimary, fontSize: 16, fontWeight: '800' },
 }));

@@ -1,5 +1,6 @@
+import type { WorkoutResume } from './workout-resume.ts';
 import { normalizePreferences, type AppPreferences } from './app-preferences.ts';
-import { checkOpenRoutineSlot, checkRoutine, comparableRoutineHistory, resolveRoutinePlan, sessionPlan, routineProfile, completedRoutineExercises, createUnplannedWorkout, swapRoutineExercise, upsertRoutine, type Routine, type RoutineSession, type WorkoutFinishOptions } from './routines.ts';
+import { checkOpenRoutineSlot, checkRoutine, comparableRoutineHistory, recentWorkingSets, removeRoutineSlot, restoreRoutineSet, resolveRoutinePlan, sessionPlan, routineProfile, completedRoutineExercises, createUnplannedWorkout, swapRoutineExercise, upsertRoutine, type Routine, type RoutineSession, type WorkoutFinishOptions } from './routines.ts';
 import { muscleStrengthProgress, workoutMuscleProgress, workoutStrengthRows } from './strength-rank.ts';
 import { highlightSet, trainingDay, type HistoryDay, type HistoryMonth, type HistorySession, type HistoryWorkout, type HomeTrainingHistory } from './history.ts';
 import { estimateStrength, liftPlotSlots, liftRangeStart, liftTrendLimit, pinPerformanceScore, type LiftMetric, type LiftPerformance, type LiftPerformancePoint, type LiftRange, type LiftRecords, type LiftTrendPoint, weekBoundaries, weeklyProgress, type StrengthChange, type StrengthRecord } from './progression.ts';
@@ -37,7 +38,7 @@ export async function saveNamedMachine(baseId: string, designation: string) {
 }
 
 type LegacyWorkout = Pick<Workout, 'id' | 'completedAt' | 'exercises'> & Partial<Workout> & { rank?: RankedDetail; routineId?: string; assessment?: SessionAssessment; localTrainingDay?: string };
-type BrowserLog = { draft: WorkoutExercise[]; workouts: LegacyWorkout[]; startedAt?: number; focus?: TrainingFocus; goals?: SavedGoals; weeklyWorkoutGoals?: WeeklyWorkoutGoals; routines?: Routine[]; activeRoutine?: RoutineSession; profile?: Profile };
+type BrowserLog = { draft: WorkoutExercise[]; workouts: LegacyWorkout[]; startedAt?: number; focus?: TrainingFocus; goals?: SavedGoals; weeklyWorkoutGoals?: WeeklyWorkoutGoals; routines?: Routine[]; activeRoutine?: RoutineSession; workoutResume?: WorkoutResume; profile?: Profile };
 
 function readLog(): BrowserLog {
   const saved = localStorage.getItem(key);
@@ -121,6 +122,25 @@ export async function removeDraftSet(exerciseId: string, index: number) {
   return draftState(state);
 }
 
+export async function removeDraftSlot(exerciseId: string, slot: number) {
+  const state = readLog();
+  if (!state.activeRoutine) throw new Error('No active workout.');
+  state.activeRoutine = removeRoutineSlot(state.activeRoutine, state.draft, exerciseId, slot);
+  if (!state.draft.length) delete state.startedAt;
+  writeLog(state);
+  return { active: state.activeRoutine, draft: draftState(state) };
+}
+
+export async function restoreDraftSet(exerciseId: string, index: number, set: WorkoutSet) {
+  const state = readLog();
+  const active = state.activeRoutine;
+  if (!active) throw new Error('No active workout.');
+  restoreRoutineSet(active, state.draft, exerciseId, index, set);
+  state.startedAt ??= active.startedAt;
+  writeLog(state);
+  return draftState(state);
+}
+
 function createFinishedWorkout({ draft, startedAt, focus, activeRoutine }: BrowserLog, now: Date, note?: string): LegacyWorkout {
   if (!draft.length) throw new Error('There is no workout to finish.');
   return {
@@ -197,7 +217,7 @@ export async function finishRankedWorkout(options: WorkoutFinishOptions = {}): P
   const context = state.activeRoutine ? state.activeRoutine.strengthContext : profileContext(state.profile ?? defaultProfile);
   const assessment = assessWorkout(workout, workouts, sessionPlan(state.activeRoutine, workout.exercises, readAppPreferences().pinLevelExerciseIds), context, days.size, newTrainingDay);
   const gains = muscleGoalGains(weeklyCoverageRows(workouts, now), weeklyCoverageRows([workout], now), normalizeMuscleGoals(state.goals ?? {}));
-  const routines = options.updateRoutine && state.activeRoutine && !state.activeRoutine.unplanned
+  const routines = options.updateRoutine && state.activeRoutine && !state.activeRoutine.unplanned && !state.activeRoutine.hasDeletedSet
     ? upsertRoutine(state.routines ?? [], state.activeRoutine.routine) : state.routines;
   writeLog({ profile: state.profile, goals: state.goals, routines, draft: [], workouts: [{ ...saved, assessment }, ...state.workouts] });
   return { ...assessment, workout, muscleGoalGains: gains };
@@ -283,9 +303,17 @@ export async function loadWeeklyProgress() {
   return weeklyProgress([...changes.values()], records);
 }
 
+export async function saveWorkoutResume(resume: WorkoutResume) {
+  const state = readLog();
+  if (state.activeRoutine?.startedAt !== resume.session) return;
+  state.workoutResume = resume;
+  writeLog(state);
+}
+
 export async function loadWorkoutContext() {
   const state = readLog();
-  return { draft: state.draft, draftState: draftState(state), catalog: exerciseCatalog(), routines: state.routines ?? [], activeRoutine: state.activeRoutine ?? null };
+  return { draft: state.draft, draftState: draftState(state), catalog: exerciseCatalog(), routines: state.routines ?? [], activeRoutine: state.activeRoutine ?? null,
+    workoutResume: state.workoutResume?.session === state.activeRoutine?.startedAt ? state.workoutResume ?? null : null };
 }
 
 export async function loadHistoryMonth(month: string): Promise<HistoryDay[]> {
@@ -298,6 +326,7 @@ export async function loadHistoryMonthOverview(month: string): Promise<HistoryMo
   let durationSeconds = 0;
   let workingSets = 0;
   let volumeKg = 0;
+  let estimatedVolume = false;
   for (const workout of readLog().workouts) {
     const day = workoutDay(workout);
     if (!day.startsWith(month + '-')) continue;
@@ -307,6 +336,7 @@ export async function loadHistoryMonthOverview(month: string): Promise<HistoryMo
       for (const set of sets) {
         if (set.isWarmup) continue;
         workingSets++;
+        estimatedVolume ||= set.pinLevel !== undefined;
         volumeKg += workingSetVolume(exerciseId, set, recapPinKgPerLevel);
       }
     }
@@ -318,7 +348,8 @@ export async function loadHistoryMonthOverview(month: string): Promise<HistoryMo
     days.set(day, { day, workoutCount: (prior?.workoutCount ?? 0) + 1,
       ...(recordCount ? { recordCount } : {}), ...(routineName ? { routineName } : {}) });
   }
-  return { days: [...days.values()].sort((a, b) => a.day.localeCompare(b.day)), workouts, durationSeconds, volumeKg, workingSets };
+  return { days: [...days.values()].sort((a, b) => a.day.localeCompare(b.day)), workouts, durationSeconds, volumeKg, workingSets,
+    ...(estimatedVolume ? { estimatedVolume: true as const } : {}) };
 }
 
 export async function loadWorkingSetCounts(...range: [start: string, end: string] | []) {
@@ -617,6 +648,7 @@ export async function startRoutine(routine: Routine) {
   const history = savedRankWorkouts(state, now);
   const pinLevelExerciseIds = readAppPreferences().pinLevelExerciseIds ?? [];
   state.activeRoutine = { routine, startedAt: now.getTime(), previous, pinLevelExerciseIds,
+    recentSets: recentWorkingSets(routine.lifts.map(({ exerciseId }) => exerciseId), history),
     plan: resolveRoutinePlan(routine, comparableRoutineHistory(routine, history, pinLevelExerciseIds), pinLevelExerciseIds), ...routineProfile(state.profile ?? defaultProfile) };
   writeLog(state);
   return state.activeRoutine;
@@ -630,7 +662,9 @@ export async function startUnplannedWorkout() {
   }
   const { active, draft } = createUnplannedWorkout(draftState(state), Date.now());
   if (!draft.exercises.length) Object.assign(active, routineProfile(state.profile ?? defaultProfile));
-  active.previous = routinePrevious(state, active.routine, active.routine.lifts.map(({ exerciseId }) => exerciseId));
+  const ids = active.routine.lifts.map(({ exerciseId }) => exerciseId);
+  active.previous = routinePrevious(state, active.routine, ids);
+  active.recentSets = recentWorkingSets(ids, savedRankWorkouts(state, new Date()));
   state.draft = draft.exercises;
   state.activeRoutine = active;
   writeLog(state);
@@ -641,9 +675,10 @@ export async function updateActiveRoutine(routine: Routine) {
   const state = readLog();
   const active = state.activeRoutine;
   if (!active || active.routine.id !== routine.id) throw new Error('The routine changed.');
-  checkRoutine(routine, routineExerciseIds(), active.unplanned);
+  checkRoutine(routine, routineExerciseIds(), active.unplanned, active.hasDeletedSet);
   const added = routine.lifts.map(({ exerciseId }) => exerciseId).filter((id) => !Object.hasOwn(active.previous, id));
-  state.activeRoutine = { ...active, routine, previous: { ...active.previous, ...routinePrevious(state, routine, added) } };
+  state.activeRoutine = { ...active, routine, previous: { ...active.previous, ...routinePrevious(state, routine, added) },
+    recentSets: { ...active.recentSets, ...(added.length ? recentWorkingSets(added, savedRankWorkouts(state, new Date())) : {}) } };
   writeLog(state);
   return state.activeRoutine;
 }
@@ -651,9 +686,10 @@ export async function updateActiveRoutine(routine: Routine) {
 export async function swapActiveRoutineExercise(from: string, to: string) {
   const state = readLog();
   const next = swapRoutineExercise(state.activeRoutine ?? null, state.draft, from, to);
-  checkRoutine(next.routine, routineExerciseIds(), next.unplanned);
+  checkRoutine(next.routine, routineExerciseIds(), next.unplanned, next.hasDeletedSet);
   if (!Object.hasOwn(next.previous, to)) {
     next.previous = { ...next.previous, ...routinePrevious(state, next.routine, [to]) };
+    next.recentSets = { ...next.recentSets, ...recentWorkingSets([to], savedRankWorkouts(state, new Date())) };
   }
   state.activeRoutine = next;
   writeLog(state);
@@ -664,6 +700,7 @@ export async function discardRoutine() {
   const state = readLog();
   state.draft = [];
   delete state.activeRoutine;
+  delete state.workoutResume;
   delete state.focus;
   delete state.startedAt;
   writeLog(state);

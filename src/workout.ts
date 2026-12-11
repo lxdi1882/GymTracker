@@ -61,10 +61,26 @@ export function formatSetLoad(set: Pick<WorkoutSet, 'weightKg' | 'pinLevel'>, un
   return set.pinLevel === undefined ? formatWeight(set.weightKg, unit) : `Pin ${set.pinLevel}`;
 }
 
-export function workingSetVolume(exerciseId: string, set: WorkoutSet, pinKgPerLevel = 0) {
-  if (set.isWarmup) return 0;
+export function setVolume(exerciseId: string, set: WorkoutSet, pinKgPerLevel = 0) {
   if (set.pinLevel !== undefined) return set.pinLevel * pinKgPerLevel * set.reps;
   return (bodyweightVolumeLoad(exerciseId, set) ?? set.weightKg) * set.reps;
+}
+
+export function workingSetVolume(exerciseId: string, set: WorkoutSet, pinKgPerLevel = 0) {
+  return set.isWarmup ? 0 : setVolume(exerciseId, set, pinKgPerLevel);
+}
+
+export function totalVolume(exercises: WorkoutExercise[], pinKgPerLevel = 0) {
+  return exercises.reduce((total, { exerciseId, sets }) =>
+    total + sets.reduce((volume, set) => volume + setVolume(exerciseId, set, pinKgPerLevel), 0), 0);
+}
+
+export function sessionVolume(exercises: WorkoutExercise[]) {
+  return {
+    kg: totalVolume(exercises, recapPinKgPerLevel),
+    label: exercises.some(({ sets }) => sets.some((set) => set.pinLevel !== undefined))
+      ? 'Estimated total volume' : 'Total volume',
+  };
 }
 
 export function workingVolume(exercises: WorkoutExercise[], pinKgPerLevel = 0) {

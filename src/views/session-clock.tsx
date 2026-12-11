@@ -1,6 +1,6 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Animated, AppState, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Animated, AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { exerciseName, type Exercise } from '../exercises';
@@ -9,7 +9,7 @@ import { MotionSheet } from '../motion-sheet';
 import { useWeightUnit } from '../weight-unit-context';
 import { formatWeight } from '../weight-units';
 import { createThemedStyles, useTheme } from '../theme';
-import { elapsedWorkoutMs, formatElapsed, formatSessionMinutes, loggedSetGaps, type WorkoutDraft } from '../workout';
+import { elapsedWorkoutMs, formatElapsed, formatSessionMinutes, loggedSetGaps, sessionVolume, type WorkoutDraft } from '../workout';
 
 function useTimerNow(anchor: number | null) {
   const [now, setNow] = useState(Date.now);
@@ -32,88 +32,174 @@ function useTimerNow(anchor: number | null) {
   return now;
 }
 
-export function WorkoutTimers({ draft, totalSets, restSince, onOpen }: {
+const headerMotion = { useNativeDriver: nativeMotion, isInteraction: false };
+
+export function WorkoutTimers({ draft, totalSets, restSince, workingSets, planned, currentExercise, feedback,
+  onJump, onOpen }: {
   draft: WorkoutDraft;
   totalSets: number;
   restSince: number | null;
+  workingSets: number;
+  planned?: { done: number; total: number };
+  currentExercise?: { id: string; name: string; index: number };
+  feedback?: { warmup: boolean; exerciseDone: boolean };
+  onJump: () => void;
   onOpen: () => void;
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
   const reduced = useContext(ReducedMotion);
-  const { fontScale } = useWindowDimensions();
   const resting = restSince !== null;
   const now = useTimerNow(restSince ?? draft.runningSinceMs);
-  const session = formatSessionMinutes(elapsedWorkoutMs(draft, now));
-  const rest = formatElapsed(restSince === null ? 0 : now - restSince);
-  const position = useRef(new Animated.Value(resting ? 1 : 0)).current;
-  const fade = useRef(new Animated.Value(resting ? 1 : 0)).current;
-  const restPulse = useRef(new Animated.Value(0)).current;
-  const previousSet = useRef(restSince);
+  const fraction = planned ? planned.done / planned.total : 0;
+  const progress = useRef(new Animated.Value(fraction)).current;
+  const pulse = useRef(new Animated.Value(0)).current;
+  const previousFeedback = useRef(feedback);
+  const exerciseId = currentExercise?.id;
+  const exerciseIndex = currentExercise?.index;
+  const exerciseNameInHeader = currentExercise?.name;
+  const previousExercise = useRef({ id: exerciseId, index: exerciseIndex, name: exerciseNameInHeader });
+  const [outgoingTitle, setOutgoingTitle] = useState<{ name: string; travel: number }>();
+  const titleOffset = useRef(new Animated.Value(0)).current;
+  const titleOpacity = useRef(new Animated.Value(1)).current;
+  const previousResting = useRef(resting);
+  const timerScale = useRef(new Animated.Value(1)).current;
 
   useLayoutEffect(() => {
-    const toValue = resting ? 1 : 0;
-    if (reduced) position.setValue(toValue);
-    const contrast = Animated.timing(fade, {
-      toValue, duration: reduced ? 110 : 210, easing: motion.enter, useNativeDriver: nativeMotion, isInteraction: false,
-    });
-    const transition = reduced ? contrast : Animated.parallel([contrast, Animated.spring(position, {
-      toValue, ...motion.spatial, useNativeDriver: nativeMotion, isInteraction: false,
-    })]);
-    transition.start();
-    return () => transition.stop();
-  }, [fade, position, reduced, resting]);
+    const previous = previousExercise.current;
+    previousExercise.current = { id: exerciseId, index: exerciseIndex, name: exerciseNameInHeader };
+    if (reduced || exerciseId === undefined || previous.id === undefined || previous.id === exerciseId || !previous.name) {
+      setOutgoingTitle(undefined);
+      return;
+    }
 
-  useLayoutEffect(() => {
-    const previous = previousSet.current;
-    previousSet.current = restSince;
-    if (restSince === null || (previous !== null && restSince <= previous)) return;
-    restPulse.setValue(1);
-    const pulse = Animated.timing(restPulse, {
-      toValue: 0, duration: reduced ? 130 : 490,
-      easing: motion.enter, useNativeDriver: nativeMotion, isInteraction: false,
+    const forward = (exerciseIndex ?? 0) >= (previous.index ?? 0);
+    const travel = forward ? 18 : -18;
+    titleOffset.setValue(travel);
+    titleOpacity.setValue(0);
+    setOutgoingTitle({ name: previous.name, travel });
+    const animation = Animated.parallel([
+      Animated.spring(titleOffset, { ...headerMotion, ...motion.release, toValue: 0 }),
+      Animated.spring(titleOpacity, { ...headerMotion, ...motion.effects, overshootClamping: true, toValue: 1 }),
+    ]);
+    animation.start(({ finished }) => {
+      if (finished) setOutgoingTitle(undefined);
     });
-    pulse.start();
     return () => {
-      pulse.stop();
-      restPulse.setValue(0);
+      animation.stop();
+      titleOffset.setValue(0);
+      titleOpacity.setValue(1);
     };
-  }, [reduced, restPulse, restSince]);
+  }, [exerciseId, exerciseIndex, exerciseNameInHeader, reduced, titleOffset, titleOpacity]);
 
-  const oldOpacity = fade.interpolate({ inputRange: [0, 1], outputRange: [1, 0] });
-  const up = position.interpolate({ inputRange: [0, 1], outputRange: [0, -18] });
-  const enter = position.interpolate({ inputRange: [0, 1], outputRange: [18, 0] });
+  useLayoutEffect(() => {
+    const changed = previousResting.current !== resting;
+    previousResting.current = resting;
+    if (reduced || !changed) return;
+
+    timerScale.setValue(resting ? 0.88 : 0.96);
+    const settle = Animated.spring(timerScale, { ...headerMotion, ...motion.release, toValue: 1 });
+    settle.start();
+    return () => {
+      settle.stop();
+      timerScale.setValue(1);
+    };
+  }, [resting, reduced, timerScale]);
+
+  useEffect(() => {
+    if (reduced) {
+      progress.setValue(fraction);
+      return;
+    }
+    const fill = Animated.spring(progress, {
+      toValue: fraction, damping: 18, stiffness: 230, mass: 0.75, overshootClamping: true,
+      useNativeDriver: false, isInteraction: false,
+    });
+    fill.start();
+    return () => fill.stop();
+  }, [fraction, progress, reduced]);
+
+  useEffect(() => {
+    if (previousFeedback.current === feedback) return;
+    previousFeedback.current = feedback;
+    if (!feedback || feedback.warmup || reduced) {
+      pulse.setValue(0);
+      return;
+    }
+    pulse.setValue(0);
+    const pop = Animated.sequence([
+      Animated.spring(pulse, { ...headerMotion, ...motion.release, toValue: 1, overshootClamping: true }),
+      Animated.delay(feedback.exerciseDone ? 650 : 220),
+      Animated.timing(pulse, { toValue: 2, duration: 210, useNativeDriver: nativeMotion, isInteraction: false }),
+    ]);
+    pop.start();
+    return () => {
+      pop.stop();
+      pulse.setValue(0);
+    };
+  }, [feedback, pulse, reduced]);
+
+  const session = formatSessionMinutes(elapsedWorkoutMs(draft, now));
+  const timer = resting ? formatElapsed(now - restSince) : session;
+  const count = planned ? `${planned.done} of ${planned.total} sets` : `${workingSets} working ${workingSets === 1 ? 'set' : 'sets'}`;
+  const showPop = !reduced && feedback && !feedback.warmup;
 
   return (
     <View style={styles.timerCard}>
-      <Animated.View pointerEvents="none" style={[styles.timerPulse, {
-        opacity: restPulse.interpolate({ inputRange: [0, 1], outputRange: [0, 0.18] }),
-      }]} />
-      <View style={[styles.primaryTimer, { minHeight: Math.max(64, 63 * fontScale) }]}>
-        <Animated.View pointerEvents="none" aria-hidden={resting}
-          accessibilityElementsHidden={resting} importantForAccessibility={resting ? 'no-hide-descendants' : 'auto'}
-          style={[styles.primaryLayer, { opacity: oldOpacity }, !reduced && { transform: [{ translateY: up }] }]}>
-          <Text style={styles.timerLabel}>Session time</Text>
-          <Text style={styles.sessionTime}>{session}</Text>
+      <View style={styles.timerLine}>
+        <MotionPressable accessibilityRole={currentExercise ? 'button' : undefined}
+          accessibilityLabel={currentExercise ? `Jump to ${currentExercise.name}, ${count}` : count}
+          disabled={!currentExercise} onPress={onJump} style={styles.exerciseButton}>
+          {currentExercise && (
+            <View style={styles.exerciseName}>
+              <View style={styles.exerciseTitleClip}>
+                <Animated.Text style={[styles.timerLabel, {
+                  opacity: titleOpacity, transform: [{ translateY: titleOffset }],
+                }]} numberOfLines={1}>{currentExercise.name}</Animated.Text>
+                {outgoingTitle && <Animated.Text aria-hidden pointerEvents="none" style={[
+                  styles.timerLabel, styles.outgoingTitle, {
+                    opacity: Animated.subtract(1, titleOpacity),
+                    transform: [{ translateY: Animated.subtract(titleOffset, outgoingTitle.travel) }],
+                  },
+                ]} numberOfLines={1}>{outgoingTitle.name}</Animated.Text>}
+              </View>
+              <MaterialCommunityIcons name="arrow-down" size={14} color={colors.chartLine} accessible={false} />
+            </View>
+          )}
+          <View style={styles.countLine}>
+            <Animated.Text style={[styles.setCount, showPop && {
+              opacity: pulse.interpolate({ inputRange: [0, 0.35, 1, 2], outputRange: [1, 0, 0, 1] }),
+            }]}>{count}</Animated.Text>
+            {showPop && <Animated.View pointerEvents="none" aria-hidden style={[styles.pop, {
+              opacity: pulse.interpolate({ inputRange: [0, 0.35, 1, 2], outputRange: [0, 1, 1, 0] }),
+              transform: [
+                { translateY: pulse.interpolate({ inputRange: [0, 1, 2], outputRange: [5, 0, -3] }) },
+                { scale: pulse.interpolate({ inputRange: [0, 0.7, 1, 2], outputRange: [0.88, feedback.exerciseDone ? 1.1 : 1.04, 1, 0.97] }) },
+              ],
+            }]}>
+              <Text style={styles.popText} numberOfLines={1}>{feedback.exerciseDone ? 'Exercise complete' : '+1 set'}</Text>
+            </Animated.View>}
+          </View>
+        </MotionPressable>
+        <Animated.View style={[styles.timerReadout, { transform: [{ scale: timerScale }] }]}>
+          <Text style={styles.setCount}>{resting ? 'Rest' : 'Session'}</Text>
+          <Text style={styles.timerValue}>{timer}</Text>
         </Animated.View>
-        <Animated.View pointerEvents="none" aria-hidden={!resting}
-          accessibilityElementsHidden={!resting} importantForAccessibility={resting ? 'auto' : 'no-hide-descendants'}
-          style={[styles.primaryLayer, { opacity: fade }, !reduced && { transform: [{ translateY: enter }] }]}>
-          <Text style={styles.restLabel}>Rest since last set</Text>
-          <Text style={styles.restTime}>{rest}</Text>
-        </Animated.View>
+        <MotionPressable accessibilityRole="button" accessibilityLabel={`Open session log, ${totalSets} ${totalSets === 1 ? 'set' : 'sets'}, session time ${session}`}
+          onPress={onOpen} style={styles.logButton}>
+          <MaterialCommunityIcons name="playlist-check" size={22} color={colors.chartInk} accessible={false} />
+        </MotionPressable>
       </View>
-      <Animated.View pointerEvents="none" aria-hidden={!resting}
-        accessibilityElementsHidden={!resting} importantForAccessibility={resting ? 'auto' : 'no-hide-descendants'}
-        style={[styles.sessionBadge, { opacity: fade }, !reduced && { transform: [{ translateY: enter }] }]}>
-        <Text style={styles.badgeLabel}>Session</Text>
-        <Text style={styles.badgeTime}>{session}</Text>
-      </Animated.View>
-      <MotionPressable accessibilityRole="button" accessibilityLabel={`Open session log, ${totalSets} ${totalSets === 1 ? 'set' : 'sets'}`}
-        onPress={onOpen} style={styles.logButton}>
-        <MaterialCommunityIcons name="playlist-check" size={21} color={colors.chartInk} accessible={false} />
-        <Text style={styles.logButtonText}>{totalSets} {totalSets === 1 ? 'set' : 'sets'}</Text>
-      </MotionPressable>
+      <View accessibilityRole={planned ? 'progressbar' : undefined}
+        accessibilityValue={planned ? { min: 0, max: planned.total, now: planned.done } : undefined}
+        style={styles.track}>
+        {planned && <Animated.View style={[styles.fill, {
+          width: progress.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'], extrapolate: 'clamp' }),
+        }]} />}
+        {showPop && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.flash, {
+          opacity: pulse.interpolate({ inputRange: [0, 1, 2], outputRange: [0, 0.42, 0] }),
+        }]} />}
+      </View>
     </View>
   );
 }
@@ -131,6 +217,7 @@ export function SessionLogSheet({ draft, catalog, restSince, onRemove, onClose, 
   const styles = useStyles();
   const unit = useWeightUnit();
   const gaps = loggedSetGaps(draft.exercises);
+  const volume = sessionVolume(draft.exercises);
   const now = useTimerNow(restSince ?? draft.runningSinceMs);
   return (
     <MotionSheet expanded busy={busy} onClose={onClose}>
@@ -152,6 +239,7 @@ export function SessionLogSheet({ draft, catalog, restSince, onRemove, onClose, 
               <Text style={styles.tileNumber}>{restSince === null ? '—' : formatElapsed(now - restSince)}</Text>
             </View>
           </View>
+          <Text style={styles.meta}>{volume.label} · {formatWeight(volume.kg, unit)}</Text>
           {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
           <ScrollView contentContainerStyle={styles.sets}>
             {draft.exercises.length === 0 && <Text style={styles.meta}>Logged sets will appear here.</Text>}
@@ -188,19 +276,24 @@ export function SessionLogSheet({ draft, catalog, restSince, onRemove, onClose, 
 }
 
 const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
-  timerCard: { minHeight: 84, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 24, backgroundColor: colors.chartSurface, boxShadow: depth.compact },
-  timerPulse: { ...StyleSheet.absoluteFill, borderRadius: 24, backgroundColor: colors.secondaryContainer },
-  primaryTimer: { flexGrow: 1, flexBasis: '34%', minWidth: 116, overflow: 'hidden' },
-  primaryLayer: { ...StyleSheet.absoluteFill, justifyContent: 'center' },
-  timerLabel: { color: colors.chartInk, fontSize: 12, fontWeight: '700' },
-  restLabel: { color: colors.chartAccent, fontSize: 12, fontWeight: '700' },
-  sessionTime: { color: colors.chartInk, fontSize: 30, fontWeight: '900', fontVariant: ['tabular-nums'] },
-  restTime: { color: colors.chartAccent, fontSize: 34, fontWeight: '900', fontVariant: ['tabular-nums'] },
-  sessionBadge: { minWidth: 64, flexShrink: 1, paddingVertical: 5, paddingHorizontal: 8, borderRadius: 11, backgroundColor: colors.primaryContainer },
-  badgeLabel: { color: colors.onPrimaryContainer, fontSize: 10, fontWeight: '600' },
-  badgeTime: { color: colors.onPrimaryContainer, fontSize: 14, fontWeight: '900', fontVariant: ['tabular-nums'] },
-  logButton: { minWidth: 55, minHeight: 48, alignItems: 'center', justifyContent: 'center', gap: 2, paddingHorizontal: 9, borderRadius: 15, borderWidth: 1, borderColor: colors.chartGrid },
-  logButtonText: { color: colors.chartInk, fontSize: 11, fontWeight: '800' },
+  timerCard: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: 20, backgroundColor: colors.chartSurface },
+  timerLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  exerciseButton: { flex: 1, minHeight: 48, minWidth: 0, justifyContent: 'center', paddingStart: 2 },
+  exerciseTitleClip: { flex: 1, minWidth: 0, overflow: 'hidden' },
+  exerciseName: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  outgoingTitle: { position: 'absolute', top: 0, start: 0, end: 0 },
+  timerLabel: { color: colors.chartInk, fontSize: 14, fontWeight: '800' },
+  setCount: { color: colors.chartLine, fontSize: 12, fontWeight: '700', flexShrink: 1 },
+  countLine: { minHeight: 18, justifyContent: 'center' },
+  timerReadout: { alignItems: 'flex-end', paddingHorizontal: 4, flexShrink: 1 },
+  timerValue: { color: colors.chartAccent, fontSize: 22, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  logButton: { minWidth: 48, maxWidth: '25%', minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 12 },
+  track: { height: 5, borderRadius: 3, overflow: 'hidden', backgroundColor: colors.chartGrid, marginBottom: 3 },
+  fill: { height: '100%', backgroundColor: colors.chartAccent, borderRadius: 3 },
+  flash: { backgroundColor: colors.chartAccent },
+  pop: { position: 'absolute', start: 0, maxWidth: '100%', borderRadius: 12, paddingHorizontal: 6,
+    backgroundColor: colors.primaryContainer },
+  popText: { color: colors.onPrimaryContainer, fontSize: 12, fontWeight: '800' },
   logLabel: { color: colors.onSurface, fontSize: 13, fontWeight: '700' },
   sheet: { flex: 1, paddingHorizontal: 16, gap: 10, paddingTop: 10 },
   sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
