@@ -1,13 +1,13 @@
-import { exerciseLoad } from './exercises.ts';
+import { exerciseLoad } from '../exercises.ts';
 import { gymStreakNorms } from './gym-streak-norms.ts';
-import { estimateStrength } from './progression.ts';
+import { estimateStrength } from '../progression.ts';
 import { compareWorkoutOrder, trainingLevel } from './ranking.ts';
-import { matchesSetTarget, type PlannedSet } from './routines.ts';
+import { matchesSetTarget, type PlannedSet } from '../routines.ts';
 import { strengthNorms } from './strength-norms.ts';
-import type { MuscleGoalGain } from './training-plan.ts';
-import { ageBands, type StrengthContext } from './training-profile.ts';
-import { displayWeight, formatWeight, type WeightUnit } from './weight-units.ts';
-import { bodyweightVolumeLoad, type Workout, type WorkoutSet } from './workout.ts';
+import type { MuscleGoalGain } from '../training-plan.ts';
+import { ageBands, type StrengthContext } from '../training-profile.ts';
+import { displayWeight, formatWeight, type WeightUnit } from '../weight-units.ts';
+import { bodyweightVolumeLoad, type Workout, type WorkoutSet } from '../workout.ts';
 
 export const benchmarkVersion = 'gymstreak-2026-v2';
 const previousGymBenchmarkVersion = 'gymstreak-2026-v1';

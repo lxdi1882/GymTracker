@@ -3,9 +3,9 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useEffect, useRef, useState } from 'react';
 import { Animated, I18nManager, StyleSheet, View } from 'react-native';
 
-import { MotionPressable, motion, nativeMotion } from './motion';
-import { createThemedStyles, useTheme } from './theme';
-import type { NavigationTab } from './view-models/use-gym-tracker-view-model';
+import { MotionPressable, motion, nativeMotion } from '../motion';
+import { createThemedStyles, useTheme } from '../theme';
+import type { NavigationTab } from '../view-models/use-gym-tracker-view-model';
 
 const destinations = [
   { id: 'home', label: 'Home', icon: 'home-variant-outline', activeIcon: 'home-variant' },

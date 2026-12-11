@@ -1,5 +1,5 @@
-import { estimateStrength } from './progression.ts';
-import { sameWorkoutSets, type Workout, type WorkoutExercise, type WorkoutSet } from './workout.ts';
+import { estimateStrength } from '../progression.ts';
+import { sameWorkoutSets, type Workout, type WorkoutExercise, type WorkoutSet } from '../workout.ts';
 
 const slotWeights = [1, 0.75, 0.5];
 const daysPerLevel = 5;

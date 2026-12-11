@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { leagueRank, liftStrengthRank, muscleStrengthProgress, rankedSetEstimate, workoutMuscleProgress } from '../src/strength-rank.ts';
+import { leagueRank, liftStrengthRank, muscleStrengthProgress, rankedSetEstimate, workoutMuscleProgress } from '../src/ranking/strength-rank.ts';
 import { calculateCoverage } from '../src/training-plan.ts';
-import { rankedLifts } from '../src/workout-results.ts';
+import { rankedLifts } from '../src/ranking/workout-results.ts';
 
 test('only deadlift, barbell bench press, and barbell squat earn strength ranks', () => {
   const ranked = ['deadlift', 'barbell-bench-press', 'barbell-squat'];

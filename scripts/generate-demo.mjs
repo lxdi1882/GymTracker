@@ -1,7 +1,7 @@
 import { parseArgs } from 'node:util';
 
 import { trainingDay } from '../src/history.ts';
-import { rankHistoryFromWorkouts, rankedDetail, rankWorkout } from '../src/ranking.ts';
+import { rankHistoryFromWorkouts, rankedDetail, rankWorkout } from '../src/ranking/ranking.ts';
 
 // Keep this prefix compatible with the initial phone demo, so a refresh can replace only demo rows.
 const demoPrefix = 'demo-4mo-20261123:';

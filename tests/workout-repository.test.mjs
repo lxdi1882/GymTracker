@@ -7,7 +7,7 @@ import test from 'node:test';
 
 import { elapsedWorkoutMs, formatElapsed, formatSessionMinutes, lastTimedSet, loggedSetGaps, workingVolume } from '../src/workout.ts';
 import { createWorkoutRepository } from '../src/storage/workout-repository.ts';
-import { assessWorkout, benchmarkVersion, legacyBenchmarkVersion } from '../src/workout-results.ts';
+import { assessWorkout, benchmarkVersion, legacyBenchmarkVersion } from '../src/ranking/workout-results.ts';
 
 const squat = 'barbell-squat';
 const deadlift = 'deadlift';

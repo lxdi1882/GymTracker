@@ -3,13 +3,13 @@ import { useMemo, useState } from 'react';
 import { FlatList, Keyboard, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { FocusInput, MotionPressable, Reveal } from './motion';
-import { MotionSheet } from './motion-sheet';
-import { baseExerciseId, groupExerciseMachines, machineLabel, matchesExerciseSearch, supportsPinLevel, type Exercise } from './exercises';
-import { exerciseGoalMuscles, muscleName, suggestExerciseSwaps } from './training-plan';
-import { createThemedStyles, useTheme } from './theme';
-import { MachineOptions, type MachinePicker } from './views/machine-options';
-import { ExerciseDetails, ExerciseInfoButton } from './views/exercise-details';
+import { FocusInput, MotionPressable, Reveal } from '../motion';
+import { MotionSheet } from '../motion-sheet';
+import { baseExerciseId, groupExerciseMachines, machineLabel, matchesExerciseSearch, supportsPinLevel, type Exercise } from '../exercises';
+import { exerciseGoalMuscles, muscleName, suggestExerciseSwaps } from '../training-plan';
+import { createThemedStyles, useTheme } from '../theme';
+import { MachineOptions, type MachinePicker } from './machine-options';
+import { ExerciseDetails, ExerciseInfoButton } from './exercise-details';
 
 function exerciseTargetLabel(exercise: Exercise) {
   const goals = exerciseGoalMuscles(exercise);

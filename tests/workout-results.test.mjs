@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { comparableRoutineHistory, recentWorkingSets, resolveRoutinePlan, workoutSetSuggestion } from '../src/routines.ts';
-import { assessWorkout, badgesFromHistory, describePersonalTarget, describeSessionGrade, describeWorkingSet, groupBadges, legacyBenchmarkVersion, performanceBadge, personalEstimate, profileLiftHistory } from '../src/workout-results.ts';
+import { assessWorkout, badgesFromHistory, describePersonalTarget, describeSessionGrade, describeWorkingSet, groupBadges, legacyBenchmarkVersion, performanceBadge, personalEstimate, profileLiftHistory } from '../src/ranking/workout-results.ts';
 import { sessionVolume, totalVolume, workingVolume } from '../src/workout.ts';
 
 const bench = 'barbell-bench-press';

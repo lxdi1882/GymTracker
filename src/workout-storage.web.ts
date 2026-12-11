@@ -1,13 +1,13 @@
 import type { WorkoutResume } from './workout-resume.ts';
 import { normalizePreferences, type AppPreferences } from './app-preferences.ts';
 import { checkOpenRoutineSlot, checkRoutine, comparableRoutineHistory, recentWorkingSets, removeRoutineSlot, restoreRoutineSet, resolveRoutinePlan, sessionPlan, routineProfile, completedRoutineExercises, createUnplannedWorkout, swapRoutineExercise, upsertRoutine, type Routine, type RoutineSession, type WorkoutFinishOptions } from './routines.ts';
-import { muscleStrengthProgress, workoutMuscleProgress, workoutStrengthRows } from './strength-rank.ts';
+import { muscleStrengthProgress, workoutMuscleProgress, workoutStrengthRows } from './ranking/strength-rank.ts';
 import { highlightSet, trainingDay, type HistoryDay, type HistoryMonth, type HistorySession, type HistoryWorkout, type HomeTrainingHistory } from './history.ts';
 import { estimateStrength, liftPlotSlots, liftRangeStart, liftTrendLimit, pinPerformanceScore, type LiftMetric, type LiftPerformance, type LiftPerformancePoint, type LiftRange, type LiftRecords, type LiftTrendPoint, weekBoundaries, weeklyProgress, type StrengthChange, type StrengthRecord } from './progression.ts';
-import { careerRank, compareWorkoutOrder, rankedSummary, rankHistoryFromWorkouts, rankLift, trainingLevel, type RankedDetail } from './ranking.ts';
+import { careerRank, compareWorkoutOrder, rankedSummary, rankHistoryFromWorkouts, rankLift, trainingLevel, type RankedDetail } from './ranking/ranking.ts';
 import { checkFrequency, defaultFocus, isSplit, muscleGoalGains, normalizeMuscleGoals, weeklyMuscleProgress, type CoverageRow, type Muscle, type PlanContext, type SavedGoals, type Split, type TrainingFocus } from './training-plan.ts';
 import { exerciseName, exercises, namedMachine, type Exercise } from './exercises.ts';
-import { assessWorkout, badgesFromHistory, legacyBenchmarkVersion, profileLiftHistory, type AssessmentWorkout, type SessionAssessment, type SessionResult } from './workout-results.ts';
+import { assessWorkout, badgesFromHistory, legacyBenchmarkVersion, profileLiftHistory, type AssessmentWorkout, type SessionAssessment, type SessionResult } from './ranking/workout-results.ts';
 import { defaultProfile, profileContext, summarizeProfileWorkouts, updateProfile, type Profile, type ProfileAction } from './training-profile.ts';
 import { countWorkoutWeeks, scheduleWorkoutGoal, summarizeWeeklyWorkouts, type WeeklyWorkoutGoals } from './weekly-workouts.ts';
 import { checkWorkoutExercises, checkWorkoutSet, recapPinKgPerLevel, sameWorkoutExercises, workingSetVolume, type Workout, type WorkoutCursor, type WorkoutDraft, type WorkoutExercise, type WorkoutSet } from './workout.ts';

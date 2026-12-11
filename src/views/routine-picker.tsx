@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { FlatList, Keyboard, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { ExercisePickerContent } from '../exercise-picker';
+import { ExercisePickerContent } from './exercise-picker';
 import { exerciseLoad, exerciseName, groupExerciseMachines, matchesExerciseSearch, supportsPinLevel, type Exercise } from '../exercises';
 import { heatmapRegions, type HeatmapCounts, type HeatmapRegion } from '../muscle-heatmap';
 import { Disclosure, FocusInput, MotionPressable, Reveal } from '../motion';

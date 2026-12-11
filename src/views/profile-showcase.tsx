@@ -5,7 +5,7 @@ import Svg, { Circle, Defs, LinearGradient, Rect, Stop } from 'react-native-svg'
 
 import { MotionPressable } from '../motion';
 import { trainingDay } from '../history';
-import type { TrainingLevel } from '../ranking';
+import type { TrainingLevel } from '../ranking/ranking';
 import { createThemedStyles, useTheme } from '../theme';
 import type { Profile, summarizeProfileWorkouts } from '../training-profile';
 import { useWeightUnit } from '../weight-unit-context';

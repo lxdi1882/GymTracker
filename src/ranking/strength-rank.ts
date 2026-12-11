@@ -1,6 +1,6 @@
-import { estimateStrength } from './progression.ts';
+import { estimateStrength } from '../progression.ts';
 import { hasStrengthRank } from './workout-results.ts';
-import type { WorkoutSet } from './workout.ts';
+import type { WorkoutSet } from '../workout.ts';
 
 const groups = {
   Chest: ['Chest'],

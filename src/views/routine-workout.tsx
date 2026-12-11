@@ -13,8 +13,9 @@ import { createThemedStyles, useTheme } from '../theme';
 import type { PendingSetInput as SetInput, SetField as Field } from '../workout-resume';
 import { formatSetLoad, isPinLevel, lastTimedSet, parseSetInput, type WorkoutExercise, type WorkoutSet } from '../workout';
 
-import { MachineLoadChoice, type MachineLoadPreferences } from './machine-load-choice';
+import { type MachineLoadPreferences } from './machine-load-choice';
 import { ExerciseDetails, ExerciseInfoButton } from './exercise-details';
+import { WorkoutExerciseMenu, type ExerciseMenuAnchor } from './workout-exercise-menu';
 import { WorkoutSwipeRow } from './workout-swipe-row';
 
 type LogSet = (exerciseId: string, slot: number, set: WorkoutSet) => Promise<boolean>;
@@ -177,6 +178,7 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
   const reduced = useContext(ReducedMotion);
   const [invalid, setInvalid] = useState<{ key: string; message: string }>();
   const [details, setDetails] = useState<Exercise>();
+  const [exerciseMenu, setExerciseMenu] = useState<{ id: string; anchor: ExerciseMenuAnchor }>();
   const [swiped, setSwiped] = useState<string>();
   const [removedRow, setRemovedRow] = useState<{ exerciseId: string; slot: number; remaining: number }>();
   const collapseHeight = useRef(new Animated.Value(0)).current;
@@ -184,10 +186,13 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
   const fieldOffsets = useRef<Record<string, number>>({});
   const fieldHeights = useRef<Record<string, number>>({});
   const positions = useRef<Record<string, number>>({});
+  const menuButtons = useRef(new Map<string, View>());
   const contentOffset = useRef(0);
   const latest = lastTimedSet(draft);
   const next = draft.length ? active.routine.lifts.find(({ exerciseId, setCount }) =>
     completedRoutineSlots(active, exerciseId, draft).size < setCount) : undefined;
+  const menuLift = exerciseMenu && active.routine.lifts.find(({ exerciseId }) => exerciseId === exerciseMenu.id);
+  const menuExercise = menuLift && catalog.find(({ id }) => id === menuLift.exerciseId);
 
   useLayoutEffect(() => {
     if (!removedRow) return;
@@ -250,6 +255,7 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
         const exercise = catalog.find(({ id }) => id === exerciseId);
         const name = exercise?.name ?? exerciseId;
         const logged = completedRoutineSlots(active, exerciseId, draft);
+        const hasOptions = logged.size < setCount || supportsPinLevel(exerciseId, exercise);
         const currentSets = draft.find((lift) => lift.exerciseId === exerciseId)?.sets ?? [];
         const ids = new Set([exerciseId, ...(active.swappedFrom?.[exerciseId] ?? [])]);
         const warmups = new Map<number, { exerciseId: string; set: WorkoutSet; index: number }[]>();
@@ -303,25 +309,26 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
             <View style={styles.header}>
               {exercise && <ExerciseInfoButton exercise={exercise} onOpen={setDetails} />}
               <Text accessibilityRole="header" style={styles.liftTitle}>{name}</Text>
-              {logged.size < setCount && (
-                <MotionPressable accessibilityRole="button" accessibilityLabel={`Swap ${name}`} disabled={busy}
-                  onPress={() => { setInvalid(undefined); onSwap(exerciseId); }} style={styles.swap}>
-                  <MaterialCommunityIcons name="swap-horizontal" size={20} color={colors.primary} accessible={false} />
-                  <Text style={styles.accent}>Swap</Text>
-                </MotionPressable>
+              {hasOptions && (
+                <View collapsable={false} ref={(view) => {
+                  if (view) menuButtons.current.set(exerciseId, view);
+                  else menuButtons.current.delete(exerciseId);
+                }}>
+                  <MotionPressable accessibilityRole="button" accessibilityLabel={`Exercise options for ${name}`}
+                    accessibilityState={{ expanded: exerciseMenu?.id === exerciseId }}
+                    disabled={busy} style={styles.exerciseOptions}
+                    onPress={() => {
+                      menuButtons.current.get(exerciseId)?.measureInWindow((x, y, width, height) => {
+                        if (!width || !height) return;
+                        setSwiped(undefined);
+                        setExerciseMenu({ id: exerciseId, anchor: { x, y, width, height } });
+                      });
+                    }}>
+                    <MaterialCommunityIcons name="dots-vertical" size={22} color={colors.primary} accessible={false} />
+                  </MotionPressable>
+                </View>
               )}
             </View>
-            {supportsPinLevel(exerciseId, exercise) && (
-              <MachineLoadChoice name={name} pinMode={machineLoad.pinIds.includes(exerciseId)}
-                disabled={busy || machineLoad.saving}
-                onChange={async (pinMode) => {
-                  editor.close();
-                  if (!await machineLoad.change(exerciseId, pinMode)) return false;
-                  editor.clearLift(exerciseId);
-                  setInvalid(undefined);
-                  return true;
-                }} />
-            )}
             {setCount === 0 && renderWarmups(0)}
             {Array.from({ length: setCount + Number(removedRow?.exerciseId === exerciseId && removedRow.remaining === setCount) }, (_, position) => {
               const collapsing = removedRow?.exerciseId === exerciseId && removedRow.remaining === setCount ? removedRow.slot : undefined;
@@ -463,6 +470,26 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
       <MotionPressable accessibilityRole="button" onPress={onDiscard} disabled={busy} style={styles.action}>
         <Text style={styles.meta}>End without saving</Text>
       </MotionPressable>
+      {exerciseMenu && menuLift && (
+        <WorkoutExerciseMenu anchor={exerciseMenu.anchor} name={menuExercise?.name ?? menuLift.exerciseId}
+          onClose={() => setExerciseMenu((current) => current === exerciseMenu ? undefined : current)}
+          load={supportsPinLevel(menuLift.exerciseId, menuExercise) ? {
+            pinMode: machineLoad.pinIds.includes(menuLift.exerciseId),
+            disabled: busy || machineLoad.saving,
+            onChange: async (pinMode) => {
+              editor.close();
+              if (!await machineLoad.change(menuLift.exerciseId, pinMode)) return false;
+              editor.clearLift(menuLift.exerciseId);
+              setInvalid(undefined);
+              return true;
+            },
+          } : undefined}
+          onSwap={completedRoutineSlots(active, menuLift.exerciseId, draft).size < menuLift.setCount ? () => {
+            setExerciseMenu(undefined);
+            setInvalid(undefined);
+            onSwap(menuLift.exerciseId);
+          } : undefined} />
+      )}
       {details && <ExerciseDetails exercise={details} onClose={() => setDetails(undefined)} />}
     </View>
   );
@@ -524,7 +551,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   title: { flexShrink: 1, color: colors.onSurface, fontSize: 19, fontWeight: '800' },
   meta: { color: colors.onSurfaceVariant, fontSize: 13 },
   lift: { backgroundColor: colors.surfaceContainer, boxShadow: depth.compact, borderRadius: 22, paddingHorizontal: 8, paddingTop: 4, gap: 3 },
-  swap: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8 },
+  exerciseOptions: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 16 },
   liftTitle: { flex: 1, color: colors.onSurface, fontWeight: '800', fontSize: 18 },
   setRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 4, borderRadius: 12, backgroundColor: colors.surfaceHigh },
   logged: { backgroundColor: colors.secondaryContainer },

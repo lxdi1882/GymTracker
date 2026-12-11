@@ -27,9 +27,9 @@ import {
 import { initialize, insertExerciseLogs, insertSetEntries } from './schema.ts';
 import { checkFrequency, focusFromSettings, isSplit, muscleGoalGains, normalizeMuscleGoals, weeklyMuscleProgress, type CoverageRow, type Muscle, type PlanContext, type Split, type TrainingFocus } from '../training-plan.ts';
 import { readExerciseDayStrength, readRankHistory, readTrainingDays } from './rank-queries.ts';
-import { muscleStrengthProgress, workoutMuscleProgress, workoutStrengthRows } from '../strength-rank.ts';
-import { careerRank, compareWorkoutOrder, rankLift, trainingLevel, type RankedDetail } from '../ranking.ts';
-import { assessWorkout, badgesFromHistory, legacyBenchmarkVersion, profileLiftHistory, type AssessmentWorkout, type SessionAssessment, type SessionResult } from '../workout-results.ts';
+import { muscleStrengthProgress, workoutMuscleProgress, workoutStrengthRows } from '../ranking/strength-rank.ts';
+import { careerRank, compareWorkoutOrder, rankLift, trainingLevel, type RankedDetail } from '../ranking/ranking.ts';
+import { assessWorkout, badgesFromHistory, legacyBenchmarkVersion, profileLiftHistory, type AssessmentWorkout, type SessionAssessment, type SessionResult } from '../ranking/workout-results.ts';
 import { defaultProfile, profileContext, summarizeProfileWorkouts, updateProfile, type Profile, type ProfileAction } from '../training-profile.ts';
 import { inTransaction, type BindValue, type Sqlite } from './sqlite.ts';
 

@@ -4,7 +4,7 @@ import { Animated, Image, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
 import { MotionPressable, ReducedMotion, Reveal, motion } from '../motion';
-import { type TrainingLevel } from '../ranking';
+import { type TrainingLevel } from '../ranking/ranking';
 import { createThemedStyles, useTheme } from '../theme';
 import type { Profile } from '../training-profile';
 import { ProfileCover } from './profile-showcase';

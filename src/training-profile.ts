@@ -1,6 +1,6 @@
 import { trainingDay } from './history.ts';
 import { workingVolume } from './workout.ts';
-import type { AssessmentWorkout } from './workout-results.ts';
+import type { AssessmentWorkout } from './ranking/workout-results.ts';
 
 export const ageBands = ['12–17', '18–35', '36–59', '60–79', '80+'] as const;
 export type Comparison = { sex: 'female' | 'male'; ageBand: typeof ageBands[number] };

@@ -1,5 +1,5 @@
 import { exerciseLoad } from './exercises.ts';
-import { compareWorkoutOrder } from './ranking.ts';
+import { compareWorkoutOrder } from './ranking/ranking.ts';
 import { profileContext, type Profile, type StrengthContext } from './training-profile.ts';
 import { isPinLevel, sameSetLoad, type Workout, type WorkoutDraft, type WorkoutExercise, type WorkoutSet } from './workout.ts';
 

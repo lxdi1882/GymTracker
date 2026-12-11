@@ -1,4 +1,4 @@
-// GymStreak (2026), b5_strength_standards.csv, CC BY 4.0. See STRENGTH_BENCHMARKS.md.
+// GymStreak (2026), b5_strength_standards.csv, CC BY 4.0. See the strength benchmarks reference.
 // Each row is [bodyweight bracket start, p25, p50, p75, p90] in kg.
 export const gymStreakNorms = {
   'barbell-bench-press': {

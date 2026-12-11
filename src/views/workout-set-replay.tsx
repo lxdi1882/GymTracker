@@ -5,7 +5,7 @@ import { exerciseName, type Exercise } from '../exercises';
 import { motion, nativeMotion, ReducedMotion } from '../motion';
 import { createThemedStyles } from '../theme';
 import { useWeightUnit } from '../weight-unit-context';
-import { describeWorkingSet } from '../workout-results';
+import { describeWorkingSet } from '../ranking/workout-results';
 import { setVolume, type WorkoutExercise, type WorkoutSet } from '../workout';
 
 const entranceDuration = 360;

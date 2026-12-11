@@ -1,6 +1,6 @@
 import { trainingDay } from '../history.ts';
-import { bodyweightLiftIds, type ExerciseDayStrength } from '../strength-rank.ts';
-import type { RankHistory } from '../ranking.ts';
+import { bodyweightLiftIds, type ExerciseDayStrength } from '../ranking/strength-rank.ts';
+import type { RankHistory } from '../ranking/ranking.ts';
 import type { Sqlite } from './sqlite.ts';
 
 const strengthScore = `CASE WHEN e.reps = 1 THEN e.weight_kg

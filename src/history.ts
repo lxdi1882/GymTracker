@@ -1,9 +1,9 @@
 import type { Exercise } from './exercises.ts';
 import { estimateStrength, supportsRepChart, type LiftChartTarget } from './progression.ts';
-import type { RankedDetail, RankedSummary } from './ranking.ts';
+import type { RankedDetail, RankedSummary } from './ranking/ranking.ts';
 import type { Split } from './training-plan.ts';
 import type { Workout, WorkoutSet } from './workout.ts';
-import type { SessionAssessment } from './workout-results.ts';
+import type { SessionAssessment } from './ranking/workout-results.ts';
 
 export type HomeTrainingHistory = {
   weekStart: string;

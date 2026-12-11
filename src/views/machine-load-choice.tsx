@@ -11,11 +11,12 @@ export type MachineLoadPreferences = {
   change: (exerciseId: string, pinMode: boolean) => Promise<boolean>;
 };
 
-export function MachineLoadChoice({ name, pinMode, disabled, onChange }: {
+export function MachineLoadChoice({ name, pinMode, disabled, onChange, menu = false }: {
   name: string;
   pinMode: boolean;
   disabled: boolean;
   onChange: (pinMode: boolean) => Promise<boolean>;
+  menu?: boolean;
 }) {
   const styles = useStyles();
   const { colors } = useTheme();
@@ -30,9 +31,10 @@ export function MachineLoadChoice({ name, pinMode, disabled, onChange }: {
   return (
     <View>
       <MotionPressable accessibilityRole="button" accessibilityLabel={`${name} load type, ${pinMode ? 'Pin level' : 'Weight'}`}
-        accessibilityState={{ expanded }} disabled={disabled} style={styles.toggle}
+        accessibilityState={{ expanded }} disabled={disabled} style={[styles.toggle, menu && styles.menuToggle]}
         onPress={() => { setError(''); setExpanded(!expanded); }}>
-        <Text style={styles.label}>{pinMode ? 'Pin level' : 'Weight'}</Text>
+        {menu && <MaterialCommunityIcons name={pinMode ? 'tune-vertical' : 'weight'} size={20} color={colors.primary} accessible={false} />}
+        <Text style={[styles.label, menu && styles.menuLabel]}>{pinMode ? 'Pin level' : 'Weight'}</Text>
         <MaterialCommunityIcons name={expanded ? 'chevron-up' : 'chevron-down'} size={18} color={colors.primary} accessible={false} />
       </MotionPressable>
       {expanded && (
@@ -54,6 +56,8 @@ export function MachineLoadChoice({ name, pinMode, disabled, onChange }: {
 
 const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   toggle: { minHeight: 48, paddingHorizontal: 6, flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 4 },
+  menuToggle: { alignSelf: 'stretch', paddingHorizontal: 10, gap: 8 },
+  menuLabel: { flex: 1, color: colors.onSurface },
   choices: { padding: 8, gap: 8, borderRadius: 20, backgroundColor: colors.surfaceHigh, boxShadow: depth.recessed },
   choice: { minHeight: 48, paddingHorizontal: 10, borderRadius: 12, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   selected: { backgroundColor: colors.primaryContainer },

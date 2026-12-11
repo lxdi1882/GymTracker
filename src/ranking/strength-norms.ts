@@ -1,4 +1,4 @@
-// van den Hoek et al. (2024), Tables 3–4, CC BY 4.0. See STRENGTH_BENCHMARKS.md.
+// van den Hoek et al. (2024), Tables 3–4, CC BY 4.0. See the strength benchmarks reference.
 // Rows are 10th through 90th deciles. Columns are 12–17, 18–35, 36–59, 60–79, and 80+.
 export const strengthNorms = {
   female: {

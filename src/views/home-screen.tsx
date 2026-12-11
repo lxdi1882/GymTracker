@@ -5,24 +5,24 @@ import type { ComponentProps, ComponentRef } from 'react';
 import { Animated, I18nManager, Image, Platform, StyleSheet, Text, useWindowDimensions, View, type ScrollView } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
-import { motion, MotionPressable, ReducedMotion, Reveal } from './motion';
-import type { WorkoutHeatmapFullColorSets } from './app-preferences';
-import { exerciseName, type Exercise } from './exercises';
-import { dateForDay, trainingDay, type HomeTrainingHistory } from './history';
-import type { WeeklyProgress } from './progression';
-import { useWeightUnit } from './weight-unit-context';
-import { formatWeight } from './weight-units';
-import { createThemedStyles, newspaperSerif, themes, useTheme } from './theme';
-import type { TrainingLevel } from './ranking';
-import { defaultProfile, type Profile, type ProfileAction } from './training-profile';
-import { WeeklyCheckIn } from './views/profile-screen';
-import { ComicPanelGutter, ComicSpread } from './views/comic-art';
-import { HomeProfile } from './views/home-profile';
-import { workoutWeek, type WeeklyWorkouts } from './weekly-workouts';
-import { HeatmapToggle, MuscleHeatmapCard } from './views/muscle-heatmap-card';
-import { trainingCoverageStatus } from './views/training-plan-ui';
-import type { PlanContext } from './training-plan';
-import { useHomeMuscleHeatmap } from './view-models/use-history-view-model';
+import { motion, MotionPressable, ReducedMotion, Reveal } from '../motion';
+import type { WorkoutHeatmapFullColorSets } from '../app-preferences';
+import { exerciseName, type Exercise } from '../exercises';
+import { dateForDay, trainingDay, type HomeTrainingHistory } from '../history';
+import type { WeeklyProgress } from '../progression';
+import { useWeightUnit } from '../weight-unit-context';
+import { formatWeight } from '../weight-units';
+import { createThemedStyles, newspaperSerif, themes, useTheme } from '../theme';
+import type { TrainingLevel } from '../ranking/ranking';
+import { defaultProfile, type Profile, type ProfileAction } from '../training-profile';
+import { WeeklyCheckIn } from './profile-screen';
+import { ComicPanelGutter, ComicSpread } from './comic-art';
+import { HomeProfile } from './home-profile';
+import { workoutWeek, type WeeklyWorkouts } from '../weekly-workouts';
+import { HeatmapToggle, MuscleHeatmapCard } from './muscle-heatmap-card';
+import { trainingCoverageStatus } from './training-plan-ui';
+import type { PlanContext } from '../training-plan';
+import { useHomeMuscleHeatmap } from '../view-models/use-history-view-model';
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const homeDateFormat = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
@@ -31,7 +31,7 @@ const countFormat = new Intl.NumberFormat();
 const compactVolumeFormat = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 const spokenDay = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
 const heatmapRanges = [{ value: 'week', label: 'This week' }, { value: 'today', label: 'Today' }] as const;
-const comicWorkoutArtwork = require('../assets/last-rep-clank.png');
+const comicWorkoutArtwork = require('../../assets/last-rep-clank.png');
 const dotMatrixFont = 'GymTrackerDots';
 const monoFont = Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' });
 const roundedFont = Platform.select({ ios: 'Arial Rounded MT Bold', android: 'sans-serif', default: 'ui-rounded, system-ui, sans-serif' });
@@ -74,7 +74,7 @@ export function HomeScreen({ visible, today, draft, profile, trainingLevel, week
   useEffect(() => {
     if (!dotMatrix || dotsLoaded) return;
     let active = true;
-    loadAsync(dotMatrixFont, require('../assets/doto-800.ttf')).then(() => {
+    loadAsync(dotMatrixFont, require('../../assets/doto-800.ttf')).then(() => {
       if (active) setDotsLoaded(true);
     }).catch(() => {
       // Keep the readable system monospace fallback if the bundled font fails to load.

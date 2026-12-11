@@ -10,7 +10,7 @@ import { useWeightUnit } from '../weight-unit-context';
 import { formatWeight, parseWeightInput, weightInput, type WeightUnit } from '../weight-units';
 import { createThemedStyles, useTheme } from '../theme';
 import { ageBands, checkInWeek, profileBioLimit, profileContext, type Comparison, type Profile, type ProfileAction } from '../training-profile';
-import { describeBadgeTarget, describeWorkingSet, hasGymBenchmark, rankedLifts } from '../workout-results';
+import { describeBadgeTarget, describeWorkingSet, hasGymBenchmark, rankedLifts } from '../ranking/workout-results';
 import type { loadTrainingProfile } from '../workout-storage';
 import { ProfileActivity, ProfileStats } from './profile-showcase';
 

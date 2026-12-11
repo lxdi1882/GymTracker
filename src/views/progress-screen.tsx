@@ -12,7 +12,7 @@ import { displayWeight, formatWeight } from '../weight-units';
 import { createThemedStyles, useTheme } from '../theme';
 import { useLiftTrend } from '../view-models/use-lift-trend';
 import { MachineOptions } from './machine-options';
-import { describePersonalTarget, describeWorkingSet, type LiftHistory } from '../workout-results';
+import { describePersonalTarget, describeWorkingSet, type LiftHistory } from '../ranking/workout-results';
 
 const plotHeight = 155;
 const viewBoxWidth = 320;
