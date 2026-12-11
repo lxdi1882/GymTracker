@@ -1,5 +1,5 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { Fragment, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useContext, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
 import { Animated, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -186,7 +186,7 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
   const fieldOffsets = useRef<Record<string, number>>({});
   const fieldHeights = useRef<Record<string, number>>({});
   const positions = useRef<Record<string, number>>({});
-  const menuButtons = useRef(new Map<string, View>());
+  const menuButtons = useRef(new Map<string, ComponentRef<typeof View>>());
   const contentOffset = useRef(0);
   const latest = lastTimedSet(draft);
   const next = draft.length ? active.routine.lifts.find(({ exerciseId, setCount }) =>
