@@ -64,3 +64,17 @@ test('monthly check-ins use stored training days and independent denominators, i
   assert.deepEqual(december.energyRating, { total: 1, low: [], average: [], high: [sessions[2]] });
   assert.ok(months.slice(0, -2).every(({ sleepRating }) => sleepRating.total === 0));
 });
+
+test('rolling comparisons use only workouts logged by each sampled date', () => {
+  const low = Array.from({ length: 5 }, (_, index) => workout(35 - index, 90, { sleepRating: 2 }));
+  const high = Array.from({ length: 5 }, (_, index) => workout(30 - index, 100, { sleepRating: 5 }));
+  const recent = Array.from({ length: 5 }, (_, index) => workout(5 - index, 100, { sleepRating: 2 }));
+  const result = workoutCheckInTrends([workout(100, 100), ...low, ...high, ...recent], now);
+
+  assert.equal(result.history[0].sleep, null);
+  assert.equal(result.history.at(-2).through, now.getTime() - 7 * 86_400_000);
+  assert.equal(result.history.at(-2).sleep, -10);
+  assert.equal(result.history.at(-1).sleep, -5);
+  assert.equal(result.history.at(-1).sleep, result.sleep.percent);
+  assert.ok(result.history.every(({ energy }) => energy === null));
+});

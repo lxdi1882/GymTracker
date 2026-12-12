@@ -4,13 +4,16 @@ import type { Workout, WorkoutCheckInSummary } from './workout.ts';
 
 const dayMs = 24 * 60 * 60 * 1000;
 const windowMs = 90 * dayMs;
+const trendStepMs = 7 * dayMs;
+const trendSteps = 12;
 export const checkInMinimum = 5;
 
 export function checkInHistoryStart(now: Date) {
-  return new Date(now.getTime() - 2 * windowMs);
+  return new Date(now.getTime() - 2 * windowMs - trendSteps * trendStepMs);
 }
 
-type RatedPerformance = { workout: Workout; score: number };
+type RatedPerformance = { workout: Workout; score: number; time: number };
+export type CheckInTrendPoint = { through: number; sleep: number | null; energy: number | null };
 export type CheckInMetric = 'sleepRating' | 'energyRating';
 
 const monthsShown = 12;
@@ -70,17 +73,18 @@ function comparison(sessions: RatedPerformance[], metric: CheckInMetric) {
 
 export function workoutCheckInTrends(workouts: readonly Workout[], now: Date) {
   const through = now.getTime();
-  const recent = through - windowMs;
+  const earliestPoint = through - trendSteps * trendStepMs;
+  const earliestRated = earliestPoint - windowMs;
   const bests = new Map<string, { time: number; estimate: number }[]>();
   const ordered = workouts.filter(({ lightDay }) => !lightDay)
     .map((workout) => ({ workout, time: Date.parse(workout.completedAt) }))
-    .filter(({ time }) => time >= recent - windowMs && time <= through)
+    .filter(({ time }) => time >= earliestRated - windowMs && time <= through)
     .sort((a, b) => a.time - b.time);
   const sessions: RatedPerformance[] = [];
 
   for (const { workout, time } of ordered) {
     const scores: number[] = [];
-    const rated = time >= recent && (workout.sleepRating !== undefined || workout.energyRating !== undefined);
+    const rated = time >= earliestRated && (workout.sleepRating !== undefined || workout.energyRating !== undefined);
     for (const { exerciseId, sets } of workout.exercises) {
       const estimate = sets.reduce((best, set) => set.isWarmup || set.pinLevel !== undefined
         ? best : Math.max(best, personalEstimate(exerciseId, set) ?? 0), 0);
@@ -94,11 +98,21 @@ export function workoutCheckInTrends(workouts: readonly Workout[], now: Date) {
       past.push({ time, estimate });
       bests.set(exerciseId, past);
     }
-    if (scores.length) sessions.push({ workout, score: scores.reduce((sum, score) => sum + score, 0) / scores.length });
+    if (scores.length) sessions.push({ workout, time, score: scores.reduce((sum, score) => sum + score, 0) / scores.length });
   }
 
   sessions.reverse();
-  return { sleep: comparison(sessions, 'sleepRating'), energy: comparison(sessions, 'energyRating') };
+  const endingAt = (end: number) => {
+    const inWindow = sessions.filter(({ time }) => time >= end - windowMs && time <= end);
+    return { sleep: comparison(inWindow, 'sleepRating'), energy: comparison(inWindow, 'energyRating') };
+  };
+  const current = endingAt(through);
+  const history = Array.from({ length: trendSteps + 1 }, (_, index): CheckInTrendPoint => {
+    const end = earliestPoint + index * trendStepMs;
+    const { sleep, energy } = end === through ? current : endingAt(end);
+    return { through: end, sleep: sleep.percent, energy: energy.percent };
+  });
+  return { ...current, history };
 }
 
 export function workoutCheckInRecap(result: SessionResult, exerciseName: (id: string) => string) {
