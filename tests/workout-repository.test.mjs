@@ -7,6 +7,7 @@ import test from 'node:test';
 
 import { elapsedWorkoutMs, formatElapsed, formatSessionMinutes, lastTimedSet, loggedSetGaps, workingVolume } from '../src/workout.ts';
 import { createWorkoutRepository } from '../src/storage/workout-repository.ts';
+import { nextWorkoutSetSlot, parseWorkoutSetInput, startingInput } from '../src/workout-set-input.ts';
 import { assessWorkout, benchmarkVersion, legacyBenchmarkVersion } from '../src/ranking/workout-results.ts';
 
 const squat = 'barbell-squat';
@@ -54,6 +55,7 @@ test('app preferences persist separately from the existing profile and workout d
   const preferences = {
     theme: 'catppuccin-mocha', weightUnit: 'lb', reduceMotion: true,
     workoutHeatmapFullColorSets: 2, restTimerSeconds: 90,
+    workoutNotification: true, restTimerSound: true,
     restTimerByExercise: { [squat]: 275, 'barbell-bench-press': 0 }, pinnedGraphExerciseIds: [squat],
   };
   await store.changeProfile({ type: 'haptics', enabled: false });
@@ -64,6 +66,27 @@ test('app preferences persist separately from the existing profile and workout d
   assert.deepEqual(await reopened.getAppPreferences(), preferences);
   assert.equal((await reopened.getProfile()).haptics, false);
   assert.deepEqual((await reopened.loadWorkoutLog()).draft, [{ exerciseId: squat, sets: [set(25)] }]);
+});
+
+test('notification logging advances through open sets and rejects a repeated action', async (t) => {
+  const { store } = await sandbox(t);
+  const routine = { id: 'notification-order', name: 'Notification workout', lifts: [
+    { exerciseId: squat, setCount: 2, targets: [{ weightKg: 60, minReps: 8 }, { weightKg: 60, minReps: 8 }] },
+    { exerciseId: deadlift, setCount: 1 },
+  ] };
+  const active = await store.startRoutine(routine);
+  const initial = nextWorkoutSetSlot(active, [], []);
+  assert.equal(initial.exerciseId, squat);
+  const set = { ...parseWorkoutSetInput(initial, startingInput(initial, 'kg')), routineSlot: 0 };
+  const guard = { session: active.startedAt, lastSetAt: null, setCount: 0 };
+  const draft = await store.addSet(squat, set, true, guard);
+  assert.equal(draft.exercises[0].sets[0].reps, 8);
+  await assert.rejects(store.addSet(squat, set, true, guard), /workout changed/i);
+  assert.equal(nextWorkoutSetSlot(active, draft.exercises, [], squat).slot, 1);
+  const finishedSquat = await store.addSet(squat, { ...set, routineSlot: 1 }, true);
+  const next = nextWorkoutSetSlot(active, finishedSquat.exercises, [], squat);
+  assert.equal(next.exerciseId, deadlift);
+  assert.throws(() => parseWorkoutSetInput(next, { ...startingInput(next, 'kg'), reps: '8' }), /weight/);
 });
 
 test('migrates existing phone history and drafts once across SQLite restarts', async (t) => {

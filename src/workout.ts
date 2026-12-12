@@ -17,6 +17,16 @@ export type WorkoutExercise = {
   sets: WorkoutSet[];
 };
 
+export type WorkoutLogGuard = { session: number; lastSetAt: number | null; setCount: number };
+
+export function checkWorkoutLogGuard(guard: WorkoutLogGuard, session: number | undefined, exercises: WorkoutExercise[]) {
+  const setCount = exercises.reduce((count, exercise) => count + exercise.sets.length, 0);
+  if (guard.session !== session || guard.setCount !== setCount ||
+      guard.lastSetAt !== (lastTimedSet(exercises)?.set.loggedAtMs ?? null)) {
+    throw new Error('The workout changed. Open the updated set.');
+  }
+}
+
 export type Workout = {
   id: string;
   completedAt: string;

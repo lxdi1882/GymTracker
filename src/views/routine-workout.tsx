@@ -7,12 +7,13 @@ import { restTimerForExercise, type RestTimerPreferences } from '../app-preferen
 import { exerciseLoad, exerciseName, supportsPinLevel, type Exercise } from '../exercises';
 import { MotionPressable, ReducedMotion, Reveal, motion } from '../motion';
 import { workoutSetComparison } from '../progression';
-import { completedRoutineSlots, setTargetLoad, workoutSetSuggestion, type RoutineSession, type SetTarget } from '../routines';
+import { completedRoutineSlots, workoutSetSuggestion, type RoutineSession } from '../routines';
 import { useWeightUnit } from '../weight-unit-context';
-import { formatWeight, parseWeightInput, weightInput, type WeightUnit } from '../weight-units';
+import { weightInput } from '../weight-units';
 import { createThemedStyles, useTheme } from '../theme';
+import { convertSetInput, inputKey, missingSetField, parseWorkoutSetInput, startingInput, type WorkoutSetSlot as Slot } from '../workout-set-input';
 import type { PendingSetInput as SetInput, SetField as Field } from '../workout-resume';
-import { formatElapsed, formatSetLoad, isPinLevel, lastTimedSet, parseSetInput, type WorkoutExercise, type WorkoutSet } from '../workout';
+import { formatElapsed, formatSetLoad, lastTimedSet, type WorkoutExercise, type WorkoutSet } from '../workout';
 
 import { type MachineLoadPreferences } from './machine-load-choice';
 import { ExerciseDetails, ExerciseInfoButton } from './exercise-details';
@@ -20,42 +21,6 @@ import { WorkoutExerciseMenu, type ExerciseMenuAnchor } from './workout-exercise
 import { WorkoutSwipeRow } from './workout-swipe-row';
 
 type LogSet = (exerciseId: string, slot: number, set: WorkoutSet) => Promise<boolean>;
-type Slot = { exerciseId: string; slot: number; pinMode: boolean; previous?: WorkoutSet; prescription?: SetTarget };
-
-function inputKey({ exerciseId, slot }: Slot) {
-  return `${exerciseId}:${slot}`;
-}
-
-function startingInput({ exerciseId, previous, prescription, pinMode }: Slot, unit: WeightUnit, bodyweightKg?: number): SetInput {
-  const load = exerciseLoad(exerciseId);
-  const bodyweightLift = load === 'bodyweight-plus-added';
-  const pinLevel = prescription?.pinLevel ?? previous?.pinLevel;
-  const weightKg = pinMode ? undefined : prescription?.weightKg ?? previous?.weightKg ?? (bodyweightLift ? 0 : undefined);
-  const prescribed = setTargetLoad(prescription, pinMode);
-  const reps = prescription?.minReps ?? (prescribed === undefined || setTargetLoad(previous, pinMode) === prescribed ? previous?.reps : undefined);
-  return {
-    weight: pinMode ? String(pinLevel ?? '') : weightInput(weightKg, unit),
-    reps: String(reps ?? ''),
-    bodyweight: weightInput(bodyweightKg, unit),
-    unit,
-    weightKg,
-    bodyweightKg,
-    weighted: load !== 'reps-only' && (!bodyweightLift || !!weightKg),
-    warmup: false,
-  };
-}
-
-function convertSetInput(input: SetInput, unit: WeightUnit, pinMode: boolean): SetInput {
-  if (input.unit === unit) return input;
-  const weightKg = parseWeightInput(input.weight, input.unit, input.weightKg);
-  const bodyweightKg = parseWeightInput(input.bodyweight, input.unit, input.bodyweightKg);
-  return {
-    ...input, unit, weightKg, bodyweightKg,
-    weight: !pinMode && Number.isFinite(weightKg) ? weightInput(weightKg, unit) : input.weight,
-    bodyweight: Number.isFinite(bodyweightKg) ? weightInput(bodyweightKg, unit) : input.bodyweight,
-  };
-}
-
 export function useRoutineSetInput(sessionStart: number | undefined, draft: WorkoutExercise[], profileWeight: number | undefined,
   initialValues: Record<string, SetInput> | undefined, onValuesChange: (values: Record<string, SetInput>) => void) {
   const unit = useWeightUnit();
@@ -149,12 +114,12 @@ export function useRoutineSetInput(sessionStart: number | undefined, draft: Work
     });
   }
 
-  return { focus, read, edit, open, close, saved, clearLift, removeSlot, keypress };
+  return { focus, values: values.current, read, edit, open, close, saved, clearLift, removeSlot, keypress };
 }
 
 type Editor = ReturnType<typeof useRoutineSetInput>;
 
-export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLoad, restTimerPreferences, onRestTimer,
+export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLoad, restTimerPreferences, onRestTimer, requestedEditor, onRequestedEditorOpened,
   onLog, onRemove, onAddSet, onDeleteSlot, onAddExercise, onSwap, onDiscard, onExercise, onLocate, onJump, onReveal }: {
   active: RoutineSession;
   draft: WorkoutExercise[];
@@ -163,6 +128,8 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
   editor: Editor;
   machineLoad: MachineLoadPreferences;
   restTimerPreferences: RestTimerPreferences;
+  requestedEditor?: { slot: Slot; field: Field };
+  onRequestedEditorOpened: () => void;
   onRestTimer: (exerciseId: string) => void;
   onLog: LogSet;
   onRemove: (exerciseId: string, index: number) => void;
@@ -221,17 +188,24 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
     editor.open(slot, field);
   }
 
+  useLayoutEffect(() => {
+    if (!requestedEditor || busy) return;
+    const frame = requestAnimationFrame(() => {
+      openField(requestedEditor.slot, requestedEditor.field);
+      onRequestedEditorOpened();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [requestedEditor, busy]);
+
   async function complete(slot: Slot, input: SetInput) {
     onExercise(slot.exerciseId);
     setSwiped(undefined);
     const key = inputKey(slot);
     let set: WorkoutSet;
     try {
-      set = parseSetInput(input.weighted ? input.weight : '0', input.reps, input.warmup,
-        exerciseLoad(slot.exerciseId) === 'bodyweight-plus-added' ? input.bodyweight : '', unit,
-        { weightKg: input.weighted ? input.weightKg : 0, bodyweightKg: input.bodyweightKg }, slot.pinMode);
+      set = parseWorkoutSetInput(slot, input);
     } catch (failure) {
-      const field = input.weighted && (slot.pinMode ? !isPinLevel(Number(input.weight)) : !/^\d+(?:[.,]\d+)?$/.test(input.weight)) ? 'weight' : !/^\d+$/.test(input.reps) || Number(input.reps) < 1 ? 'reps' : exerciseLoad(slot.exerciseId) === 'bodyweight-plus-added' ? 'bodyweight' : 'reps';
+      const field = missingSetField(slot, input);
       openField(slot, field);
       if (input.reps || (input.weight && input.weight !== '0')) {
         setInvalid({ key, message: failure instanceof Error ? failure.message : 'Check the set values.' });

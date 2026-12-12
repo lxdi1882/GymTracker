@@ -48,6 +48,8 @@ export type AppPreferences = {
   workoutHeatmapFullColorSets: WorkoutHeatmapFullColorSets;
   restTimerSeconds: number;
   restTimerByExercise?: Record<string, number>;
+  workoutNotification?: boolean;
+  restTimerSound?: boolean;
   pinnedGraphExerciseIds?: string[];
   pinLevelExerciseIds?: string[];
   lastMachineByExercise?: Record<string, string>;
@@ -78,6 +80,8 @@ export function normalizePreferences(value?: Partial<AppPreferences> | null): Ap
     reduceMotion: value?.reduceMotion === true,
     workoutHeatmapFullColorSets: value?.workoutHeatmapFullColorSets === 2 ? 2 : defaultPreferences.workoutHeatmapFullColorSets,
     restTimerSeconds: isRestTimerDuration(value?.restTimerSeconds) ? value.restTimerSeconds : defaultPreferences.restTimerSeconds,
+    ...(value?.workoutNotification === true && { workoutNotification: true }),
+    ...(value?.restTimerSound === true && { restTimerSound: true }),
     ...(restTimers && typeof restTimers === 'object' && !Array.isArray(restTimers) && {
       restTimerByExercise: Object.fromEntries(Object.entries(restTimers)
         .filter(([id, seconds]) => id.trim() && (seconds === 0 || isRestTimerDuration(seconds)))),

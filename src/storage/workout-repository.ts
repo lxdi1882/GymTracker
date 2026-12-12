@@ -11,6 +11,7 @@ import {
 } from '../progression.ts';
 import {
   checkWorkoutExercises,
+  checkWorkoutLogGuard,
   checkWorkoutSet,
   elapsedWorkoutMs,
   emptyWorkoutDraft,
@@ -18,6 +19,7 @@ import {
   sameWorkoutExercises,
   workingSetVolume,
   type Workout,
+  type WorkoutLogGuard,
   type WorkoutCursor,
   type WorkoutDraft,
   type WorkoutExercise,
@@ -718,7 +720,7 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
 
     getDraft: () => queued(loadDraftState),
 
-    addSet(exerciseId: string, set: WorkoutSet, captureTime = false) {
+    addSet(exerciseId: string, set: WorkoutSet, captureTime = false, guard?: WorkoutLogGuard) {
       return updateDraft(async (draft) => {
         checkWorkoutSet(set);
         const exercise = await db.first('SELECT 1 FROM exercises WHERE id = ?', exerciseId);
@@ -727,6 +729,7 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
         const canStart = !draft.exercises.length || (captureTime && draft.runningSinceMs === null && !draft.elapsedBeforeMs
           && !draft.exercises.some((lift) => lift.sets.some((entry) => entry.loggedAtMs !== undefined)));
         const active = await readActiveRoutine();
+        if (guard) checkWorkoutLogGuard(guard, active?.startedAt, draft.exercises);
         if (set.routineSlot !== undefined) {
           checkOpenRoutineSlot(active, exerciseId, draft.exercises, set.routineSlot);
         }
@@ -736,6 +739,13 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
         const entry = draft.exercises.find((item) => item.exerciseId === exerciseId);
         if (entry) entry.sets.push(record);
         else draft.exercises.push({ exerciseId, sets: [record] });
+        if (guard) {
+          const resume: WorkoutResume | null = JSON.parse(await readTrainingSetting('workout_resume') ?? 'null');
+          if (resume?.session === guard.session) {
+            delete resume.values[`${exerciseId}:${set.routineSlot}`];
+            await writeTrainingSetting('workout_resume', resume);
+          }
+        }
       });
     },
 

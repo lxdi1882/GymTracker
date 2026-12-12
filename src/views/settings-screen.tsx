@@ -11,6 +11,7 @@ import { createThemedStyles, themes, useTheme } from '../theme';
 import type { Muscle, PlanContext } from '../training-plan';
 import type { Profile, ProfileAction } from '../training-profile';
 import type { useAppPreferences } from '../view-models/use-app-preferences';
+import { requestWorkoutNotificationPermission, supportsWorkoutNotifications } from '../workout-notifications';
 import { maxWeeklyWorkoutGoal, type WeeklyWorkouts } from '../weekly-workouts';
 import { muscleMapLicense } from './muscle-heatmap-anatomy';
 import { EditProfile } from './profile-screen';
@@ -381,10 +382,25 @@ export function SettingsScreen({ app, profile, onProfileChange, onRetryProfile, 
   const styles = useStyles();
   const [editingProfile, setEditingProfile] = useState(false);
   const [savingHaptics, setSavingHaptics] = useState(false);
+  const [notificationError, setNotificationError] = useState('');
   const [hapticError, setHapticError] = useState('');
   const pendingHaptics = useRef(false);
   const { preferences, ready, loading, saving, error, retry, change } = app;
   const disabled = !ready || saving;
+
+  async function toggleWorkoutNotification(key: 'workoutNotification' | 'restTimerSound') {
+    setNotificationError('');
+    const enabled = !preferences[key];
+    try {
+      if (enabled && !await requestWorkoutNotificationPermission()) {
+        setNotificationError('Allow Gym Tracker notifications in Android Settings.');
+        return;
+      }
+      await change({ [key]: enabled });
+    } catch {
+      setNotificationError('Couldn’t change notification access. Try again.');
+    }
+  }
 
   async function toggleHaptics() {
     if (!profile || pendingHaptics.current) return;
@@ -452,6 +468,17 @@ export function SettingsScreen({ app, profile, onProfileChange, onRetryProfile, 
           )}
           {!!hapticError && <Text accessibilityRole="alert" style={styles.error}>{hapticError}</Text>}
         </View>
+        {ready && supportsWorkoutNotifications && (
+          <View style={styles.dividedField}>
+            <PreferenceSwitch label="Workout notification" description="See your next set and log it from the notification shade."
+              checked={preferences.workoutNotification === true} disabled={disabled}
+              onPress={() => void toggleWorkoutNotification('workoutNotification')} />
+            <PreferenceSwitch label="Rest timer sound" description="Play your Android notification sound when the countdown ends."
+              checked={preferences.restTimerSound === true} disabled={disabled}
+              onPress={() => void toggleWorkoutNotification('restTimerSound')} />
+            {!!notificationError && <Text accessibilityRole="alert" style={styles.error}>{notificationError}</Text>}
+          </View>
+        )}
         {ready && (
           <View style={[styles.field, styles.dividedField]}>
             <Text style={styles.label}>Muscle heatmap</Text>

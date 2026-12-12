@@ -7,7 +7,7 @@ import type { Routine, WorkoutFinishOptions } from './routines';
 import type { Muscle, Split, TrainingFocus } from './training-plan';
 import type { LiftMetric, LiftRange } from './progression';
 import type { BindValue } from './storage/sqlite';
-import type { WorkoutCursor, WorkoutExercise, WorkoutSet } from './workout';
+import type { WorkoutCursor, WorkoutExercise, WorkoutLogGuard, WorkoutSet } from './workout';
 
 let repository: Promise<WorkoutRepository> | undefined;
 
@@ -48,8 +48,8 @@ export async function removeWorkoutSet(exerciseId: string, index: number) {
   return (await (await getWorkoutRepository()).removeSet(exerciseId, index)).exercises;
 }
 
-export async function logTimedSet(exerciseId: string, set: WorkoutSet) {
-  return (await getWorkoutRepository()).addSet(exerciseId, set, true);
+export async function logTimedSet(exerciseId: string, set: WorkoutSet, guard?: WorkoutLogGuard) {
+  return (await getWorkoutRepository()).addSet(exerciseId, set, true, guard);
 }
 
 export async function removeDraftSet(exerciseId: string, index: number) {

@@ -12,6 +12,7 @@ import { completedRoutineSlots, plannedExerciseIds, type Routine, type RoutineSe
 import { type ProfileAction } from '../training-profile';
 import { workoutWeek, type WeeklyWorkouts } from '../weekly-workouts';
 import { emptyWorkoutDraft, lastTimedSet, type WorkoutDraft, type WorkoutSet } from '../workout';
+import { readWorkoutNotificationTimer, subscribeToNotificationLogs, type RestTimer } from '../workout-notifications';
 import {
   deleteRoutine, discardRoutine, saveNamedMachine, saveRoutine, startRoutine, startUnplannedWorkout, swapActiveRoutineExercise, updateActiveRoutine, finishRankedWorkout, logTimedSet, loadTrainingProfile, loadProfile, changeProfile, loadHomeTrainingHistory, loadWeeklyProgress, loadTrainingPlan, loadWorkoutContext, removeDraftSet, removeDraftSlot, restoreDraftSet, saveMuscleGoal, loadWeeklyWorkouts, saveWeeklyWorkoutGoal,
 } from '../workout-storage';
@@ -50,7 +51,7 @@ export function useGymTrackerViewModel(restTimerPreferences: RestTimerPreference
   const backTab = routes.at(-2)?.tab;
   const [draftState, setDraftState] = useState<WorkoutDraft>(emptyWorkoutDraft);
   const [setFeedback, setSetFeedback] = useState<{ session: number; warmup: boolean; exerciseDone: boolean }>();
-  const [restTimer, setRestTimer] = useState<{ session: number; setAt: number; deadline: number }>();
+  const [restTimer, setRestTimer] = useState<RestTimer | undefined>(readWorkoutNotificationTimer);
   const [removedSet, setRemovedSet] = useState<{ session: number; exerciseId: string; index: number; set: WorkoutSet }>();
   const draft = draftState.exercises;
   const [lastWorkoutId, setLastWorkoutId] = useState<string>();
@@ -195,13 +196,18 @@ export function useGymTrackerViewModel(restTimerPreferences: RestTimerPreference
 
   useEffect(() => {
     let active = true;
+    const subscription = subscribeToNotificationLogs((log, timer) => {
+      setRestTimer(timer);
+      setRemovedSet(undefined);
+      applyWorkoutContext(log);
+    });
     void loadWorkoutContext().then((log) => {
       if (!active) return;
       applyWorkoutContext(log);
     }).catch(() => {
       if (active) setError('Couldn’t open your workout log. Try again.');
     });
-    return () => { active = false; };
+    return () => { active = false; subscription(); };
   }, []);
 
   async function run(action: () => Promise<void>, failureMessage: string) {

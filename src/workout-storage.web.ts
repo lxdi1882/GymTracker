@@ -10,7 +10,7 @@ import { exerciseName, exercises, namedMachine, type Exercise } from './exercise
 import { assessWorkout, badgesFromHistory, legacyBenchmarkVersion, profileLiftHistory, type AssessmentWorkout, type SessionAssessment, type SessionResult } from './ranking/workout-results.ts';
 import { defaultProfile, profileContext, summarizeProfileWorkouts, updateProfile, type Profile, type ProfileAction } from './training-profile.ts';
 import { countWorkoutWeeks, scheduleWorkoutGoal, summarizeWeeklyWorkouts, type WeeklyWorkoutGoals } from './weekly-workouts.ts';
-import { checkWorkoutExercises, checkWorkoutSet, recapPinKgPerLevel, sameWorkoutExercises, workingSetVolume, type Workout, type WorkoutCursor, type WorkoutDraft, type WorkoutExercise, type WorkoutSet } from './workout.ts';
+import { checkWorkoutExercises, checkWorkoutLogGuard, checkWorkoutSet, recapPinKgPerLevel, sameWorkoutExercises, workingSetVolume, type Workout, type WorkoutCursor, type WorkoutDraft, type WorkoutExercise, type WorkoutLogGuard, type WorkoutSet } from './workout.ts';
 
 const key = 'gym-tracker.workout-log';
 const pageSize = 30;
@@ -80,10 +80,11 @@ function draftState(state: BrowserLog): WorkoutDraft {
   return { exercises: state.draft, elapsedBeforeMs: 0, runningSinceMs: state.draft.length ? state.startedAt ?? null : null };
 }
 
-function appendSet(exerciseId: string, set: WorkoutSet, captureTime: boolean) {
+function appendSet(exerciseId: string, set: WorkoutSet, captureTime: boolean, guard?: WorkoutLogGuard) {
   checkWorkoutSet(set);
   if (!exerciseCatalog().some((exercise) => exercise.id === exerciseId)) throw new Error('Exercise not found.');
   const state = readLog();
+  if (guard) checkWorkoutLogGuard(guard, state.activeRoutine?.startedAt, state.draft);
   const now = Date.now();
   const bodyweightKg = set.bodyweightKg ?? (state.activeRoutine ? state.activeRoutine.bodyweightKg : state.profile?.bodyweightKg);
   const record = { ...set, ...(bodyweightKg ? { bodyweightKg } : {}), ...(captureTime ? { loggedAtMs: now } : {}) };
@@ -94,6 +95,9 @@ function appendSet(exerciseId: string, set: WorkoutSet, captureTime: boolean) {
   if (existing) existing.sets.push(record);
   else state.draft.push({ exerciseId, sets: [record] });
   state.startedAt ??= state.activeRoutine?.startedAt ?? now;
+  if (guard && state.workoutResume?.session === guard.session) {
+    delete state.workoutResume.values[`${exerciseId}:${set.routineSlot}`];
+  }
   writeLog(state);
   return draftState(state);
 }
@@ -102,8 +106,8 @@ export async function addWorkoutSet(exerciseId: string, set: WorkoutSet) {
   return appendSet(exerciseId, set, false).exercises;
 }
 
-export async function logTimedSet(exerciseId: string, set: WorkoutSet) {
-  return appendSet(exerciseId, set, true);
+export async function logTimedSet(exerciseId: string, set: WorkoutSet, guard?: WorkoutLogGuard) {
+  return appendSet(exerciseId, set, true, guard);
 }
 
 export async function removeWorkoutSet(exerciseId: string, index: number) {

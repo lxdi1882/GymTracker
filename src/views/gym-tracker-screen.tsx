@@ -11,6 +11,7 @@ import {
   Image,
   Keyboard,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   ScrollView,
   StyleSheet,
@@ -51,6 +52,7 @@ import { createThemedStyles, newspaperSerif, ThemeContext, themes, useTheme } fr
 import { WeightUnitContext } from '../weight-unit-context';
 import { useAppPreferences } from '../view-models/use-app-preferences';
 import { useGymTrackerViewModel } from '../view-models/use-gym-tracker-view-model';
+import { parseWorkoutNotificationTarget, supportsWorkoutNotifications, syncWorkoutNotification, workoutNotificationSet } from '../workout-notifications';
 
 const tabs = ['home', 'history', 'profile'];
 const titles = { home: 'Home', workout: 'Workout', 'muscle-split': 'Muscle split', 'muscle-goals': 'Weekly muscle goals',
@@ -141,6 +143,11 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
     resume.current = { ...resume.current, values };
     persistResume();
   });
+  useLayoutEffect(() => {
+    if (initialResume && resume.current?.session === initialResume.session) {
+      resume.current = { ...resume.current, values: initialResume.values };
+    }
+  }, [initialResume]);
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active' && scrollSave.current) persistResume();
@@ -179,6 +186,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
   const [workoutFocus, setWorkoutFocus] = useState<{ session: number; id: string }>();
   const [workoutExit, setWorkoutExit] = useState<'save' | 'discard'>();
   const [showLog, setShowLog] = useState(false);
+  const [notificationTarget, setNotificationTarget] = useState<ReturnType<typeof parseWorkoutNotificationTarget>>();
   const [restTimerSheet, setRestTimerSheet] = useState<{ exerciseId?: string }>();
   const [choosing, setChoosing] = useState<{ swapFrom?: string }>();
   const [keyboardOpen, setKeyboardOpen] = useState(false);
@@ -287,6 +295,47 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
   const swapping = catalog.find(({ id }) => id === choosing?.swapFrom);
   const showWorkout = loaded && tab === 'workout';
   const restSince = lastTimed?.set.loggedAtMs ?? null;
+  const pendingValues = editor.values;
+
+  useEffect(() => {
+    if (!loaded || !app.ready || !supportsWorkoutNotifications) return;
+    const timer = activeRoutine && restSince !== null && restDeadline !== null
+      ? { session: activeRoutine.startedAt, setAt: restSince, deadline: restDeadline } : undefined;
+    syncWorkoutNotification(activeRoutine, draft, catalog, pendingValues, app.preferences, timer);
+  }, [activeRoutine, app.preferences, app.ready, catalog, draft, loaded, pendingValues, restDeadline, restSince]);
+
+  useEffect(() => {
+    if (!supportsWorkoutNotifications) return;
+    let received = false;
+    let mounted = true;
+    const subscription = Linking.addEventListener('url', ({ url }) => {
+      received = true;
+      setNotificationTarget(parseWorkoutNotificationTarget(url));
+    });
+    void Linking.getInitialURL().then((url) => {
+      if (mounted && !received) setNotificationTarget(parseWorkoutNotificationTarget(url));
+    }).catch(() => {});
+    return () => { mounted = false; subscription.remove(); };
+  }, []);
+
+  const editorTarget = notificationTarget?.exerciseId !== undefined && activeRoutine?.startedAt === notificationTarget.session
+    ? workoutNotificationSet(activeRoutine, draft, pendingValues, app.preferences) : undefined;
+  const requestedEditor = editorTarget?.field && editorTarget.slot.exerciseId === notificationTarget?.exerciseId
+    && editorTarget.slot.slot === notificationTarget.slot ? { slot: editorTarget.slot, field: editorTarget.field } : undefined;
+
+  useEffect(() => {
+    if (!notificationTarget || !loaded || busy) return;
+    if (notificationTarget.session !== activeRoutine?.startedAt) {
+      setNotificationTarget(undefined);
+      return;
+    }
+    if (tab !== 'workout') {
+      openWorkout();
+      return;
+    }
+    if (notificationTarget.review && totalSets) setWorkoutExit('save');
+    if (!requestedEditor) setNotificationTarget(undefined);
+  }, [activeRoutine, busy, loaded, notificationTarget, openWorkout, requestedEditor, tab, totalSets]);
   const timerExerciseId = restTimerSheet?.exerciseId;
   const defaultRestSeconds = app.preferences.restTimerSeconds;
 
@@ -498,6 +547,8 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                       ) : route.tab === 'workout' ? (
                         activeRoutine && (
                           <RoutineWorkout active={activeRoutine} draft={draft} catalog={catalog} busy={busy || app.saving} editor={editor} machineLoad={machineLoad}
+                            requestedEditor={visible ? requestedEditor : undefined}
+                            onRequestedEditorOpened={() => setNotificationTarget(undefined)}
                             restTimerPreferences={app.preferences}
                             onRestTimer={(exerciseId) => { editor.close(); setRestTimerSheet({ exerciseId }); }}
                             onLog={logRoutineSlot} onRemove={removeSet} onAddSet={addRoutineSlot} onDeleteSlot={removeRoutineSlot}

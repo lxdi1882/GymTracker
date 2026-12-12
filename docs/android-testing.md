@@ -57,6 +57,12 @@ npm run android -- --device
 adb -s emulator-5554 install -r /path/to/GymTracker.apk
 ```
 
+## Check the workout notification
+
+1. Open the native GymTracker build and turn on **Workout notification** and **Rest timer sound** under **Settings → Workout**. Grant Android notification access when prompted.
+2. Start a workout with at least two exercises. Pull down the notification shade. With weight and reps shown, **Log set** should record that set and advance to the next unfinished one. For a missing value, **Open set** should bring up the relevant field. After the last set, **Review workout** opens the finish sheet.
+3. Log a set with the timer enabled to check **Rest left** and the **Rest done** alert. Set an exercise to **Off** and check that the next log shows **Since last set**. In Android’s notification settings for Gym Tracker, the **Rest timer** channel controls the sound.
+
 ## Connection checks
 
 - If Expo Go cannot connect, check `/status` on the host. Then run `adb -s emulator-5554 reverse --list` and reapply `reverse tcp:8081 tcp:8081` if the rule disappeared after a disconnect. The `exp://127.0.0.1:8081` URL over ADB worked on this setup when `10.0.2.2` did not.
