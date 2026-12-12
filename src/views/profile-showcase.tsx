@@ -45,17 +45,19 @@ export function ProfileHero({ profile, training, topInset, onSettings, onLayout 
       minHeight: 176 + topInset, paddingTop: 8 + topInset, paddingBottom: showFade ? 28 : 16,
     }]}>
       <ProfileCover photo={profile?.coverPhoto} />
-      <Svg width="100%" height={showFade ? 54 : 72} style={styles.coverFade} pointerEvents="none" aria-hidden>
-        <Defs>
-          <LinearGradient id="profileCoverFade" x1="0%" y1="0%" x2="0%" y2="100%">
-            <Stop offset="0%" stopColor={gradientColor} stopOpacity={0} />
-            <Stop offset="48%" stopColor={gradientColor} stopOpacity={showFade ? 0.06 : 0.08} />
-            <Stop offset="77%" stopColor={gradientColor} stopOpacity={showFade ? 0.48 : 0.24} />
-            <Stop offset="100%" stopColor={gradientColor} stopOpacity={showFade ? 1 : 0.4} />
-          </LinearGradient>
-        </Defs>
-        <Rect width="100%" height="100%" fill="url(#profileCoverFade)" />
-      </Svg>
+      <View pointerEvents="none" aria-hidden style={[styles.coverFade, { height: showFade ? 54 : 72 }]}>
+        <Svg width="100%" height="100%">
+          <Defs>
+            <LinearGradient id="profileCoverFade" x1="0%" y1="0%" x2="0%" y2="100%">
+              <Stop offset="0%" stopColor={gradientColor} stopOpacity={0} />
+              <Stop offset="48%" stopColor={gradientColor} stopOpacity={showFade ? 0.06 : 0.08} />
+              <Stop offset="77%" stopColor={gradientColor} stopOpacity={showFade ? 0.48 : 0.24} />
+              <Stop offset="100%" stopColor={gradientColor} stopOpacity={showFade ? 1 : 0.4} />
+            </LinearGradient>
+          </Defs>
+          <Rect width="100%" height="100%" fill="url(#profileCoverFade)" />
+        </Svg>
+      </View>
       <MotionPressable accessibilityRole="button" accessibilityLabel="Settings" onPress={onSettings} style={styles.settingsButton}>
         <View style={styles.settingsButtonFace}>
           <MaterialCommunityIcons name="cog-outline" size={19} color="#fff" accessible={false} aria-hidden />
@@ -182,7 +184,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   cover: { overflow: 'hidden', backgroundColor: '#182024', paddingHorizontal: 20, gap: 8 },
   lightCover: { borderBottomLeftRadius: 18, borderBottomRightRadius: 18,
     boxShadow: '0 3px 6px rgba(16, 24, 36, 0.16), 0 10px 22px rgba(16, 24, 36, 0.13)' },
-  coverFade: { position: 'absolute', bottom: 0, left: 0 },
+  coverFade: { position: 'absolute', bottom: 0, left: 0, right: 0 },
   settingsButton: { width: 48, minHeight: 48, alignSelf: 'flex-end', alignItems: 'flex-end', justifyContent: 'center' },
   settingsButtonFace: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center',
     backgroundColor: '#141a20dd', boxShadow: '0 2px 8px rgba(0, 0, 0, 0.28)' },
