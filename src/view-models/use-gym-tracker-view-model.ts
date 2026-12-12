@@ -29,6 +29,7 @@ type Destination =
   | { tab: 'muscle-split' }
   | { tab: 'graphs' }
   | { tab: 'graph-bodyweight' }
+  | { tab: 'graph-check-in' }
   | { tab: 'graph-exercises'; selected?: string }
   | { tab: 'history'; day?: string; workoutId?: string }
   | { tab: 'progress'; exerciseId: string; target?: LiftChartTarget };
@@ -271,9 +272,9 @@ export function useGymTrackerViewModel(restTimerPreferences: RestTimerPreference
     else setRoutinePicker(true);
   }
 
-  function beginRoutine(routine: Routine) {
+  function beginRoutine(routine: Routine, lightDay = false) {
     return run(async () => {
-      setActiveRoutine(await startRoutine(routine));
+      setActiveRoutine(await startRoutine(routine, lightDay));
       setRoutinePicker(false);
       followLink({ tab: 'workout' });
     }, 'Couldn’t start that routine. Try again.');
@@ -418,7 +419,7 @@ export function useGymTrackerViewModel(restTimerPreferences: RestTimerPreference
     if (!totalSets) return;
     return run(async () => {
       const result = await finishRankedWorkout(options);
-      if (options.updateRoutine && activeRoutine && !activeRoutine.unplanned && !activeRoutine.hasDeletedSet) {
+      if (options.updateRoutine && activeRoutine && !activeRoutine.unplanned && !activeRoutine.hasDeletedSet && !activeRoutine.lightDay) {
         setRoutines((saved) => saved.map((routine) => routine.id === activeRoutine.routine.id ? activeRoutine.routine : routine));
       }
       setActiveRoutine(null);
@@ -471,6 +472,7 @@ export function useGymTrackerViewModel(restTimerPreferences: RestTimerPreference
     openMuscleSplit: () => followLink({ tab: 'muscle-split' }),
     openMuscleGoals: () => followLink({ tab: 'muscle-goals' }),
     openGraphs: () => followLink({ tab: 'graphs' }),
+    openCheckInGraph: () => followLink({ tab: 'graph-check-in' }),
     openBodyweightGraph: () => followLink({ tab: 'graph-bodyweight' }),
     openGraphExercises: (selected?: string) => followLink({ tab: 'graph-exercises', selected }),
     selectTab, openSettings, openWorkout, openHistory, openProgress, removeSet, finishWorkout,

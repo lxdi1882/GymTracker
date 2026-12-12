@@ -157,8 +157,14 @@ function WorkoutDetails({ detail, catalog, onProgress }: {
   const volume = sessionVolume(workout.exercises);
   const legacyResults = new Map(rank?.lifts.map((lift) => [lift.exerciseId, lift]));
   const training = assessment ?? rank;
+  const checkIn = [
+    workout.lightDay ? 'Light Day' : undefined,
+    workout.sleepRating !== undefined ? `Sleep ${workout.sleepRating}/5` : undefined,
+    workout.energyRating !== undefined ? `Energy ${workout.energyRating}/5` : undefined,
+  ].filter(Boolean).join(' · ');
   return (
     <View style={styles.details}>
+      {!!checkIn && <Text style={styles.metaStrong}>{checkIn}</Text>}
       {workout.note && (
         <View style={styles.note}>
           <MaterialCommunityIcons name="note-text-outline" size={20} color={colors.primary} accessible={false} />

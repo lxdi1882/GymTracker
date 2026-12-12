@@ -104,6 +104,10 @@ export async function loadHistoryDay(day: string) {
   return (await getWorkoutRepository()).getHistoryDay(day);
 }
 
+export async function loadCheckInWorkouts(from: Date, through: Date) {
+  return (await getWorkoutRepository()).listCheckInWorkouts(from, through);
+}
+
 export async function loadHistoryWorkout(id: string) {
   return (await getWorkoutRepository()).getHistoryWorkout(id);
 }
@@ -192,8 +196,8 @@ export async function deleteRoutine(id: string) {
   return (await getWorkoutRepository()).deleteRoutine(id);
 }
 
-export async function startRoutine(routine: Routine) {
-  return (await getWorkoutRepository()).startRoutine(routine);
+export async function startRoutine(routine: Routine, lightDay = false) {
+  return (await getWorkoutRepository()).startRoutine(routine, lightDay);
 }
 
 export async function startUnplannedWorkout() {

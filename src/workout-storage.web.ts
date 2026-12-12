@@ -1,6 +1,6 @@
 import { withPendingSetInput, type PendingSetInput, type WorkoutResume } from './workout-resume.ts';
 import { normalizePreferences, type AppPreferences } from './app-preferences.ts';
-import { checkOpenRoutineSlot, checkRoutine, comparableRoutineHistory, recentWorkingSets, removeRoutineSlot, restoreRoutineSet, resolveRoutinePlan, sessionPlan, routineProfile, completedRoutineExercises, createUnplannedWorkout, swapRoutineExercise, upsertRoutine, type Routine, type RoutineSession, type WorkoutFinishOptions } from './routines.ts';
+import { lightenRoutine, checkOpenRoutineSlot, checkRoutine, comparableRoutineHistory, recentWorkingSets, removeRoutineSlot, restoreRoutineSet, resolveRoutinePlan, sessionPlan, routineProfile, completedRoutineExercises, createUnplannedWorkout, swapRoutineExercise, upsertRoutine, type Routine, type RoutineSession, type WorkoutFinishOptions } from './routines.ts';
 import { muscleStrengthProgress, workoutMuscleProgress, workoutStrengthRows } from './ranking/strength-rank.ts';
 import { highlightSet, trainingDay, type HistoryDay, type HistoryMonth, type HistorySession, type HistoryWorkout, type HomeTrainingHistory } from './history.ts';
 import { estimateStrength, liftPlotSlots, liftRangeStart, liftTrendLimit, pinPerformanceScore, type LiftMetric, type LiftPerformance, type LiftPerformancePoint, type LiftRange, type LiftRecords, type LiftTrendPoint, weekBoundaries, weeklyProgress, type StrengthChange, type StrengthRecord } from './progression.ts';
@@ -10,7 +10,7 @@ import { exerciseName, exercises, namedMachine, type Exercise } from './exercise
 import { assessWorkout, badgesFromHistory, legacyBenchmarkVersion, profileLiftHistory, type AssessmentWorkout, type SessionAssessment, type SessionResult } from './ranking/workout-results.ts';
 import { defaultProfile, profileContext, summarizeProfileWorkouts, updateProfile, type Profile, type ProfileAction } from './training-profile.ts';
 import { countWorkoutWeeks, scheduleWorkoutGoal, summarizeWeeklyWorkouts, type WeeklyWorkoutGoals } from './weekly-workouts.ts';
-import { checkWorkoutExercises, checkWorkoutLogGuard, checkWorkoutSet, recapPinKgPerLevel, sameWorkoutExercises, workingSetVolume, type Workout, type WorkoutCursor, type WorkoutDraft, type WorkoutExercise, type WorkoutLogGuard, type WorkoutSet } from './workout.ts';
+import { workoutCheckIn, checkWorkoutExercises, checkWorkoutLogGuard, checkWorkoutSet, recapPinKgPerLevel, sameWorkoutExercises, workingSetVolume, type Workout, type WorkoutCursor, type WorkoutDraft, type WorkoutExercise, type WorkoutLogGuard, type WorkoutSet } from './workout.ts';
 
 const key = 'gym-tracker.workout-log';
 const pageSize = 30;
@@ -49,9 +49,10 @@ function writeLog(state: BrowserLog) {
   localStorage.setItem(key, JSON.stringify(state));
 }
 
-function normalizeWorkout({ rank: _rank, routineId: _routine, ...item }: LegacyWorkout): AssessmentWorkout {
+function normalizeWorkout({ rank: _rank, routineId: _routine, sleepRating, energyRating, ...item }: LegacyWorkout): AssessmentWorkout {
   return {
     ...item,
+    ...workoutCheckIn({ sleepRating, energyRating }),
     durationSeconds: item.durationSeconds ?? 0,
     programId: item.programId ?? 0,
     trainingDayId: item.trainingDayId ?? 0,
@@ -145,7 +146,8 @@ export async function restoreDraftSet(exerciseId: string, index: number, set: Wo
   return draftState(state);
 }
 
-function createFinishedWorkout({ draft, startedAt, focus, activeRoutine }: BrowserLog, now: Date, note?: string): LegacyWorkout {
+function createFinishedWorkout({ draft, startedAt, focus, activeRoutine }: BrowserLog, now: Date, options: WorkoutFinishOptions = {}): LegacyWorkout {
+  const { note } = options;
   if (!draft.length) throw new Error('There is no workout to finish.');
   return {
     id: Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join(''),
@@ -156,6 +158,8 @@ function createFinishedWorkout({ draft, startedAt, focus, activeRoutine }: Brows
     trainingDayId: 0,
     exercises: activeRoutine ? completedRoutineExercises(activeRoutine, draft) : draft,
     ...(activeRoutine && !activeRoutine.unplanned ? { routineName: activeRoutine.routine.name, routineId: activeRoutine.routine.id } : {}),
+    ...workoutCheckIn(options),
+    ...(activeRoutine?.lightDay ? { lightDay: true } : {}),
     ...(note?.trim() ? { note: note.trim().slice(0, 1000) } : {}),
     ...(focus?.split ? { split: focus.split } : {}),
   };
@@ -216,12 +220,12 @@ export async function finishRankedWorkout(options: WorkoutFinishOptions = {}): P
   const days = new Set(workouts.map(workoutDay));
   const newTrainingDay = !days.has(today);
   days.add(today);
-  const saved = createFinishedWorkout(state, now, options.note);
+  const saved = createFinishedWorkout(state, now, options);
   const workout = normalizeWorkout(saved);
   const context = state.activeRoutine ? state.activeRoutine.strengthContext : profileContext(state.profile ?? defaultProfile);
   const assessment = assessWorkout(workout, workouts, sessionPlan(state.activeRoutine, workout.exercises, readAppPreferences().pinLevelExerciseIds), context, days.size, newTrainingDay);
   const gains = muscleGoalGains(weeklyCoverageRows(workouts, now), weeklyCoverageRows([workout], now), normalizeMuscleGoals(state.goals ?? {}));
-  const routines = options.updateRoutine && state.activeRoutine && !state.activeRoutine.unplanned && !state.activeRoutine.hasDeletedSet
+  const routines = options.updateRoutine && state.activeRoutine && !state.activeRoutine.unplanned && !state.activeRoutine.hasDeletedSet && !state.activeRoutine.lightDay
     ? upsertRoutine(state.routines ?? [], state.activeRoutine.routine) : state.routines;
   writeLog({ profile: state.profile, goals: state.goals, routines, draft: [], workouts: [{ ...saved, assessment }, ...state.workouts] });
   return { ...assessment, workout, muscleGoalGains: gains };
@@ -390,6 +394,12 @@ export async function loadHistoryDay(day: string): Promise<HistorySession[]> {
       : workout.rank ? { rank: { ...rankedSummary(workout.rank), legacy: true } } : {}),
     ...(workout.split ? { split: workout.split } : {}),
   }));
+}
+
+export async function loadCheckInWorkouts(from: Date, through: Date) {
+  const start = from.toISOString();
+  const end = through.toISOString();
+  return readLog().workouts.filter(({ completedAt, lightDay }) => !lightDay && completedAt >= start && completedAt <= end).map(normalizeWorkout);
 }
 
 export async function loadHistoryWorkout(id: string): Promise<HistoryWorkout | null> {
@@ -622,8 +632,9 @@ export async function loadMuscleCareer() {
 const routineExerciseIds = () => new Set(exerciseCatalog().map(({ id }) => id));
 
 function routinePrevious(state: BrowserLog, routine: Routine, ids: string[]) {
+  const through = new Date().toISOString();
   const workouts = state.workouts
-    .filter(({ completedAt }) => completedAt <= new Date().toISOString())
+    .filter(({ completedAt, lightDay }) => !lightDay && completedAt <= through)
     .sort((a, b) => Number(b.routineId === routine.id) - Number(a.routineId === routine.id)
       || compareWorkoutOrder(normalizeWorkout(b), normalizeWorkout(a)));
   const previous: RoutineSession['previous'] = {};
@@ -650,8 +661,9 @@ export async function deleteRoutine(id: string) {
   return state.routines;
 }
 
-export async function startRoutine(routine: Routine) {
-  checkRoutine(routine, routineExerciseIds());
+export async function startRoutine(template: Routine, lightDay = false) {
+  checkRoutine(template, routineExerciseIds());
+  const routine = lightDay ? lightenRoutine(template) : template;
   const state = readLog();
   if (state.draft.length || state.activeRoutine) throw new Error('Resume the current workout first.');
   const previous = routinePrevious(state, routine, routine.lifts.map(({ exerciseId }) => exerciseId));
@@ -659,9 +671,9 @@ export async function startRoutine(routine: Routine) {
   const now = new Date();
   const history = savedRankWorkouts(state, now);
   const pinLevelExerciseIds = readAppPreferences().pinLevelExerciseIds ?? [];
-  state.activeRoutine = { routine, startedAt: now.getTime(), previous, pinLevelExerciseIds,
+  state.activeRoutine = { routine, ...(lightDay ? { lightDay } : {}), startedAt: now.getTime(), previous, pinLevelExerciseIds,
     recentSets: recentWorkingSets(routine.lifts.map(({ exerciseId }) => exerciseId), history),
-    plan: resolveRoutinePlan(routine, comparableRoutineHistory(routine, history, pinLevelExerciseIds), pinLevelExerciseIds), ...routineProfile(state.profile ?? defaultProfile) };
+    plan: resolveRoutinePlan(routine, comparableRoutineHistory(template, history, pinLevelExerciseIds), pinLevelExerciseIds), ...routineProfile(state.profile ?? defaultProfile) };
   writeLog(state);
   return state.activeRoutine;
 }

@@ -92,13 +92,31 @@ const migratePhoneLog = `
   SELECT 1, id, exercises FROM workouts WHERE draftSlot = 1 AND json_array_length(exercises) > 0;
 `;
 
+async function addWorkoutCheckInColumns(db: Sqlite) {
+  const columns = await db.all<{ name: string }>('PRAGMA table_info(workout_sessions)');
+  for (const column of ['sleep_rating', 'energy_rating']) {
+    if (!columns.some(({ name }) => name === column)) {
+      await db.exec(`ALTER TABLE workout_sessions ADD COLUMN ${column} INTEGER
+        CHECK (${column} IS NULL OR (typeof(${column}) = 'integer' AND ${column} BETWEEN 1 AND 5));`);
+    }
+  }
+  if (!columns.some(({ name }) => name === 'light_day')) {
+    await db.exec('ALTER TABLE workout_sessions ADD COLUMN light_day INTEGER NOT NULL DEFAULT 0 CHECK (light_day IN (0, 1));');
+  }
+  await db.exec('PRAGMA user_version = 14;');
+}
+
 export async function initialize(db: Sqlite) {
   await db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;');
 
   // Keep the previous table intact. The schema version makes the backfill one-time.
   await inTransaction(db, async () => {
     const version = await db.first<{ user_version: number }>('PRAGMA user_version');
-    if (version?.user_version === 13) return;
+    if (version?.user_version === 14) return;
+    if (version?.user_version === 13) {
+      await addWorkoutCheckInColumns(db);
+      return;
+    }
     if (!version || ![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].includes(version.user_version)) {
       throw new Error('Unsupported gym tracker database version.');
     }
@@ -198,7 +216,7 @@ export async function initialize(db: Sqlite) {
         session_id TEXT PRIMARY KEY REFERENCES workout_sessions (id) ON DELETE CASCADE,
         detail TEXT NOT NULL CHECK (json_valid(detail))
       ) WITHOUT ROWID;
-      PRAGMA user_version = 13;
     `);
+    await addWorkoutCheckInColumns(db);
   });
 }

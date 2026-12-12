@@ -1,7 +1,7 @@
 import { exerciseLoad } from './exercises.ts';
 import { compareWorkoutOrder } from './ranking/ranking.ts';
 import { profileContext, type Profile, type StrengthContext } from './training-profile.ts';
-import { isPinLevel, sameSetLoad, type Workout, type WorkoutDraft, type WorkoutExercise, type WorkoutSet } from './workout.ts';
+import { isPinLevel, sameSetLoad, type Workout, type WorkoutCheckIn, type WorkoutDraft, type WorkoutExercise, type WorkoutSet } from './workout.ts';
 
 export type SetTarget = { weightKg?: number; pinLevel?: number; minReps?: number; maxReps?: number };
 export type PlannedSet = { exerciseId: string; slot: number; target: SetTarget };
@@ -14,13 +14,24 @@ export type RoutineSession = {
   recentSets?: Record<string, WorkoutSet[][]>;
   swappedFrom?: Record<string, string[]>;
   unplanned?: boolean;
+  lightDay?: boolean;
   hasDeletedSet?: boolean;
   plan?: PlannedSet[];
   pinLevelExerciseIds?: string[];
   bodyweightKg?: number;
   strengthContext?: StrengthContext;
 };
-export type WorkoutFinishOptions = { note?: string; updateRoutine?: boolean };
+export type WorkoutFinishOptions = WorkoutCheckIn & { note?: string; updateRoutine?: boolean };
+
+export function lightenRoutine(routine: Routine): Routine {
+  return {
+    ...routine,
+    lifts: routine.lifts.map((lift) => {
+      const setCount = Math.max(1, lift.setCount - 1);
+      return { ...lift, setCount, ...(lift.targets ? { targets: lift.targets.slice(0, setCount) } : {}) };
+    }),
+  };
+}
 
 export function routineProfile(profile: Profile): Pick<RoutineSession, 'bodyweightKg' | 'strengthContext'> {
   const strengthContext = profileContext(profile);
@@ -70,7 +81,7 @@ function matchesRoutineSet(set: WorkoutSet, target: SetTarget | null | undefined
 type RoutineSetHistory = Record<string, (WorkoutSet | undefined)[][]>;
 
 export function comparableRoutineHistory(routine: Routine, history: (Workout & { assessment?: { plan: PlannedSet[] } })[], pinIds: readonly string[] = []) {
-  const newestFirst = [...history].sort((left, right) => compareWorkoutOrder(right, left));
+  const newestFirst = history.filter(({ lightDay }) => !lightDay).sort((left, right) => compareWorkoutOrder(right, left));
   return Object.fromEntries(routine.lifts.map((lift) => {
     const pinMode = pinIds.includes(lift.exerciseId);
     const comparable: RoutineSetHistory[string] = [];
@@ -126,7 +137,7 @@ export function resolveRoutinePlan(routine: Routine, history: RoutineSetHistory,
 }
 
 export function recentWorkingSets(exerciseIds: string[], history: Workout[]): NonNullable<RoutineSession['recentSets']> {
-  const newestFirst = [...history].sort((left, right) => compareWorkoutOrder(right, left));
+  const newestFirst = history.filter(({ lightDay }) => !lightDay).sort((left, right) => compareWorkoutOrder(right, left));
   return Object.fromEntries(exerciseIds.map((id) => {
     const sessions: WorkoutSet[][] = [];
     let weightSessions = 0;

@@ -141,7 +141,7 @@ test('migrates existing phone history and drafts once across SQLite restarts', a
     assert.deepEqual(workouts.map(({ id }) => id), ['old-draft', 'old-session']);
     assert.deepEqual(draft, []);
     assert.equal(reopened.prepare('SELECT COUNT(*) AS n FROM workouts').get().n, 2);
-    assert.equal(reopened.prepare('PRAGMA user_version').get().user_version, 13);
+    assert.equal(reopened.prepare('PRAGMA user_version').get().user_version, 14);
   } finally {
     reopened.close();
   }
@@ -1096,4 +1096,41 @@ test('workout resume keeps pending edits and scroll across reopening and isolate
   await store.startRoutine(routine);
   await store.saveWorkoutResume(resume);
   assert.equal((await store.loadWorkoutContext()).workoutResume, null);
+});
+
+test('a Light Day survives SQLite resume, keeps the template and is excluded from Auto history', async (t) => {
+  const { sql, store, setNow } = await sandbox(t);
+  const routine = { id: 'light-day', name: 'Leg day', lifts: [
+    { exerciseId: squat, setCount: 2, targets: [{ weightKg: 50, minReps: 5 }] },
+    { exerciseId: deadlift, setCount: 1 },
+  ] };
+  await store.saveRoutine(routine);
+  const light = await store.startRoutine(routine, true);
+  assert.deepEqual(light.routine.lifts.map(({ setCount }) => setCount), [1, 1]);
+  await store.addSet(squat, { ...set(50), routineSlot: 0 });
+
+  const reopened = await createWorkoutRepository(sql, () => at(22));
+  assert.deepEqual((await reopened.loadWorkoutContext()).activeRoutine, JSON.parse(JSON.stringify(light)));
+  const result = await reopened.finishRankedWorkout({ sleepRating: 2, updateRoutine: true });
+  assert.equal(result.plannedSets, 2);
+  assert.equal(result.hits, 1);
+  assert.equal(result.workout.lightDay, true);
+  const saved = (await reopened.getHistoryWorkout(result.workout.id)).workout;
+  assert.equal(saved.sleepRating, 2);
+  assert.equal(saved.energyRating, undefined);
+  assert.equal(saved.lightDay, true);
+  assert.deepEqual(await reopened.listCheckInWorkouts(at(20), at(24)), []);
+
+  setNow(at(23));
+  const regular = await store.startRoutine(routine);
+  assert.deepEqual(regular.routine, routine);
+  assert.deepEqual(regular.previous[squat], []);
+  assert.deepEqual(regular.recentSets[squat], []);
+  assert.equal(regular.plan.find(({ exerciseId, slot }) => exerciseId === squat && slot === 1).target.weightKg, undefined);
+  await store.addSet(squat, { ...set(50), routineSlot: 0 });
+  const regularResult = await store.finishRankedWorkout({ sleepRating: 4, energyRating: 5 });
+  const [recent] = await store.listCheckInWorkouts(at(20), at(24));
+  assert.equal(recent.id, regularResult.workout.id);
+  assert.deepEqual([recent.sleepRating, recent.energyRating, recent.lightDay], [4, 5, undefined]);
+  assert.deepEqual((await store.loadWorkoutContext()).routines, [routine]);
 });

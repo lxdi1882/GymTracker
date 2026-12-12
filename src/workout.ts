@@ -27,7 +27,20 @@ export function checkWorkoutLogGuard(guard: WorkoutLogGuard, session: number | u
   }
 }
 
-export type Workout = {
+export type WorkoutRating = 1 | 2 | 3 | 4 | 5;
+export type WorkoutCheckIn = { sleepRating?: WorkoutRating; energyRating?: WorkoutRating };
+
+export function workoutCheckIn(value: { sleepRating?: unknown; energyRating?: unknown }): WorkoutCheckIn {
+  const valid = (rating: unknown): rating is WorkoutRating =>
+    typeof rating === 'number' && Number.isInteger(rating) && rating >= 1 && rating <= 5;
+  const { sleepRating, energyRating } = value;
+  return {
+    ...(valid(sleepRating) ? { sleepRating } : {}),
+    ...(valid(energyRating) ? { energyRating } : {}),
+  };
+}
+
+export type Workout = WorkoutCheckIn & {
   id: string;
   completedAt: string;
   localTrainingDay?: string;
@@ -35,6 +48,7 @@ export type Workout = {
   split?: Split;
   routineName?: string;
   note?: string;
+  lightDay?: boolean;
   programId: number;
   trainingDayId: number;
   exercises: WorkoutExercise[];

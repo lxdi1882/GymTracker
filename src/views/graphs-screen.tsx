@@ -12,19 +12,20 @@ import { formatWeight } from '../weight-units';
 const shortDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const axisWeight = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 
-export function GraphsScreen({ onExercises, onBodyweight }: { onExercises: () => void; onBodyweight: () => void }) {
+export function GraphsScreen({ onExercises, onBodyweight, onCheckIn }: { onExercises: () => void; onBodyweight: () => void; onCheckIn: () => void }) {
   const { colors } = useTheme();
   const styles = useStyles();
   const choices = [
     { label: 'Exercises', icon: 'dumbbell', onPress: onExercises },
     { label: 'Bodyweight', icon: 'scale-bathroom', onPress: onBodyweight },
+    { label: 'Sleep & Energy', icon: 'weather-night-partly-cloudy', onPress: onCheckIn },
   ] as const;
 
   return (
     <View style={styles.choices}>
       {choices.map(({ label, icon, onPress }) => (
         <MotionPressable key={label} accessibilityRole="button" accessibilityLabel={label}
-          onPress={onPress} style={styles.choice}>
+          onPress={onPress} pressCorners={[20, 14]} style={styles.choice}>
           <MaterialCommunityIcons name={icon} size={22} color={colors.primary} accessible={false} />
           <Text style={styles.choiceLabel}>{label}</Text>
           <MaterialCommunityIcons name={I18nManager.isRTL ? 'chevron-left' : 'chevron-right'} size={21}

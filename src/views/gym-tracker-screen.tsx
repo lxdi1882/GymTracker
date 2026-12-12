@@ -23,6 +23,8 @@ import {
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, Image as SvgImage, Pattern, Rect } from 'react-native-svg';
 
+import { trainingDay } from '../history';
+import { WorkoutCheckInScreen } from './workout-check-in-screen';
 import { restTimerForExercise, type RestTimerPreferences } from '../app-preferences';
 import { MotionPressable, ReducedMotion, Reveal, motion, nativeMotion } from '../motion';
 import { saveWorkoutResume } from '../workout-storage';
@@ -56,7 +58,7 @@ import { parseWorkoutNotificationTarget, supportsWorkoutNotifications, syncWorko
 
 const tabs = ['home', 'history', 'profile'];
 const titles = { home: 'Home', workout: 'Workout', 'muscle-split': 'Muscle split', 'muscle-goals': 'Weekly muscle goals',
-  history: 'History', graphs: 'Graphs', 'graph-exercises': 'Exercises', 'graph-bodyweight': 'Bodyweight',
+  history: 'History', graphs: 'Graphs', 'graph-exercises': 'Exercises', 'graph-bodyweight': 'Bodyweight', 'graph-check-in': 'Sleep & Energy',
   progress: 'Exercise graph', profile: 'Profile', settings: 'Settings' };
 const hiddenScene = Platform.OS === 'web' ? { opacity: 0, visibility: 'hidden' as const } : { opacity: 0 };
 const paperGrain = require('../../assets/paper-grain.png');
@@ -112,7 +114,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
     loaded, busy, error, progressFailed, trainingPlan, trainingPlanFailed, routineGoals, retryTrainingPlan, changeGoal,
     profile, profileFailed, trainingProfile, saveProfile, sessionResult, closeSessionResult,
     currentDay, currentWeek, weeklyWorkouts, weeklyWorkoutsFailed, retryWeeklyWorkouts, changeWeeklyWorkoutGoal,
-    selectTab, openSettings, openWorkout, openHistory, openProgress, openGraphs, openGraphExercises, openBodyweightGraph, openMuscleSplit, openMuscleGoals, removeSet, finishWorkout,
+    selectTab, openSettings, openWorkout, openHistory, openProgress, openGraphs, openGraphExercises, openBodyweightGraph, openCheckInGraph, openMuscleSplit, openMuscleGoals, removeSet, finishWorkout,
     retryWorkoutLog, retryProgress,
     routines, activeRoutine, workoutResume, routinePicker, beginRoutine, saveRoutineTemplate, addRoutineLift, swapRoutineLift, addNamedMachine, addRoutineSlot, removeRoutineSlot, logRoutineSlot, discardWorkout, setFeedback, canUndoRemove, undoRemoveSet,
     deleteRoutineTemplate, closeRoutinePicker, startEmptyWorkout, confirmRoutineGenerated, restDeadline, adjustRestTimer, skipRestTimer,
@@ -288,7 +290,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
   }, [reduceMotion, screenOffset, screenOpacity]);
 
   const template = activeRoutine && !activeRoutine.unplanned && routines.find(({ id }) => id === activeRoutine.routine.id);
-  const routineChanged = !!template && !activeRoutine?.hasDeletedSet
+  const routineChanged = !!template && !activeRoutine?.hasDeletedSet && !activeRoutine?.lightDay
     && JSON.stringify(template.lifts) !== JSON.stringify(activeRoutine?.routine.lifts);
   const usedRoutineExercises = activeRoutine && plannedExerciseIds(activeRoutine);
   const swapping = catalog.find(({ id }) => id === choosing?.swapFrom);
@@ -536,7 +538,10 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                           getScrollView={() => visible ? scrollViews.current.get(route.key) : undefined}
                         />
                       ) : route.tab === 'graphs' ? (
-                        <GraphsScreen onExercises={() => openGraphExercises()} onBodyweight={openBodyweightGraph} />
+                        <GraphsScreen onExercises={() => openGraphExercises()} onBodyweight={openBodyweightGraph} onCheckIn={openCheckInGraph} />
+                      ) : route.tab === 'graph-check-in' ? (
+                        <WorkoutCheckInScreen revision={historyRevision} visible={visible}
+                          onWorkout={(workout) => openHistory(workout.localTrainingDay ?? trainingDay(new Date(workout.completedAt)), workout.id)} />
                       ) : route.tab === 'graph-bodyweight' ? (
                         <BodyweightGraphScreen profile={profile} failed={profileFailed} onRetry={retryProgress} />
                       ) : route.tab === 'muscle-split' ? (
@@ -613,7 +618,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
           {keypadOpen && <RoutineKeypad editor={editor} busy={busy} />}
           {!keyboardOpen && !keypadOpen && tab !== 'settings' && (
             <BottomNavigation
-              current={tab === 'progress' || tab === 'graphs' || tab === 'graph-exercises' || tab === 'graph-bodyweight'
+              current={tab === 'progress' || tab === 'graphs' || tab === 'graph-exercises' || tab === 'graph-bodyweight' || tab === 'graph-check-in'
                 || tab === 'workout' || tab === 'muscle-split' || tab === 'muscle-goals'
                 ? routes[0].tab === 'history' ? 'history' : routes[0].tab === 'profile' ? 'profile' : 'home'
                 : tab}

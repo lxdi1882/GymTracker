@@ -1,6 +1,6 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useEffect, useMemo, useState } from 'react';
-import { FlatList, Keyboard, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Keyboard, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ExercisePickerContent } from './exercise-picker';
@@ -9,7 +9,7 @@ import { heatmapRegions, type HeatmapCounts, type HeatmapRegion } from '../muscl
 import { Disclosure, FocusInput, MotionPressable, Reveal } from '../motion';
 import { MotionSheet } from '../motion-sheet';
 import { estimateRoutineDuration, generateRoutineLifts, isFullBodySelection, routineModes, routineMuscleCoverage, type RoutineMode } from '../routine-generator';
-import { checkRoutine, setTargetLoad, type Routine } from '../routines';
+import { checkRoutine, lightenRoutine, setTargetLoad, type Routine } from '../routines';
 import { goalAreaNames, recommendRoutine, routineGoalMuscles, type PlanContext } from '../training-plan';
 import { useWeightUnit } from '../weight-unit-context';
 import { parseWeightInput, weightInput } from '../weight-units';
@@ -21,6 +21,7 @@ import { isPinLevel } from '../workout';
 import { ExerciseDetails, ExerciseInfoButton } from './exercise-details';
 import { MachineLoadChoice, type MachineLoadPreferences } from './machine-load-choice';
 import { MachineOptions, type MachinePicker } from './machine-options';
+import { CheckInEmblem } from './check-in-motion';
 import { RoutineMuscleMap, type RoutineBodySide } from './routine-muscle-map';
 
 function durationLabel({ minMinutes, maxMinutes }: ReturnType<typeof estimateRoutineDuration>) {
@@ -36,7 +37,7 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
   profileSex?: Comparison['sex'];
   busy: boolean;
   onGenerated: () => void;
-  onStart: (routine: Routine) => Promise<boolean>;
+  onStart: (routine: Routine, lightDay?: boolean) => Promise<boolean>;
   onSave: (routine: Routine) => Promise<boolean>;
   onDelete: (id: string) => Promise<boolean>;
   onEmpty: () => void;
@@ -45,6 +46,7 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
   const { colors } = useTheme();
   const styles = useStyles();
   const unit = useWeightUnit();
+  const [lightPreview, setLightPreview] = useState<Routine>();
   const [editing, setEditing] = useState<Routine>();
   const [choosingMuscles, setChoosingMuscles] = useState(false);
   const [selectedMuscles, setSelectedMuscles] = useState<ReadonlySet<HeatmapRegion>>(new Set());
@@ -219,6 +221,41 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Check the routine targets.');
     }
+  }
+
+  if (lightPreview) {
+    const countSets = (routine: Routine) => routine.lifts.reduce((total, lift) => total + lift.setCount, 0);
+    return (
+      <MotionSheet key="light-day" compact busy={busy} onClose={() => { setLightPreview(undefined); setError(''); }}>
+        {(dismiss) => (
+          <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.lightSheet}>
+            <View style={styles.row}>
+              <Text accessibilityRole="header" style={styles.title}>Go lighter today</Text>
+              <MotionPressable accessibilityRole="button" accessibilityLabel="Back to routines" disabled={busy}
+                onPress={() => dismiss()} pressCorners={[20, 14]} style={styles.icon}>
+                <MaterialCommunityIcons name="arrow-left" color={colors.primary} size={23} accessible={false} />
+              </MotionPressable>
+            </View>
+            <ScrollView style={styles.lightScroll}>
+              <Reveal change={lightPreview.id} springFade style={styles.lightPreview}>
+                <CheckInEmblem icon="feather" idle={!busy} />
+                <Text style={styles.lift}>{lightPreview.name}</Text>
+                <Text style={styles.lightCount}>{countSets(lightPreview)} → {countSets(lightenRoutine(lightPreview))}</Text>
+                <Text style={styles.label}>Working sets · same weights and rep targets</Text>
+              </Reveal>
+            </ScrollView>
+            {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+            <MotionPressable accessibilityRole="button" disabled={busy} pressCorners={[24, 16]}
+              onPress={async () => {
+                setError('');
+                if (await onStart(lightPreview, true) === false) setError('Couldn’t start your Light Day. Try again.');
+              }} style={styles.lightConfirm}>
+              <Text style={styles.lightConfirmText}>{busy ? 'Starting…' : 'Start Light Day'}</Text>
+            </MotionPressable>
+          </SafeAreaView>
+        )}
+      </MotionSheet>
+    );
   }
 
   return (
@@ -435,6 +472,13 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
                           <MaterialCommunityIcons name="trash-can-outline" size={21} color={colors.error} accessible={false} />
                         </MotionPressable>
                       </View>
+                      {routine.lifts.some(({ setCount }) => setCount > 1) && (
+                        <MotionPressable accessibilityRole="button" accessibilityLabel={`Go lighter today for ${routine.name}`}
+                          disabled={busy} pressCorners={[24, 16]} onPress={() => { setLightPreview(routine); setError(''); }} style={styles.lightAction}>
+                          <MaterialCommunityIcons name="feather" size={19} color={colors.onPrimaryContainer} accessible={false} />
+                          <Text style={styles.label}>Go lighter today</Text>
+                        </MotionPressable>
+                      )}
                     </View>
                   );
                 })}
@@ -523,6 +567,13 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   deleteIcon: { width: 48, minHeight: 48 },
   list: { gap: 8, paddingBottom: 12 },
   listHeader: { gap: 8 },
+  lightSheet: { paddingHorizontal: 16, paddingVertical: 10, gap: 10 },
+  lightScroll: { flexGrow: 0, flexShrink: 1 },
+  lightPreview: { borderRadius: 28, backgroundColor: colors.secondaryContainer, alignItems: 'center', padding: 18, gap: 8 },
+  lightCount: { color: colors.onSecondaryContainer, fontSize: 36, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  lightAction: { minHeight: 48, alignSelf: 'flex-start', alignItems: 'center', flexDirection: 'row', gap: 7, paddingHorizontal: 12 },
+  lightConfirm: { minHeight: 48, justifyContent: 'center', alignItems: 'center', borderRadius: 24, backgroundColor: colors.primary },
+  lightConfirmText: { color: colors.onPrimary, fontWeight: '800', fontSize: 15 },
   tile: { borderRadius: 22, backgroundColor: colors.primaryContainer, paddingHorizontal: 12, paddingVertical: 6 },
   goalPreview: { paddingHorizontal: 4, paddingVertical: 4 },
   recommended: { paddingVertical: 12, backgroundColor: colors.surfaceHigh, borderColor: colors.primary, borderWidth: 1 },

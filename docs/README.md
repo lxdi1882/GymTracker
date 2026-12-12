@@ -28,6 +28,8 @@ The shell has three tabs: Home, History, and Profile. Workout, Muscle Split, Gra
 - In an Android development build, enable **Workout notification** or **Rest timer sound** under **Settings → Workout**. The **Rest timer** notification channel controls playback. On devices in deep idle, Android may delay the rest-finished alert when exact alarms are unavailable.
 - Native and web storage expose the same workout actions through platform-specific files. Check both when changing the draft, History, or the shape of stored data. [Repository tests](../tests/workout-repository.test.mjs) and [web storage tests](../tests/workout-storage.web.test.mjs) cover these paths.
 
+- The finish sheet accepts optional sleep and energy ratings. The recap acknowledges a logged accomplishment, and **Graphs → Sleep & Energy** compares rated workouts with comparable lift history. **Go lighter today** on a saved routine reduces that session’s working sets without changing the template. Light Days count toward goals and records and are excluded from Auto targets and sleep and energy comparisons.
+
 ## Run the app and checks
 
 See [Android testing with QEMU and ADB](android-testing.md) to open the latest code in Expo Go, refresh an existing preview, or rebuild the Android app.

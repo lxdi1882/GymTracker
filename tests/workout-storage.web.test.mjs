@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { changeProfile, discardRoutine, loadProfile, addWorkoutSet, logTimedSet, removeDraftSet, loadWorkoutContext, deleteHistoryWorkout, updateHistoryWorkout, finishDraft, finishRankedWorkout, loadTrainingPlan, loadTrainingProfile, saveMuscleGoal, startRoutine, loadHistoryDay, loadHistoryMonth, loadHistoryWorkout, loadWorkoutLog, loadWorkoutPage, removeWorkoutSet } from '../src/workout-storage.web.ts';
-import { loadAppPreferences, saveAppPreferences, loadHistoryMonthOverview, loadLiftPerformance, loadLiftRecords, saveNamedMachine, loadWeeklyWorkouts, loadWorkingSetCounts, saveWeeklyWorkoutGoal } from '../src/workout-storage.web.ts';
+import { loadCheckInWorkouts, loadAppPreferences, saveAppPreferences, loadHistoryMonthOverview, loadLiftPerformance, loadLiftRecords, saveNamedMachine, loadWeeklyWorkouts, loadWorkingSetCounts, saveWeeklyWorkoutGoal } from '../src/workout-storage.web.ts';
 import { isRestDay } from '../src/weekly-workouts.ts';
 import { deleteRoutine, saveRoutine } from '../src/workout-storage.web.ts';
 
@@ -311,4 +311,34 @@ test('browser keeps named machine targets, pin records, and weighted history ind
     { pinLevel: 15, reps: 7, value: 18.5 },
     { pinLevel: 15, reps: 9, value: 19.5 },
   ]);
+});
+
+test('web keeps optional ratings and Light Day across reads without changing the routine', async (t) => {
+  const values = new Map();
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (key) => values.get(key), setItem: (key, value) => { values.set(key, value); } },
+  });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+    else delete globalThis.localStorage;
+  });
+
+  const exerciseId = 'barbell-squat';
+  const routine = { id: 'light-day', name: 'Leg day', lifts: [{ exerciseId, setCount: 2 }] };
+  await saveRoutine(routine);
+  const active = await startRoutine(routine, true);
+  assert.deepEqual((await loadWorkoutContext()).activeRoutine, JSON.parse(JSON.stringify(active)));
+  await logTimedSet(exerciseId, { weightKg: 50, reps: 8, routineSlot: 0 });
+  const result = await finishRankedWorkout({ energyRating: 2, updateRoutine: true });
+  assert.equal(result.plannedSets, 1);
+  const saved = (await loadHistoryWorkout(result.workout.id)).workout;
+  assert.deepEqual([saved.lightDay, saved.sleepRating, saved.energyRating], [true, undefined, 2]);
+  const range = await loadCheckInWorkouts(new Date(Date.now() - 86_400_000), new Date());
+  assert.deepEqual(range, []);
+  const regular = await startRoutine(routine);
+  assert.deepEqual(regular.routine, routine);
+  assert.deepEqual(regular.previous[exerciseId], []);
+  assert.equal(regular.plan[0].target.minReps, undefined);
 });

@@ -9,6 +9,8 @@ import { MotionSheet } from '../motion-sheet';
 import { MotionPressable, ReducedMotion, Reveal, motion, nativeMotion } from '../motion';
 import { workoutHeatmapCounts } from '../muscle-heatmap';
 import type { TrainingLevel } from '../ranking/ranking';
+import { workoutCheckInRecap } from '../workout-check-in';
+import { CheckInEmblem } from './check-in-motion';
 import { describeBadgeTarget, describeHighlight, describeSessionGrade, describeWorkingSet, type SessionResult } from '../ranking/workout-results';
 import { useWeightUnit } from '../weight-unit-context';
 import { formatWeight } from '../weight-units';
@@ -247,6 +249,9 @@ export function SessionResults({ result, catalog, profileSex, workoutHeatmapFull
   const firstWorking = result.workout.exercises.find(({ sets }) => sets.some((set) => !set.isWarmup));
   const firstLiftSets = firstWorking?.sets.filter((set) => !set.isWarmup).length ?? 0;
   const name = (id: string) => exerciseName(id, catalog);
+  const checkInMessage = workoutCheckInRecap(result, name);
+  const { sleepRating = 3, energyRating = 3 } = result.workout;
+  const checkInIcon = sleepRating <= 2 || (energyRating === 3 && sleepRating >= 4) ? 'weather-night' : 'lightning-bolt';
   const lifts = result.workout.exercises.length;
   const headline = featuredBadge
     ? featuredBadge.previous
@@ -299,6 +304,7 @@ export function SessionResults({ result, catalog, profileSex, workoutHeatmapFull
                     {result.recordCount > 0 && !comicRecord && !(newspaper && featuredRecord && result.recordCount === 1) && (
                       <Text style={[styles.sessionRecord, newspaper && styles.printRecord]}>{result.recordCount === 1 ? 'New PR' : `PRs on ${result.recordCount} lifts`}</Text>
                     )}
+                    {result.workout.lightDay && <Text style={styles.sessionRecord}>Light Day</Text>}
                     <Text style={styles.sessionCaption}>{describeSessionGrade(result)}</Text>
                   </View>
                   {result.grade && (
@@ -307,6 +313,12 @@ export function SessionResults({ result, catalog, profileSex, workoutHeatmapFull
                     </ResultMedal>
                   )}
                 </View>
+                {checkInMessage && (
+                  <Reveal change={result.workout.id} springFade style={styles.checkInMoment}>
+                    <CheckInEmblem icon={checkInIcon} />
+                    <Text style={styles.checkInMessage}>{checkInMessage}</Text>
+                  </Reveal>
+                )}
                 <View style={styles.volumeRow}>
                   <View style={styles.resultText}>
                     {featuredPin ? <>
@@ -412,6 +424,8 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   printHeadline: { fontFamily: newspaperSerif, fontSize: 30, letterSpacing: -0.65 },
   sessionRecord: { color: colors.chartInk, fontSize: 16, fontWeight: '800' },
   printRecord: { color: colors.chartLine },
+  checkInMoment: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.secondaryContainer, borderRadius: 20, padding: 10 },
+  checkInMessage: { flex: 1, color: colors.onSecondaryContainer, fontSize: 15, lineHeight: 21, fontWeight: '800' },
   sessionCaption: { color: colors.chartInk, fontSize: 14 },
   volumeRow: { flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: 1, borderTopColor: colors.chartGrid, paddingTop: 13 },
   resultText: { flex: 1, gap: 3 },

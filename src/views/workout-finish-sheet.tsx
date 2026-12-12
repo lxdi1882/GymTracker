@@ -1,9 +1,11 @@
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { FocusInput, MotionPressable } from '../motion';
+import { FocusInput, MotionPressable, Reveal } from '../motion';
 import { MotionSheet } from '../motion-sheet';
+import type { WorkoutRating } from '../workout';
+import { CheckInEmblem } from './check-in-motion';
 import type { WorkoutFinishOptions } from '../routines';
 import { createThemedStyles, useTheme } from '../theme';
 
@@ -15,6 +17,8 @@ export function WorkoutFinishSheet({ busy, canUpdate, onSave, onClose }: {
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
+  const [sleepRating, setSleepRating] = useState<WorkoutRating>();
+  const [energyRating, setEnergyRating] = useState<WorkoutRating>();
   const [note, setNote] = useState('');
   const [updateRoutine, setUpdateRoutine] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -22,24 +26,34 @@ export function WorkoutFinishSheet({ busy, canUpdate, onSave, onClose }: {
     <MotionSheet compact busy={busy} onClose={onClose}>
       {(dismiss) => (
         <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.content}>
-          <Text accessibilityRole="header" style={styles.title}>Finish workout?</Text>
-          <Text style={styles.label}>Workout note (optional)</Text>
-          <FocusInput accessibilityLabel="Workout note" focusColor={colors.primary} value={note} maxLength={1000}
-            multiline onChangeText={setNote} editable={!busy} style={styles.input} />
-          {canUpdate && (
-            <MotionPressable accessibilityRole="switch" accessibilityState={{ checked: updateRoutine }}
-              onPress={() => setUpdateRoutine(!updateRoutine)} disabled={busy}
-              style={[styles.update, updateRoutine && styles.checked]}>
-              <Text style={styles.label}>{updateRoutine ? '✓ Save changes to the routine' : 'Save changes to the routine'}</Text>
-            </MotionPressable>
-          )}
+          <View style={styles.heading}>
+            <CheckInEmblem icon="weather-night-partly-cloudy" idle={!busy} />
+            <View style={styles.headingText}>
+              <Text accessibilityRole="header" style={styles.title}>Finish workout?</Text>
+              <Text style={styles.optional}>Check-in is optional</Text>
+            </View>
+          </View>
+          <ScrollView style={styles.formScroll} contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
+            <RatingGroup title="Last night’s sleep" labels={sleepLabels} value={sleepRating} onChange={setSleepRating} busy={busy} />
+            <RatingGroup title="Energy when you started" labels={energyLabels} value={energyRating} onChange={setEnergyRating} busy={busy} />
+            <Text style={styles.label}>Workout note (optional)</Text>
+            <FocusInput accessibilityLabel="Workout note" focusColor={colors.primary} value={note} maxLength={1000}
+              multiline onChangeText={setNote} editable={!busy} style={styles.input} />
+            {canUpdate && (
+              <MotionPressable accessibilityRole="switch" accessibilityState={{ checked: updateRoutine }}
+                onPress={() => setUpdateRoutine(!updateRoutine)} disabled={busy}
+                style={[styles.update, updateRoutine && styles.checked]}>
+                <Text style={styles.label}>{updateRoutine ? '✓ Save changes to the routine' : 'Save changes to the routine'}</Text>
+              </MotionPressable>
+            )}
+          </ScrollView>
           {failed && <Text accessibilityRole="alert" style={styles.error}>Couldn’t save the workout. Try again.</Text>}
           <View style={styles.actions}>
             <MotionPressable accessibilityRole="button" disabled={busy} onPress={() => dismiss()} style={styles.cancel}>
               <Text style={styles.label}>Keep training</Text>
             </MotionPressable>
             <MotionPressable accessibilityRole="button" disabled={busy} onPress={async () => {
-              if (await onSave({ note, updateRoutine })) onClose();
+              if (await onSave({ note, updateRoutine, sleepRating, energyRating })) onClose();
               else setFailed(true);
             }} style={styles.save}>
               <Text style={styles.saveText}>{busy ? 'Saving workout…' : 'Save workout'}</Text>
@@ -48,6 +62,42 @@ export function WorkoutFinishSheet({ busy, canUpdate, onSave, onClose }: {
         </SafeAreaView>
       )}
     </MotionSheet>
+  );
+}
+
+const ratingValues = [1, 2, 3, 4, 5] as const;
+const sleepLabels = ['Very poor', 'Poor', 'Okay', 'Good', 'Great'] as const;
+const energyLabels = ['Very low', 'Low', 'Okay', 'High', 'Very high'] as const;
+
+function RatingGroup({ title, labels, value, onChange, busy }: {
+  title: string;
+  labels: readonly [string, string, string, string, string];
+  value?: WorkoutRating;
+  onChange: (value?: WorkoutRating) => void;
+  busy: boolean;
+}) {
+  const styles = useStyles();
+  return (
+    <View style={styles.ratingCard}>
+      <View style={styles.ratingHeading}>
+        <Text style={styles.ratingTitle}>{title}</Text>
+        <Reveal change={value ?? 0} distance={3} springFade>
+          <Text accessibilityLiveRegion="polite" style={styles.optional}>{value ? labels[value - 1] : '1 low · 5 high'}</Text>
+        </Reveal>
+      </View>
+      <View style={styles.ratingRow}>
+        {ratingValues.map((rating) => {
+          const selected = rating === value;
+          return <MotionPressable key={rating} accessibilityRole="button"
+            accessibilityLabel={`${title}, ${rating} of 5, ${labels[rating - 1]}`}
+            accessibilityState={{ selected, disabled: busy }} disabled={busy}
+            pressCorners={[selected ? 24 : 12, 9]} style={[styles.rating, selected && styles.ratingSelected]}
+            onPress={() => onChange(selected ? undefined : rating)}>
+            <Text style={[styles.ratingValue, selected && styles.saveText]}>{rating}</Text>
+          </MotionPressable>;
+        })}
+      </View>
+    </View>
   );
 }
 
@@ -84,6 +134,18 @@ export function WorkoutDiscardSheet({ busy, onDiscard, onClose }: {
 
 const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   content: { paddingHorizontal: 16, paddingVertical: 12, gap: 9 },
+  heading: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  headingText: { flex: 1 },
+  optional: { color: colors.onSurfaceVariant, fontSize: 13 },
+  formScroll: { flexGrow: 0, flexShrink: 1 },
+  form: { gap: 9, paddingVertical: 2 },
+  ratingCard: { borderRadius: 20, backgroundColor: colors.surfaceHigh, padding: 8, gap: 6 },
+  ratingHeading: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'baseline', gap: 5 },
+  ratingTitle: { color: colors.onSurface, fontWeight: '800', fontSize: 14 },
+  ratingRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
+  rating: { flexGrow: 1, flexBasis: 48, minWidth: 48, minHeight: 48, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.surfaceContainer },
+  ratingSelected: { backgroundColor: colors.primary },
+  ratingValue: { color: colors.onSurface, fontSize: 16, fontWeight: '800' },
   title: { color: colors.onSurface, fontWeight: '900', fontSize: 22 },
   description: { color: colors.onSurfaceVariant, fontSize: 15, lineHeight: 21 },
   label: { color: colors.primary, fontWeight: '700', fontSize: 14 },

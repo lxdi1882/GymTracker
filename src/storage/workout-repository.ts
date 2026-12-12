@@ -1,6 +1,6 @@
 import { withPendingSetInput, type PendingSetInput, type WorkoutResume } from '../workout-resume.ts';
 import { normalizePreferences, type AppPreferences } from '../app-preferences.ts';
-import { checkOpenRoutineSlot, checkRoutine, comparableRoutineHistory, recentWorkingSets, removeRoutineSlot, restoreRoutineSet, resolveRoutinePlan, sessionPlan, routineProfile, completedRoutineExercises, createUnplannedWorkout, swapRoutineExercise, upsertRoutine, type Routine, type RoutineSession, type WorkoutFinishOptions } from '../routines.ts';
+import { lightenRoutine, checkOpenRoutineSlot, checkRoutine, comparableRoutineHistory, recentWorkingSets, removeRoutineSlot, restoreRoutineSet, resolveRoutinePlan, sessionPlan, routineProfile, completedRoutineExercises, createUnplannedWorkout, swapRoutineExercise, upsertRoutine, type Routine, type RoutineSession, type WorkoutFinishOptions } from '../routines.ts';
 import { namedMachine, type Exercise, type ExerciseInput } from '../exercises.ts';
 import { shiftMonth, trainingDay as localDay, type HistoryDay, type HistoryLift, type HistoryMonth, type HistorySession, type HistoryWorkout, type HomeTrainingHistory } from '../history.ts';
 import { defaultWeeklyWorkoutGoal, isWeeklyWorkoutGoal, scheduleWorkoutGoal, summarizeWeeklyWorkouts, type WeeklyWorkoutGoals } from '../weekly-workouts.ts';
@@ -18,6 +18,7 @@ import {
   recapPinKgPerLevel,
   sameWorkoutExercises,
   workingSetVolume,
+  workoutCheckIn,
   type Workout,
   type WorkoutLogGuard,
   type WorkoutCursor,
@@ -38,12 +39,13 @@ import { inTransaction, type BindValue, type Sqlite } from './sqlite.ts';
 type Session = Omit<Workout, 'exercises'>;
 type ExerciseRow = Omit<Exercise, 'isDefault'> & { isDefault: number };
 type DraftRow = Omit<WorkoutDraft, 'exercises'> & { id: string; exercises: string };
-type HistoryRow = Session & { split: Split | null; exerciseId: string | null; reps: number | null; weightKg: number | null; isWarmup: number | null; loggedAtMs: number | null; bodyweightKg: number | null; routineSlot: number | null; pinLevel: number | null };
+type HistoryRow = Omit<Session, 'sleepRating' | 'energyRating' | 'lightDay'> & { sleepRating: number | null; energyRating: number | null; lightDay: number } & { split: Split | null; exerciseId: string | null; reps: number | null; weightKg: number | null; isWarmup: number | null; loggedAtMs: number | null; bodyweightKg: number | null; routineSlot: number | null; pinLevel: number | null };
 type PageOptions = { from?: Date; until?: Date; cursor?: WorkoutCursor | null; limit?: number };
 
 const exerciseColumns = 'id, name, muscle_group AS muscleGroup, sub_target AS subTarget, is_default AS isDefault';
 const sessionColumns = `s.id, s.completed_at AS completedAt, s.duration_seconds AS durationSeconds,
   s.program_id AS programId, s.training_day_id AS trainingDayId,
+  s.sleep_rating AS sleepRating, s.energy_rating AS energyRating, s.light_day AS lightDay,
   (SELECT split FROM workout_split_labels WHERE session_id = s.id) AS split`;
 
 function dateAtOffset(date: Date, offset: number) {
@@ -100,10 +102,10 @@ const workoutDetails = (selectedSessions: string, exerciseFilter = false) => `
 
 function assembleWorkouts(rows: HistoryRow[]): Workout[] {
   const workouts = new Map<string, { workout: Workout; exercises: Map<string, WorkoutExercise> }>();
-  for (const { exerciseId, reps, weightKg, isWarmup, loggedAtMs, bodyweightKg, routineSlot, pinLevel, split, routineName, note, ...session } of rows) {
+  for (const { exerciseId, reps, weightKg, isWarmup, loggedAtMs, bodyweightKg, routineSlot, pinLevel, split, routineName, note, sleepRating, energyRating, lightDay, ...session } of rows) {
     let entry = workouts.get(session.id);
     if (!entry) {
-      entry = { workout: { ...session, exercises: [], ...(routineName ? { routineName } : {}), ...(note ? { note } : {}), ...(split ? { split } : {}) }, exercises: new Map() };
+      entry = { workout: { ...session, ...workoutCheckIn({ sleepRating, energyRating }), ...(lightDay ? { lightDay: true } : {}), exercises: [], ...(routineName ? { routineName } : {}), ...(note ? { note } : {}), ...(split ? { split } : {}) }, exercises: new Map() };
       workouts.set(session.id, entry);
     }
     if (exerciseId === null) continue;
@@ -341,7 +343,7 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
         SELECT ids.value AS exerciseId, mode.value AS pinMode, (
           SELECT s.id FROM exercise_logs l JOIN workout_sessions s ON s.id = l.session_id
           LEFT JOIN workout_routine_details rd ON rd.session_id = s.id
-          WHERE l.exercise_id = ids.value AND s.completed_at <= ?
+          WHERE l.exercise_id = ids.value AND s.completed_at <= ? AND s.light_day = 0
             AND EXISTS (SELECT 1 FROM set_entries e WHERE e.session_id = s.id AND e.exercise_id = ids.value AND e.is_warmup = 0
               AND (e.pin_level IS NOT NULL) = mode.value)
           ORDER BY (rd.routine_id IS ?) DESC, s.completed_at DESC, s.id DESC LIMIT 1
@@ -374,13 +376,15 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
     const template = active?.unplanned ? undefined : active?.routine;
     const exercises = active ? completedRoutineExercises(active, draft.exercises) : draft.exercises;
     const payload = JSON.stringify(exercises);
+    const ratings = workoutCheckIn(options);
+    const lightDay = active?.lightDay === true;
     const note = options.note?.trim().slice(0, 1000) || undefined;
     const savedFocus = await readTrainingSetting('draft_training_focus');
     const { split } = focusFromSettings(savedFocus);
     await db.run(`
-      INSERT INTO workout_sessions (id, completed_at, training_day, duration_seconds, program_id, training_day_id)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `, draft.id, completedAt, localDay(now), durationSeconds, programId, trainingDayId);
+      INSERT INTO workout_sessions (id, completed_at, training_day, duration_seconds, program_id, training_day_id, sleep_rating, energy_rating, light_day)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `, draft.id, completedAt, localDay(now), durationSeconds, programId, trainingDayId, ratings.sleepRating ?? null, ratings.energyRating ?? null, Number(lightDay));
     await db.run(insertExerciseLogs, draft.id, payload);
     await db.run(insertSetEntries, draft.id, payload);
     if (split) await saveSplit(draft.id, split);
@@ -388,13 +392,13 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       await db.run('INSERT INTO workout_routine_details (session_id, routine_id, routine_name, note) VALUES (?, ?, ?, ?)',
         draft.id, template?.id ?? null, template?.name ?? null, note ?? null);
     }
-    if (template && options.updateRoutine && !active?.hasDeletedSet) {
+    if (template && options.updateRoutine && !active?.hasDeletedSet && !lightDay) {
       await writeTrainingSetting('routines', upsertRoutine(await readRoutines(), template));
     }
     if (active) await db.run("DELETE FROM settings WHERE key IN ('active_routine', 'workout_resume')");
     await db.run('DELETE FROM draft_workout WHERE slot = 1');
     if (savedFocus) await db.run("DELETE FROM settings WHERE key = 'draft_training_focus'");
-    return { id: draft.id, completedAt, durationSeconds, programId, trainingDayId, exercises, ...(template ? { routineName: template.name } : {}), ...(note ? { note } : {}), ...(split ? { split } : {}) };
+    return { id: draft.id, completedAt, durationSeconds, programId, trainingDayId, exercises, ...ratings, ...(lightDay ? { lightDay } : {}), ...(template ? { routineName: template.name } : {}), ...(note ? { note } : {}), ...(split ? { split } : {}) };
   }
 
   async function findWorkout(id: string) {
@@ -472,16 +476,17 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       return routines;
     })),
 
-    startRoutine: (routine: Routine) => queued(() => inTransaction(db, async () => {
-      await validateRoutine(routine);
+    startRoutine: (template: Routine, lightDay = false) => queued(() => inTransaction(db, async () => {
+      await validateRoutine(template);
+      const routine = lightDay ? lightenRoutine(template) : template;
       if ((await readDraft())?.exercises.length || await readActiveRoutine()) throw new Error('Resume the current workout first.');
       const ids = routine.lifts.map(({ exerciseId }) => exerciseId);
       const previous = await routinePrevious(routine, ids);
       const now = clock();
       const pinLevelExerciseIds = (await readAppPreferences()).pinLevelExerciseIds ?? [];
       const history = await assessmentHistory(now, ids);
-      const comparable = comparableRoutineHistory(routine, history, pinLevelExerciseIds);
-      const active = { routine, startedAt: now.getTime(), previous, pinLevelExerciseIds, recentSets: recentWorkingSets(ids, history),
+      const comparable = comparableRoutineHistory(template, history, pinLevelExerciseIds);
+      const active = { routine, ...(lightDay ? { lightDay } : {}), startedAt: now.getTime(), previous, pinLevelExerciseIds, recentSets: recentWorkingSets(ids, history),
         plan: resolveRoutinePlan(routine, comparable, pinLevelExerciseIds),
         ...routineProfile(await readProfile()) };
       await db.run("DELETE FROM settings WHERE key = 'draft_training_focus'");
@@ -882,6 +887,10 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       return { ...assessment, workout, muscleGoalGains: gains };
     })),
 
+    listCheckInWorkouts: (from: Date, through: Date) => queued(async () => assembleWorkouts(await db.all<HistoryRow>(
+      workoutDetails(`SELECT ${sessionColumns}, s.training_day AS localTrainingDay FROM workout_sessions AS s
+        WHERE s.completed_at BETWEEN ? AND ? AND s.light_day = 0`), from.toISOString(), through.toISOString(),
+    ))),
     listWorkouts: (options: PageOptions = {}) => queued(() => readWorkoutPage(options)),
     getLatestWorkout: () => queued(async () => (await readWorkoutPage({ limit: 1 })).workouts[0] ?? null),
     getWorkout: (id: string) => queued(() => findWorkout(id)),
