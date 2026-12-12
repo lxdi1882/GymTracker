@@ -1,4 +1,4 @@
-import type { WorkoutResume } from '../workout-resume';
+import { withPendingSetInput, type PendingSetInput, type WorkoutResume } from '../workout-resume.ts';
 import { normalizePreferences, type AppPreferences } from '../app-preferences.ts';
 import { checkOpenRoutineSlot, checkRoutine, comparableRoutineHistory, recentWorkingSets, removeRoutineSlot, restoreRoutineSet, resolveRoutinePlan, sessionPlan, routineProfile, completedRoutineExercises, createUnplannedWorkout, swapRoutineExercise, upsertRoutine, type Routine, type RoutineSession, type WorkoutFinishOptions } from '../routines.ts';
 import { namedMachine, type Exercise, type ExerciseInput } from '../exercises.ts';
@@ -448,6 +448,16 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
         await writeTrainingSetting('workout_resume', resume);
       }
     }),
+
+    savePendingWorkoutSet: (exerciseId: string, slot: number, input: PendingSetInput, guard: WorkoutLogGuard) => queued(() =>
+      inTransaction(db, async () => {
+        const active = await readActiveRoutine();
+        const { exercises } = await loadDraftState();
+        checkWorkoutLogGuard(guard, active?.startedAt, exercises);
+        checkOpenRoutineSlot(active, exerciseId, exercises, slot);
+        const resume: WorkoutResume | null = JSON.parse(await readTrainingSetting('workout_resume') ?? 'null');
+        await writeTrainingSetting('workout_resume', withPendingSetInput(resume, guard.session, `${exerciseId}:${slot}`, input));
+      })),
 
     saveRoutine: (routine: Routine) => queued(() => inTransaction(db, async () => {
       await validateRoutine(routine);

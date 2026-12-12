@@ -12,7 +12,7 @@ import { completedRoutineSlots, plannedExerciseIds, type Routine, type RoutineSe
 import { type ProfileAction } from '../training-profile';
 import { workoutWeek, type WeeklyWorkouts } from '../weekly-workouts';
 import { emptyWorkoutDraft, lastTimedSet, type WorkoutDraft, type WorkoutSet } from '../workout';
-import { readWorkoutNotificationTimer, subscribeToNotificationLogs, type RestTimer } from '../workout-notifications';
+import { readWorkoutNotificationTimer, subscribeToNotificationUpdates, type RestTimer } from '../workout-notifications';
 import {
   deleteRoutine, discardRoutine, saveNamedMachine, saveRoutine, startRoutine, startUnplannedWorkout, swapActiveRoutineExercise, updateActiveRoutine, finishRankedWorkout, logTimedSet, loadTrainingProfile, loadProfile, changeProfile, loadHomeTrainingHistory, loadWeeklyProgress, loadTrainingPlan, loadWorkoutContext, removeDraftSet, removeDraftSlot, restoreDraftSet, saveMuscleGoal, loadWeeklyWorkouts, saveWeeklyWorkoutGoal,
 } from '../workout-storage';
@@ -196,7 +196,11 @@ export function useGymTrackerViewModel(restTimerPreferences: RestTimerPreference
 
   useEffect(() => {
     let active = true;
-    const subscription = subscribeToNotificationLogs((log, timer) => {
+    const subscription = subscribeToNotificationUpdates((log, timer, logged) => {
+      if (!logged) {
+        setWorkoutResume(log.workoutResume);
+        return;
+      }
       setRestTimer(timer);
       setRemovedSet(undefined);
       applyWorkoutContext(log);

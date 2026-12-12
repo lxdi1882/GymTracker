@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:paddingBottom="8dp">
+
+    <LinearLayout style="@style/WorkoutNotification.HeaderRow">
+
+        <TextView
+            android:id="@+id/workout_set_exercise"
+            style="@style/WorkoutNotification.Title"
+            android:layout_width="0dp"
+            android:layout_weight="1" />
+
+        <Button
+            android:id="@+id/workout_set_number"
+            style="@style/WorkoutNotification.SetNumber" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/workout_clock_panel"
+        style="@style/WorkoutNotification.ClockRow">
+
+        <TextView
+            android:id="@+id/workout_clock_label"
+            style="@style/WorkoutNotification.Progress"
+            android:layout_width="0dp"
+            android:layout_weight="1" />
+
+        <Chronometer
+            android:id="@+id/workout_clock_value"
+            style="@style/WorkoutNotification.ClockValue" />
+
+        <TextView
+            android:id="@+id/workout_clock_done"
+            style="@style/WorkoutNotification.ClockValue"
+            android:text="@string/workout_notification_zero_time" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/workout_set_status"
+        style="@style/WorkoutNotification.Progress"
+        android:layout_marginTop="4dp" />
+
+    <LinearLayout
+        android:id="@+id/workout_set_fields"
+        style="@style/WorkoutNotification.HeaderRow"
+        android:clipChildren="false"
+        android:layout_marginTop="8dp">
+
+        <LinearLayout
+            android:id="@+id/workout_set_weight_group"
+            style="@style/WorkoutNotification.FieldGroup"
+            android:layout_marginEnd="8dp">
+
+            <LinearLayout
+                android:id="@+id/workout_set_weight_surface"
+                style="@style/WorkoutNotification.FieldSurface">
+
+                <TextView
+                    android:id="@+id/workout_set_weight_label"
+                    style="@style/WorkoutNotification.FieldLabel" />
+
+                <LinearLayout style="@style/WorkoutNotification.StepGroup">
+                    <TextView
+                        android:id="@+id/workout_set_weight_down"
+                        style="@style/WorkoutNotification.Step"
+                        android:text="@string/workout_notification_decrement" />
+
+                    <TextView
+                        android:id="@+id/workout_set_weight_value"
+                        style="@style/WorkoutNotification.FieldValue" />
+
+                    <TextView
+                        android:id="@+id/workout_set_weight_up"
+                        style="@style/WorkoutNotification.Step"
+                        android:text="@string/workout_notification_increment" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/workout_set_reps_group"
+            style="@style/WorkoutNotification.FieldGroup">
+
+            <LinearLayout
+                android:id="@+id/workout_set_reps_surface"
+                style="@style/WorkoutNotification.FieldSurface">
+
+                <TextView
+                    android:id="@+id/workout_set_reps_label"
+                    style="@style/WorkoutNotification.FieldLabel" />
+
+                <LinearLayout style="@style/WorkoutNotification.StepGroup">
+                    <TextView
+                        android:id="@+id/workout_set_reps_down"
+                        style="@style/WorkoutNotification.Step"
+                        android:text="@string/workout_notification_decrement" />
+
+                    <TextView
+                        android:id="@+id/workout_set_reps_value"
+                        style="@style/WorkoutNotification.FieldValue" />
+
+                    <TextView
+                        android:id="@+id/workout_set_reps_up"
+                        style="@style/WorkoutNotification.Step"
+                        android:text="@string/workout_notification_increment" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+    </LinearLayout>
+</LinearLayout>

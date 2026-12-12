@@ -582,6 +582,10 @@ export function isNeumorphicTheme(theme: Theme) {
   return neumorphicThemes.has(theme);
 }
 
+export function resolveTheme(choice: ThemeChoice, system: 'light' | 'dark' | null | undefined) {
+  return themes[choice === 'system' ? system ?? 'light' : choice];
+}
+
 export const ThemeContext = createContext(themes.light);
 
 export function useTheme() {

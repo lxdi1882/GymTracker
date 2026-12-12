@@ -11,7 +11,7 @@ import { completedRoutineSlots, workoutSetSuggestion, type RoutineSession } from
 import { useWeightUnit } from '../weight-unit-context';
 import { weightInput } from '../weight-units';
 import { createThemedStyles, useTheme } from '../theme';
-import { convertSetInput, inputKey, missingSetField, parseWorkoutSetInput, startingInput, type WorkoutSetSlot as Slot } from '../workout-set-input';
+import { convertSetInput, inputKey, missingSetField, parseWorkoutSetInput, startingInput, stepSetField, type WorkoutSetSlot as Slot } from '../workout-set-input';
 import type { PendingSetInput as SetInput, SetField as Field } from '../workout-resume';
 import { formatElapsed, formatSetLoad, lastTimedSet, type WorkoutExercise, type WorkoutSet } from '../workout';
 
@@ -86,8 +86,7 @@ export function useRoutineSetInput(sessionStart: number | undefined, draft: Work
     let next = replace ? key : current + key;
     if (key === 'delete') next = current.slice(0, -1);
     if (key === '+' || key === '−') {
-      const change = (field === 'weight' && !slot.pinMode ? (unit === 'lb' ? 5 : 2.5) : 1) * (key === '+' ? 1 : -1);
-      next = String(Number(Math.max(wholeNumber ? 1 : 0, (Number(current) || 0) + change).toFixed(4)));
+      next = stepSetField(current, field, unit, slot.pinMode, key === '+' ? 1 : -1);
     }
     if (next === '.') next = '0.';
     if (next.length > 7) return;

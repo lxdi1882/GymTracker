@@ -48,7 +48,7 @@ import { WorkoutDiscardSheet, WorkoutFinishSheet } from './workout-finish-sheet'
 import { RestTimerSheet, SessionLogSheet, WorkoutTimers } from './session-clock';
 import { SessionResults } from './rank-results';
 import { completedRoutineSlots, plannedExerciseIds } from '../routines';
-import { createThemedStyles, newspaperSerif, ThemeContext, themes, useTheme } from '../theme';
+import { createThemedStyles, newspaperSerif, resolveTheme, ThemeContext, themes, useTheme } from '../theme';
 import { WeightUnitContext } from '../weight-unit-context';
 import { useAppPreferences } from '../view-models/use-app-preferences';
 import { useGymTrackerViewModel } from '../view-models/use-gym-tracker-view-model';
@@ -90,9 +90,8 @@ export function GymTrackerScreen() {
   const app = useAppPreferences();
   const systemTheme = useColorScheme();
   const { theme, weightUnit } = app.preferences;
-  const activeTheme = theme === 'system' ? systemTheme ?? 'light' : theme;
   return (
-    <ThemeContext.Provider value={themes[activeTheme]}>
+    <ThemeContext.Provider value={resolveTheme(theme, systemTheme)}>
       <WeightUnitContext.Provider value={weightUnit}>
         <SafeAreaProvider>
           <GymTrackerContent app={app} />
@@ -302,7 +301,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
     const timer = activeRoutine && restSince !== null && restDeadline !== null
       ? { session: activeRoutine.startedAt, setAt: restSince, deadline: restDeadline } : undefined;
     syncWorkoutNotification(activeRoutine, draft, catalog, pendingValues, app.preferences, timer);
-  }, [activeRoutine, app.preferences, app.ready, catalog, draft, loaded, pendingValues, restDeadline, restSince]);
+  }, [activeRoutine, app.preferences, app.ready, catalog, draft, loaded, pendingValues, restDeadline, restSince, theme]);
 
   useEffect(() => {
     if (!supportsWorkoutNotifications) return;

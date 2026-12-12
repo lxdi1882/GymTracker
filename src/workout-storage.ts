@@ -1,4 +1,4 @@
-import type { WorkoutResume } from './workout-resume';
+import type { PendingSetInput, WorkoutResume } from './workout-resume';
 import { openDatabaseAsync } from 'expo-sqlite';
 
 import { createWorkoutRepository, type WorkoutRepository } from './storage/workout-repository';
@@ -78,6 +78,10 @@ export async function loadWeeklyProgress() {
 
 export async function saveWorkoutResume(resume: WorkoutResume) {
   return (await getWorkoutRepository()).saveWorkoutResume(resume);
+}
+
+export async function savePendingWorkoutSet(exerciseId: string, slot: number, input: PendingSetInput, guard: WorkoutLogGuard) {
+  return (await getWorkoutRepository()).savePendingWorkoutSet(exerciseId, slot, input, guard);
 }
 
 export async function loadWorkoutContext() {

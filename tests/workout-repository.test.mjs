@@ -7,7 +7,7 @@ import test from 'node:test';
 
 import { elapsedWorkoutMs, formatElapsed, formatSessionMinutes, lastTimedSet, loggedSetGaps, workingVolume } from '../src/workout.ts';
 import { createWorkoutRepository } from '../src/storage/workout-repository.ts';
-import { nextWorkoutSetSlot, parseWorkoutSetInput, startingInput } from '../src/workout-set-input.ts';
+import { nextWorkoutSetSlot, normalizeSetFieldEntry, parseWorkoutSetInput, startingInput, stepSetField } from '../src/workout-set-input.ts';
 import { assessWorkout, benchmarkVersion, legacyBenchmarkVersion } from '../src/ranking/workout-results.ts';
 
 const squat = 'barbell-squat';
@@ -77,10 +77,28 @@ test('notification logging advances through open sets and rejects a repeated act
   const active = await store.startRoutine(routine);
   const initial = nextWorkoutSetSlot(active, [], []);
   assert.equal(initial.exerciseId, squat);
-  const set = { ...parseWorkoutSetInput(initial, startingInput(initial, 'kg')), routineSlot: 0 };
   const guard = { session: active.startedAt, lastSetAt: null, setCount: 0 };
+  const suggested = startingInput(initial, 'kg');
+  const edited = { ...suggested, weight: stepSetField(suggested.weight, 'weight', 'kg', false, 1),
+    reps: stepSetField(suggested.reps, 'reps', 'kg', false, -1) };
+  assert.equal(stepSetField('135', 'weight', 'lb', false, 1), '140');
+  assert.equal(stepSetField('3', 'weight', 'kg', true, 1), '4');
+  assert.equal(stepSetField('1', 'reps', 'kg', false, -1), '1');
+  assert.equal(normalizeSetFieldEntry('62,5', 'weight', false), '62.5');
+  assert.equal(normalizeSetFieldEntry('0', 'weight', false), '0');
+  assert.equal(normalizeSetFieldEntry('8.5', 'reps', false), undefined);
+  assert.equal(normalizeSetFieldEntry('0', 'weight', true), undefined);
+  await store.saveWorkoutResume({ session: active.startedAt, offset: 120, exerciseId: deadlift, values: {} });
+  await store.savePendingWorkoutSet(squat, 0, edited, guard);
+  assert.deepEqual((await store.loadWorkoutContext()).workoutResume, {
+    session: active.startedAt, offset: 120, exerciseId: deadlift, values: { [squat + ':0']: JSON.parse(JSON.stringify(edited)) },
+  });
+  const set = { ...parseWorkoutSetInput(initial, edited), routineSlot: 0 };
   const draft = await store.addSet(squat, set, true, guard);
-  assert.equal(draft.exercises[0].sets[0].reps, 8);
+  assert.equal(draft.exercises[0].sets[0].reps, 7);
+  assert.equal(draft.exercises[0].sets[0].weightKg, 62.5);
+  assert.deepEqual((await store.loadWorkoutContext()).workoutResume.values, {});
+  await assert.rejects(store.savePendingWorkoutSet(squat, 0, edited, guard), /workout changed/i);
   await assert.rejects(store.addSet(squat, set, true, guard), /workout changed/i);
   assert.equal(nextWorkoutSetSlot(active, draft.exercises, [], squat).slot, 1);
   const finishedSquat = await store.addSet(squat, { ...set, routineSlot: 1 }, true);

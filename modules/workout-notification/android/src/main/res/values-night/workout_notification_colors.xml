@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="workout_notification_ink">#F4DEDF</color>
+    <color name="workout_notification_detail">#D6BFBD</color>
+    <color name="workout_notification_field">#372D2E</color>
+    <color name="workout_notification_accent">#FFB3AE</color>
+</resources>

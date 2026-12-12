@@ -1,4 +1,4 @@
-import type { WorkoutResume } from './workout-resume.ts';
+import { withPendingSetInput, type PendingSetInput, type WorkoutResume } from './workout-resume.ts';
 import { normalizePreferences, type AppPreferences } from './app-preferences.ts';
 import { checkOpenRoutineSlot, checkRoutine, comparableRoutineHistory, recentWorkingSets, removeRoutineSlot, restoreRoutineSet, resolveRoutinePlan, sessionPlan, routineProfile, completedRoutineExercises, createUnplannedWorkout, swapRoutineExercise, upsertRoutine, type Routine, type RoutineSession, type WorkoutFinishOptions } from './routines.ts';
 import { muscleStrengthProgress, workoutMuscleProgress, workoutStrengthRows } from './ranking/strength-rank.ts';
@@ -311,6 +311,14 @@ export async function saveWorkoutResume(resume: WorkoutResume) {
   const state = readLog();
   if (state.activeRoutine?.startedAt !== resume.session) return;
   state.workoutResume = resume;
+  writeLog(state);
+}
+
+export async function savePendingWorkoutSet(exerciseId: string, slot: number, input: PendingSetInput, guard: WorkoutLogGuard) {
+  const state = readLog();
+  checkWorkoutLogGuard(guard, state.activeRoutine?.startedAt, state.draft);
+  checkOpenRoutineSlot(state.activeRoutine ?? null, exerciseId, state.draft, slot);
+  state.workoutResume = withPendingSetInput(state.workoutResume, guard.session, `${exerciseId}:${slot}`, input);
   writeLog(state);
 }
 

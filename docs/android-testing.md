@@ -60,8 +60,9 @@ adb -s emulator-5554 install -r /path/to/GymTracker.apk
 ## Check the workout notification
 
 1. Open the native GymTracker build and turn on **Workout notification** and **Rest timer sound** under **Settings → Workout**. Grant Android notification access when prompted.
-2. Start a workout with at least two exercises. Pull down the notification shade. With weight and reps shown, **Log set** should record that set and advance to the next unfinished one. For a missing value, **Open set** should bring up the relevant field. After the last set, **Review workout** opens the finish sheet.
+2. Start a workout with at least two exercises. Expand Gym Tracker in the notification shade. Use **−** and **+** below each value to adjust it with the same increments as the app. Use **Edit weight**, **Edit pin level**, or **Edit reps** below the row to type a new value in Android’s inline field. Tap **Set 1** to mark it **Warm-up**. Tap **Warm-up** to switch back. **Log warm-up** records the warm-up and keeps the working set available. **Log set** records the displayed values and advances. If a value is missing, **Open set** brings up the relevant field in the app. After the last set, **Review workout** opens the finish sheet.
 3. Log a set with the timer enabled to check **Rest left** and the **Rest done** alert. Set an exercise to **Off** and check that the next log shows **Since last set**. In Android’s notification settings for Gym Tracker, the **Rest timer** channel controls the sound.
+4. During an active workout, choose a Flat theme and then a Neumorphic theme under **Settings → Appearance**. Reopen the expanded notification after each change and check that the timer and fields follow the selected palette. In a Neumorphic theme, the fields have a thin outline and soft shadow. The outer card and inline keyboard use Android’s styling.
 
 ## Connection checks
 

@@ -10,6 +10,22 @@ export function inputKey({ exerciseId, slot }: WorkoutSetSlot) {
   return `${exerciseId}:${slot}`;
 }
 
+export function stepSetField(value: string, field: SetField, unit: WeightUnit, pinMode: boolean, direction: 1 | -1) {
+  const wholeNumber = field === 'reps' || (field === 'weight' && pinMode);
+  const step = field === 'weight' && !pinMode ? (unit === 'lb' ? 5 : 2.5) : 1;
+  const next = String(Number(Math.max(wholeNumber ? 1 : 0, (Number(value.replace(',', '.')) || 0) + step * direction).toFixed(4)));
+  return next.length <= 7 ? next : value;
+}
+
+export function normalizeSetFieldEntry(value: string, field: 'weight' | 'reps', pinMode: boolean) {
+  const input = value.trim();
+  const wholeNumber = field === 'reps' || pinMode;
+  if (input.length > 7 || !(wholeNumber ? /^\d+$/ : /^\d+(?:[.,]\d+)?$/).test(input)) return;
+  const number = Number(input.replace(',', '.'));
+  if (wholeNumber && number < 1) return;
+  return String(number);
+}
+
 export function startingInput({ exerciseId, previous, prescription, pinMode }: WorkoutSetSlot, unit: WeightUnit, bodyweightKg?: number): SetInput {
   const load = exerciseLoad(exerciseId);
   const bodyweightLift = load === 'bodyweight-plus-added';
