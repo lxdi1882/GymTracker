@@ -10,7 +10,7 @@ import { exerciseName, exercises, namedMachine, type Exercise } from './exercise
 import { assessWorkout, badgesFromHistory, legacyBenchmarkVersion, profileLiftHistory, type AssessmentWorkout, type SessionAssessment, type SessionResult } from './ranking/workout-results.ts';
 import { defaultProfile, profileContext, summarizeProfileWorkouts, updateProfile, type Profile, type ProfileAction } from './training-profile.ts';
 import { countWorkoutWeeks, scheduleWorkoutGoal, summarizeWeeklyWorkouts, type WeeklyWorkoutGoals } from './weekly-workouts.ts';
-import { workoutCheckIn, checkWorkoutExercises, checkWorkoutLogGuard, checkWorkoutSet, recapPinKgPerLevel, sameWorkoutExercises, workingSetVolume, type Workout, type WorkoutCursor, type WorkoutDraft, type WorkoutExercise, type WorkoutLogGuard, type WorkoutSet } from './workout.ts';
+import { workoutCheckIn, checkWorkoutExercises, checkWorkoutLogGuard, checkWorkoutSet, recapPinKgPerLevel, sameWorkoutExercises, workingSetVolume, type Workout, type WorkoutCheckInSummary, type WorkoutCursor, type WorkoutDraft, type WorkoutExercise, type WorkoutLogGuard, type WorkoutSet } from './workout.ts';
 
 const key = 'gym-tracker.workout-log';
 const pageSize = 30;
@@ -400,6 +400,15 @@ export async function loadCheckInWorkouts(from: Date, through: Date) {
   const start = from.toISOString();
   const end = through.toISOString();
   return readLog().workouts.filter(({ completedAt, lightDay }) => !lightDay && completedAt >= start && completedAt <= end).map(normalizeWorkout);
+}
+
+export async function loadRatedWorkouts(fromDay: string, through: Date): Promise<WorkoutCheckInSummary[]> {
+  const end = through.toISOString();
+  return readLog().workouts.filter((workout) => workout.completedAt <= end && workoutDay(workout) >= fromDay
+    && (workout.sleepRating != null || workout.energyRating != null))
+    .map(({ id, completedAt, localTrainingDay, routineName, lightDay, sleepRating, energyRating }) => ({
+      id, completedAt, localTrainingDay, routineName, lightDay, ...workoutCheckIn({ sleepRating, energyRating }),
+    }));
 }
 
 export async function loadHistoryWorkout(id: string): Promise<HistoryWorkout | null> {

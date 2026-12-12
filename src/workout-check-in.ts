@@ -1,5 +1,6 @@
 import { personalEstimate, type SessionResult } from './ranking/workout-results.ts';
-import type { Workout } from './workout.ts';
+import { shiftMonth, trainingDay } from './history.ts';
+import type { Workout, WorkoutCheckInSummary } from './workout.ts';
 
 const dayMs = 24 * 60 * 60 * 1000;
 const windowMs = 90 * dayMs;
@@ -10,9 +11,47 @@ export function checkInHistoryStart(now: Date) {
 }
 
 type RatedPerformance = { workout: Workout; score: number };
-type Metric = 'sleepRating' | 'energyRating';
+export type CheckInMetric = 'sleepRating' | 'energyRating';
 
-function comparison(sessions: RatedPerformance[], metric: Metric) {
+const monthsShown = 12;
+
+export function checkInYearStart(now: Date) {
+  return `${shiftMonth(trainingDay(now).slice(0, 7), 1 - monthsShown)}-01`;
+}
+
+export const checkInGroups = ['low', 'average', 'high'] as const;
+export type CheckInGroup = typeof checkInGroups[number];
+export type MonthlyCheckIn = { total: number } & Record<CheckInGroup, WorkoutCheckInSummary[]>;
+export type CheckInMonth = { month: string } & Record<CheckInMetric, MonthlyCheckIn>;
+
+export function monthlyCheckIns(workouts: readonly WorkoutCheckInSummary[], now: Date): CheckInMonth[] {
+  const start = checkInYearStart(now).slice(0, 7);
+  const months = Array.from({ length: monthsShown }, (_, index): CheckInMonth => ({
+    month: shiftMonth(start, index),
+    sleepRating: { total: 0, low: [], average: [], high: [] },
+    energyRating: { total: 0, low: [], average: [], high: [] },
+  }));
+  const byMonth = new Map(months.map((month) => [month.month, month]));
+  const ordered = [...workouts].sort((a, b) => b.completedAt.localeCompare(a.completedAt) || b.id.localeCompare(a.id));
+  const today = trainingDay(now);
+  for (const workout of ordered) {
+    if (Date.parse(workout.completedAt) > now.getTime()) continue;
+    const day = workout.localTrainingDay ?? trainingDay(new Date(workout.completedAt));
+    if (day > today) continue;
+    const month = byMonth.get(day.slice(0, 7));
+    if (!month) continue;
+    for (const metric of ['sleepRating', 'energyRating'] as const) {
+      const rating = workout[metric];
+      if (rating === undefined) continue;
+      month[metric].total++;
+      const group = rating <= 2 ? 'low' : rating === 3 ? 'average' : 'high';
+      month[metric][group].push(workout);
+    }
+  }
+  return months;
+}
+
+function comparison(sessions: RatedPerformance[], metric: CheckInMetric) {
   const low: RatedPerformance[] = [];
   const high: RatedPerformance[] = [];
   for (const session of sessions) {
@@ -22,10 +61,11 @@ function comparison(sessions: RatedPerformance[], metric: Metric) {
     if (rating >= 4) high.push(session);
   }
   const mean = (group: RatedPerformance[]) => group.reduce((total, { score }) => total + score, 0) / group.length;
+  const averages = { low: low.length ? mean(low) * 100 : 0, high: high.length ? mean(high) * 100 : 0 };
   const percent = low.length >= checkInMinimum && high.length >= checkInMinimum
-    ? Math.round((mean(low) / mean(high) - 1) * 100)
+    ? Math.round((averages.low / averages.high - 1) * 100)
     : null;
-  return { low, high, percent };
+  return { low, high, percent, averages };
 }
 
 export function workoutCheckInTrends(workouts: readonly Workout[], now: Date) {

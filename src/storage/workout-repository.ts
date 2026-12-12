@@ -20,6 +20,7 @@ import {
   workingSetVolume,
   workoutCheckIn,
   type Workout,
+  type WorkoutCheckInSummary,
   type WorkoutLogGuard,
   type WorkoutCursor,
   type WorkoutDraft,
@@ -891,6 +892,22 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       workoutDetails(`SELECT ${sessionColumns}, s.training_day AS localTrainingDay FROM workout_sessions AS s
         WHERE s.completed_at BETWEEN ? AND ? AND s.light_day = 0`), from.toISOString(), through.toISOString(),
     ))),
+    listRatedWorkouts: (fromDay: string, through: Date) => queued(async (): Promise<WorkoutCheckInSummary[]> => {
+      const rows = await db.all<Omit<WorkoutCheckInSummary, 'sleepRating' | 'energyRating' | 'lightDay'> & {
+        sleepRating: number | null; energyRating: number | null; lightDay: number;
+      }>(`
+        SELECT s.id, s.completed_at AS completedAt, s.training_day AS localTrainingDay,
+          COALESCE(rd.routine_name, '') AS routineName, s.light_day AS lightDay,
+          s.sleep_rating AS sleepRating, s.energy_rating AS energyRating
+        FROM workout_sessions s LEFT JOIN workout_routine_details rd ON rd.session_id = s.id
+        WHERE s.training_day >= ? AND s.completed_at <= ?
+          AND (s.sleep_rating IS NOT NULL OR s.energy_rating IS NOT NULL)
+        ORDER BY s.completed_at DESC, s.id DESC
+      `, fromDay, through.toISOString());
+      return rows.map(({ sleepRating, energyRating, lightDay, ...workout }) => ({
+        ...workout, ...workoutCheckIn({ sleepRating, energyRating }), ...(lightDay ? { lightDay: true } : {}),
+      }));
+    }),
     listWorkouts: (options: PageOptions = {}) => queued(() => readWorkoutPage(options)),
     getLatestWorkout: () => queued(async () => (await readWorkoutPage({ limit: 1 })).workouts[0] ?? null),
     getWorkout: (id: string) => queued(() => findWorkout(id)),

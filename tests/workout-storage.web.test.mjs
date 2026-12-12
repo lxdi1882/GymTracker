@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { changeProfile, discardRoutine, loadProfile, addWorkoutSet, logTimedSet, removeDraftSet, loadWorkoutContext, deleteHistoryWorkout, updateHistoryWorkout, finishDraft, finishRankedWorkout, loadTrainingPlan, loadTrainingProfile, saveMuscleGoal, startRoutine, loadHistoryDay, loadHistoryMonth, loadHistoryWorkout, loadWorkoutLog, loadWorkoutPage, removeWorkoutSet } from '../src/workout-storage.web.ts';
-import { loadCheckInWorkouts, loadAppPreferences, saveAppPreferences, loadHistoryMonthOverview, loadLiftPerformance, loadLiftRecords, saveNamedMachine, loadWeeklyWorkouts, loadWorkingSetCounts, saveWeeklyWorkoutGoal } from '../src/workout-storage.web.ts';
+import { loadCheckInWorkouts, loadRatedWorkouts, loadAppPreferences, saveAppPreferences, loadHistoryMonthOverview, loadLiftPerformance, loadLiftRecords, saveNamedMachine, loadWeeklyWorkouts, loadWorkingSetCounts, saveWeeklyWorkoutGoal } from '../src/workout-storage.web.ts';
 import { isRestDay } from '../src/weekly-workouts.ts';
 import { deleteRoutine, saveRoutine } from '../src/workout-storage.web.ts';
 
@@ -337,6 +337,9 @@ test('web keeps optional ratings and Light Day across reads without changing the
   assert.deepEqual([saved.lightDay, saved.sleepRating, saved.energyRating], [true, undefined, 2]);
   const range = await loadCheckInWorkouts(new Date(Date.now() - 86_400_000), new Date());
   assert.deepEqual(range, []);
+  const [rated] = await loadRatedWorkouts('2000-01-01', new Date());
+  assert.equal(rated.id, saved.id);
+  assert.deepEqual([rated.energyRating, rated.lightDay], [2, true]);
   const regular = await startRoutine(routine);
   assert.deepEqual(regular.routine, routine);
   assert.deepEqual(regular.previous[exerciseId], []);

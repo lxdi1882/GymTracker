@@ -108,6 +108,10 @@ export async function loadCheckInWorkouts(from: Date, through: Date) {
   return (await getWorkoutRepository()).listCheckInWorkouts(from, through);
 }
 
+export async function loadRatedWorkouts(fromDay: string, through: Date) {
+  return (await getWorkoutRepository()).listRatedWorkouts(fromDay, through);
+}
+
 export async function loadHistoryWorkout(id: string) {
   return (await getWorkoutRepository()).getHistoryWorkout(id);
 }

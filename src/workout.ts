@@ -54,6 +54,7 @@ export type Workout = WorkoutCheckIn & {
   exercises: WorkoutExercise[];
 };
 
+export type WorkoutCheckInSummary = Pick<Workout, 'id' | 'completedAt' | 'localTrainingDay' | 'routineName' | 'lightDay' | keyof WorkoutCheckIn>;
 export type WorkoutCursor = Pick<Workout, 'id' | 'completedAt'>;
 export type WorkoutPage = { workouts: Workout[]; nextCursor: WorkoutCursor | null };
 

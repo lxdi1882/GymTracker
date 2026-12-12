@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { workoutCheckInRecap, workoutCheckInTrends } from '../src/workout-check-in.ts';
+import { checkInYearStart, monthlyCheckIns, workoutCheckInRecap, workoutCheckInTrends } from '../src/workout-check-in.ts';
 
 const now = new Date('2026-12-12T12:00:00Z');
 function workout(daysAgo, weightKg, ratings = {}, extras = []) {
@@ -25,6 +25,7 @@ test('check-in trends use prior comparable bests and keep independent groups', (
   ];
   const result = workoutCheckInTrends([baseline, ...low, ...high, ...excluded], now);
   assert.equal(result.sleep.percent, -10);
+  assert.deepEqual(result.sleep.averages, { low: 90, high: 100 });
   assert.equal(result.sleep.low.length, 5);
   assert.equal(result.sleep.high.length, 5);
   assert.equal(result.energy.low.length, 0);
@@ -40,4 +41,26 @@ test('recap describes an actual accomplishment and prioritizes a low rating over
   assert.match(workoutCheckInRecap({ ...result, highlights: [{ exerciseId: 'bench' }] }, name), /set a PR on bench press/);
   assert.match(workoutCheckInRecap({ ...result, hits: 0 }, name), /logged 9 working sets/);
   assert.equal(workoutCheckInRecap({ ...result, workout: workout(0, 50, { sleepRating: 3 }) }, name), undefined);
+});
+
+
+test('monthly check-ins use stored training days and independent denominators, including Light Days', () => {
+  const sessions = [
+    { id: 'same-day-1', completedAt: '2026-12-01T00:10:00Z', localTrainingDay: '2026-11-30', sleepRating: 1, lightDay: true },
+    { id: 'same-day-2', completedAt: '2026-12-01T00:05:00Z', localTrainingDay: '2026-11-30', sleepRating: 3, energyRating: 2 },
+    { id: 'high', completedAt: '2026-12-01T13:00:00Z', localTrainingDay: '2026-12-01', energyRating: 5 },
+    { id: 'unrated', completedAt: '2026-12-02T00:00:00Z', localTrainingDay: '2026-12-02' },
+    { id: 'old', completedAt: '2025-12-14T00:00:00Z', localTrainingDay: '2025-12-14', sleepRating: 1 },
+    { id: 'future', completedAt: '2026-12-13T00:00:00Z', localTrainingDay: '2026-12-13', sleepRating: 1 },
+  ];
+  assert.equal(checkInYearStart(now), '2026-01-01');
+  const months = monthlyCheckIns(sessions, now);
+  assert.equal(months.length, 12);
+  const [november, december] = months.slice(-2);
+  assert.equal(november.month, '2026-11');
+  assert.deepEqual(november.sleepRating, { total: 2, low: [sessions[0]], average: [sessions[1]], high: [] });
+  assert.deepEqual(november.energyRating, { total: 1, low: [sessions[1]], average: [], high: [] });
+  assert.deepEqual(december.sleepRating, { total: 0, low: [], average: [], high: [] });
+  assert.deepEqual(december.energyRating, { total: 1, low: [], average: [], high: [sessions[2]] });
+  assert.ok(months.slice(0, -2).every(({ sleepRating }) => sleepRating.total === 0));
 });

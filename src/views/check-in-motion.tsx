@@ -5,10 +5,11 @@ import { Animated, AppState, Easing, StyleSheet } from 'react-native';
 import { motion, nativeMotion, ReducedMotion } from '../motion';
 import { createThemedStyles, useTheme } from '../theme';
 
-export function CheckInEmblem({ icon, active = true, idle = false }: {
+export function CheckInEmblem({ icon, active = true, idle = false, accent = false }: {
   icon: 'weather-night' | 'lightning-bolt' | 'weather-night-partly-cloudy' | 'feather';
   active?: boolean;
   idle?: boolean;
+  accent?: boolean;
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
@@ -40,16 +41,17 @@ export function CheckInEmblem({ icon, active = true, idle = false }: {
   }, [active, drift, idle, reduced]);
 
   return (
-    <Animated.View aria-hidden style={[styles.emblem, { transform: [
+    <Animated.View aria-hidden style={[styles.emblem, accent && styles.accent, { transform: [
       { scale: arrival.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1] }) },
       { translateY: drift.interpolate({ inputRange: [0, 1], outputRange: [0, -3] }) },
       { rotate: drift.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '6deg'] }) },
     ] }]}>
-      <MaterialCommunityIcons name={icon} size={24} color={colors.onPrimaryContainer} />
+      <MaterialCommunityIcons name={icon} size={24} color={accent ? colors.onSecondaryContainer : colors.onPrimaryContainer} />
     </Animated.View>
   );
 }
 
 const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
+  accent: { backgroundColor: colors.secondaryContainer, borderRadius: 24 },
   emblem: { width: 44, height: 44, borderRadius: 16, backgroundColor: colors.primaryContainer, alignItems: 'center', justifyContent: 'center' },
 }));

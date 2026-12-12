@@ -1120,6 +1120,10 @@ test('a Light Day survives SQLite resume, keeps the template and is excluded fro
   assert.equal(saved.energyRating, undefined);
   assert.equal(saved.lightDay, true);
   assert.deepEqual(await reopened.listCheckInWorkouts(at(20), at(24)), []);
+  const [rated] = await reopened.listRatedWorkouts('2026-11-01', at(24));
+  assert.equal(rated.id, saved.id);
+  assert.equal(rated.localTrainingDay, '2026-11-22');
+  assert.deepEqual([rated.sleepRating, rated.lightDay], [2, true]);
 
   setNow(at(23));
   const regular = await store.startRoutine(routine);
