@@ -345,3 +345,32 @@ test('web keeps optional ratings and Light Day across reads without changing the
   assert.deepEqual(regular.previous[exerciseId], []);
   assert.equal(regular.plan[0].target.minReps, undefined);
 });
+
+test('the repeating week and weekly goals survive browser finishes and routine deletion', async (t) => {
+  const { saveWeeklyRoutine } = await import('../src/workout-storage.web.ts');
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value),
+  } });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+    else delete globalThis.localStorage;
+  });
+  const routine = { id: 'upper', name: 'Upper', lifts: [{ exerciseId: 'barbell-bench-press', setCount: 1 }] };
+  await saveRoutine(routine);
+  await saveWeeklyWorkoutGoal(5);
+  const schedule = ['upper', null, null, 'upper', null, null, null];
+  await saveWeeklyRoutine(schedule);
+  await assert.rejects(saveWeeklyRoutine(['bad', ...schedule.slice(1)]));
+  for (const finish of [finishDraft, finishRankedWorkout]) {
+    await startRoutine(routine);
+    await addWorkoutSet('barbell-bench-press', { weightKg: 50, reps: 5, routineSlot: 0 });
+    await finish();
+    assert.deepEqual((await loadWorkoutContext()).weeklyRoutine, schedule);
+    assert.equal((await loadWeeklyWorkouts()).nextGoal, 5);
+  }
+  await deleteRoutine('upper');
+  assert.deepEqual((await loadWorkoutContext()).weeklyRoutine, Array(7).fill(null));
+  assert.equal((await loadWorkoutLog()).workouts.length, 2);
+});

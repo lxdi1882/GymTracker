@@ -1,3 +1,4 @@
+import { validateWeek, weekSchedule, type WeeklyRoutine } from './weekly-routine.ts';
 import { withPendingSetInput, type PendingSetInput, type WorkoutResume } from './workout-resume.ts';
 import { normalizePreferences, type AppPreferences } from './app-preferences.ts';
 import { lightenRoutine, checkOpenRoutineSlot, checkRoutine, comparableRoutineHistory, recentWorkingSets, removeRoutineSlot, restoreRoutineSet, resolveRoutinePlan, sessionPlan, routineProfile, completedRoutineExercises, createUnplannedWorkout, swapRoutineExercise, upsertRoutine, type Routine, type RoutineSession, type WorkoutFinishOptions } from './routines.ts';
@@ -38,7 +39,7 @@ export async function saveNamedMachine(baseId: string, designation: string) {
 }
 
 type LegacyWorkout = Pick<Workout, 'id' | 'completedAt' | 'exercises'> & Partial<Workout> & { rank?: RankedDetail; routineId?: string; assessment?: SessionAssessment; localTrainingDay?: string };
-type BrowserLog = { draft: WorkoutExercise[]; workouts: LegacyWorkout[]; startedAt?: number; focus?: TrainingFocus; goals?: SavedGoals; weeklyWorkoutGoals?: WeeklyWorkoutGoals; routines?: Routine[]; activeRoutine?: RoutineSession; workoutResume?: WorkoutResume; profile?: Profile };
+type BrowserLog = { draft: WorkoutExercise[]; workouts: LegacyWorkout[]; startedAt?: number; focus?: TrainingFocus; goals?: SavedGoals; weeklyWorkoutGoals?: WeeklyWorkoutGoals; weeklyRoutine?: WeeklyRoutine; routines?: Routine[]; activeRoutine?: RoutineSession; workoutResume?: WorkoutResume; profile?: Profile };
 
 function readLog(): BrowserLog {
   const saved = localStorage.getItem(key);
@@ -169,7 +170,7 @@ function createFinishedWorkout({ draft, startedAt, focus, activeRoutine }: Brows
 export async function finishDraft() {
   const state = readLog();
   const workout = createFinishedWorkout(state, new Date());
-  writeLog({ profile: state.profile, goals: state.goals, routines: state.routines, draft: [], workouts: [workout, ...state.workouts] });
+  writeLog({ weeklyRoutine: state.weeklyRoutine, weeklyWorkoutGoals: state.weeklyWorkoutGoals, profile: state.profile, goals: state.goals, routines: state.routines, draft: [], workouts: [workout, ...state.workouts] });
   return workout;
 }
 
@@ -227,7 +228,8 @@ export async function finishRankedWorkout(options: WorkoutFinishOptions = {}): P
   const gains = muscleGoalGains(weeklyCoverageRows(workouts, now), weeklyCoverageRows([workout], now), normalizeMuscleGoals(state.goals ?? {}));
   const routines = options.updateRoutine && state.activeRoutine && !state.activeRoutine.unplanned && !state.activeRoutine.hasDeletedSet && !state.activeRoutine.lightDay
     ? upsertRoutine(state.routines ?? [], state.activeRoutine.routine) : state.routines;
-  writeLog({ profile: state.profile, goals: state.goals, routines, draft: [], workouts: [{ ...saved, assessment }, ...state.workouts] });
+  writeLog({ weeklyRoutine: state.weeklyRoutine, weeklyWorkoutGoals: state.weeklyWorkoutGoals, profile: state.profile, goals: state.goals, routines,
+    draft: [], workouts: [{ ...saved, assessment }, ...state.workouts] });
   return { ...assessment, workout, muscleGoalGains: gains };
 }
 
@@ -329,6 +331,7 @@ export async function savePendingWorkoutSet(exerciseId: string, slot: number, in
 export async function loadWorkoutContext() {
   const state = readLog();
   return { draft: state.draft, draftState: draftState(state), catalog: exerciseCatalog(), routines: state.routines ?? [], activeRoutine: state.activeRoutine ?? null,
+    weeklyRoutine: weekSchedule(state.weeklyRoutine, state.routines ?? []),
     workoutResume: state.workoutResume?.session === state.activeRoutine?.startedAt ? state.workoutResume ?? null : null };
 }
 
@@ -655,6 +658,13 @@ function routinePrevious(state: BrowserLog, routine: Routine, ids: string[]) {
   return previous;
 }
 
+export async function saveWeeklyRoutine(week: WeeklyRoutine) {
+  const state = readLog();
+  const weeklyRoutine = validateWeek(week, state.routines ?? []);
+  writeLog({ ...state, weeklyRoutine });
+  return weeklyRoutine;
+}
+
 export async function saveRoutine(routine: Routine) {
   checkRoutine(routine, routineExerciseIds());
   const state = readLog();
@@ -666,6 +676,7 @@ export async function saveRoutine(routine: Routine) {
 export async function deleteRoutine(id: string) {
   const state = readLog();
   state.routines = (state.routines ?? []).filter((routine) => routine.id !== id);
+  if (state.weeklyRoutine) state.weeklyRoutine = weekSchedule(state.weeklyRoutine, state.routines);
   writeLog(state);
   return state.routines;
 }

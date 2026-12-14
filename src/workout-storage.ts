@@ -1,3 +1,4 @@
+import type { WeeklyRoutine } from './weekly-routine';
 import type { PendingSetInput, WorkoutResume } from './workout-resume';
 import { openDatabaseAsync } from 'expo-sqlite';
 
@@ -190,6 +191,10 @@ export async function loadStrengthProgress() {
 
 export async function loadMuscleCareer() {
   return (await getWorkoutRepository()).getMuscleCareer();
+}
+
+export async function saveWeeklyRoutine(week: WeeklyRoutine) {
+  return (await getWorkoutRepository()).saveWeeklyRoutine(week);
 }
 
 export async function saveRoutine(routine: Routine) {

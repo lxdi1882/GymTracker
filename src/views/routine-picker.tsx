@@ -29,7 +29,9 @@ function durationLabel({ minMinutes, maxMinutes }: ReturnType<typeof estimateRou
   return `~${minMinutes}–${maxMinutes} min`;
 }
 
-export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, goals, profileSex, busy, onGenerated, onStart, onSave, onDelete, onEmpty, onClose }: {
+export function RoutinePicker({ scheduledRoutine, onPlanWeek, machinePicker, machineLoad, routines, catalog, goals, profileSex, busy, onGenerated, onStart, onSave, onDelete, onEmpty, onClose }: {
+  scheduledRoutine?: Routine;
+  onPlanWeek: () => void;
   machinePicker: MachinePicker;
   machineLoad: MachineLoadPreferences;
   routines: Routine[];
@@ -87,8 +89,8 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
   const draftEstimate = editing?.lifts.length && generatedMode ? estimateRoutineDuration(editing.lifts, generatedMode) : undefined;
   const draftCoverage = editing && generatedMode ? routineMuscleCoverage(selectedMuscles, editing.lifts, exercisesById) : undefined;
   const recommended = useMemo(() => goals && recommendRoutine(routines, exercisesById, goals), [goals, routines, exercisesById]);
-  const orderedRoutines = recommended
-    ? [recommended.routine, ...routines.filter(({ id }) => id !== recommended.routine.id)] : routines;
+  const first = scheduledRoutine ?? recommended?.routine;
+  const orderedRoutines = first ? [first, ...routines.filter(({ id }) => id !== first.id)] : routines;
   const coveredAreas = editing ? goalAreaNames(routineGoalMuscles(editing, exercisesById)
     .filter((muscle) => goals?.goals[muscle] !== 0)) : [];
   const groups = useMemo(() => groupExerciseMachines(catalog), [catalog]);
@@ -453,9 +455,11 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
             ) : (
               <>
                 {orderedRoutines.map((routine) => {
-                  const areas = recommended?.routine.id === routine.id ? goalAreaNames(recommended.muscles) : undefined;
+                  const scheduled = scheduledRoutine?.id === routine.id;
+                  const areas = !scheduledRoutine && recommended?.routine.id === routine.id ? goalAreaNames(recommended.muscles) : undefined;
                   return (
-                    <View key={routine.id} style={[styles.tile, areas && styles.recommended]}>
+                    <View key={routine.id} style={[styles.tile, (areas || scheduled) && styles.recommended]}>
+                      {scheduled && <Text accessibilityRole="header" style={styles.recommendationLabel}>Planned for today</Text>}
                       {areas && <Text accessibilityRole="header" style={styles.recommendationLabel}>Recommended</Text>}
                       <View style={styles.row}>
                         <MotionPressable accessibilityRole="button" accessibilityLabel={`Start ${routine.name}`} disabled={busy}
@@ -486,6 +490,11 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
                     </View>
                   );
                 })}
+                {routines.length > 0 && <MotionPressable accessibilityRole="button" disabled={busy}
+                  onPress={onPlanWeek} style={styles.secondary}>
+                  <MaterialCommunityIcons name="calendar-sync" color={colors.primary} size={22} />
+                  <Text style={styles.lift}>Weekly routine</Text>
+                </MotionPressable>}
                 <View style={styles.launchOptions}>
                   <MotionPressable accessibilityRole="button" style={[styles.secondary, pop && styles.create]}
                     disabled={busy} onPress={() => {

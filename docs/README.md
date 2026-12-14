@@ -20,6 +20,12 @@ The shell has three tabs: Home, History, and Profile. Workout, Muscle Split, Gra
 | Profile, theme, weight units, and settings | [profile-screen.tsx](../src/views/profile-screen.tsx), [settings-screen.tsx](../src/views/settings-screen.tsx), [training-profile.ts](../src/training-profile.ts), [app-preferences.ts](../src/app-preferences.ts), [UI/UX guide](ui-ux.md) |
 | Database, workout persistence, and migrations | [native storage facade](../src/workout-storage.ts), [SQLite repository](../src/storage/workout-repository.ts), [schema and migrations](../src/storage/schema.ts), [web storage](../src/workout-storage.web.ts) |
 
+## Weekly routine
+
+Open **Weekly routine** on Home or in the routine picker. Assign any saved day routine to one or more weekdays and leave the others as rest days. **Save week** repeats the schedule every Monday through Sunday in local time. Set every day to Rest to clear it. [Weekly routine](../src/views/weekly-routine.tsx) uses [stable routine IDs](../src/weekly-routine.ts), so renaming or editing a routine updates its scheduled days. Deleting a routine clears only its assignments.
+
+**Start workout** puts today's scheduled routine first. Other routines, Light Day and an empty workout remain available. An active draft always takes precedence. Planning does not change weekly goals or log a workout.
+
 ## Appearance and feedback
 
 Fresh installs use **Pop · System**, which follows the device’s light or dark mode. Select **Pop · Light** or **Pop · Dark** in **Profile → Settings → Appearance** to pin a mode. Existing explicit theme selections are preserved. [Theme styles](../src/theme.ts) supply the palette and display type. [The gym cat](../src/views/gym-cat.tsx) and [shared motion and illustration components](../src/views/rhythm.tsx) give Home, the workout screens and the recap their visual identity. The cat lifts on Home and dances during the recap. These animations are silent and pause when the app goes into the background. **Reduce motion** keeps both poses still.

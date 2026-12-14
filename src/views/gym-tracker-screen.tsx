@@ -1,3 +1,4 @@
+import { WeeklyRoutineSheet } from './weekly-routine';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { NavigationBar } from 'expo-navigation-bar';
 import { StatusBar } from 'expo-status-bar';
@@ -121,6 +122,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
     currentDay, currentWeek, weeklyWorkouts, weeklyWorkoutsFailed, retryWeeklyWorkouts, changeWeeklyWorkoutGoal,
     selectTab, openSettings, openWorkout, openHistory, openProgress, openGraphs, openGraphExercises, openBodyweightGraph, openCheckInGraph, openMuscleSplit, openMuscleGoals, removeSet, finishWorkout,
     retryWorkoutLog, retryProgress,
+    weeklyRoutine, scheduledRoutine, planningWeek, planWeek, saveWeek, closeWeek,
     routines, activeRoutine, workoutResume, routinePicker, beginRoutine, saveRoutineTemplate, addRoutineLift, swapRoutineLift, addNamedMachine, addRoutineSlot, removeRoutineSlot, logRoutineSlot, discardWorkout, setFeedback, canUndoRemove, undoRemoveSet,
     deleteRoutineTemplate, closeRoutinePicker, startEmptyWorkout, confirmRoutineGenerated, restDeadline, adjustRestTimer, skipRestTimer,
   } = useGymTrackerViewModel(app.preferences);
@@ -538,6 +540,9 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                           catalog={catalog}
                           historyRevision={historyRevision}
                           workoutHeatmapFullColorSets={workoutHeatmapFullColorSets}
+                          onPlanWeek={planWeek}
+                          weeklyRoutine={weeklyRoutine}
+                          scheduledRoutine={scheduledRoutine}
                           onWorkout={openWorkout}
                           onHistory={openHistory}
                           onGraphs={openGraphs}
@@ -658,10 +663,12 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
             onClose={() => setRestTimerSheet(undefined)} />
         )}
         {routinePicker && (
-          <RoutinePicker machinePicker={machinePicker} machineLoad={machineLoad} routines={routines} catalog={catalog} goals={routineGoals} busy={busy} onStart={beginRoutine}
+          <RoutinePicker scheduledRoutine={scheduledRoutine} onPlanWeek={planWeek} machinePicker={machinePicker} machineLoad={machineLoad} routines={routines} catalog={catalog} goals={routineGoals} busy={busy} onStart={beginRoutine}
             profileSex={profile?.comparison?.sex} onGenerated={confirmRoutineGenerated}
             onSave={saveRoutineTemplate} onDelete={deleteRoutineTemplate} onEmpty={startEmptyWorkout} onClose={closeRoutinePicker} />
         )}
+        {planningWeek && <WeeklyRoutineSheet week={weeklyRoutine} routines={routines} busy={busy} onSave={saveWeek}
+          onClose={closeWeek} onCreate={!activeRoutine && !draft.length ? () => { closeWeek(); openWorkout(); } : undefined} />}
         {showWorkout && workoutExit === 'save' && (
           <WorkoutFinishSheet busy={busy} canUpdate={routineChanged} onSave={finishWorkout}
             onClose={() => setWorkoutExit(undefined)} />

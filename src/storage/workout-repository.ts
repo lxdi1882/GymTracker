@@ -1,3 +1,4 @@
+import { validateWeek, weekSchedule, type WeeklyRoutine } from '../weekly-routine.ts';
 import { withPendingSetInput, type PendingSetInput, type WorkoutResume } from '../workout-resume.ts';
 import { normalizePreferences, type AppPreferences } from '../app-preferences.ts';
 import { lightenRoutine, checkOpenRoutineSlot, checkRoutine, comparableRoutineHistory, recentWorkingSets, removeRoutineSlot, restoreRoutineSet, resolveRoutinePlan, sessionPlan, routineProfile, completedRoutineExercises, createUnplannedWorkout, swapRoutineExercise, upsertRoutine, type Routine, type RoutineSession, type WorkoutFinishOptions } from '../routines.ts';
@@ -432,9 +433,10 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
 
   return {
     loadWorkoutContext: () => queued(async () => {
-      const row = await db.first<Omit<DraftRow, 'id'> & { routines: string; activeRoutine: string }>(`
+      const row = await db.first<Omit<DraftRow, 'id'> & { routines: string; activeRoutine: string; weeklyRoutine: string }>(`
         SELECT COALESCE(d.exercises, '[]') AS exercises,
           COALESCE(d.elapsed_before_ms, 0) AS elapsedBeforeMs, d.running_since_ms AS runningSinceMs,
+          COALESCE((SELECT value FROM settings WHERE key = 'weekly_routine'), '[]') AS weeklyRoutine,
           COALESCE((SELECT value FROM settings WHERE key = 'routines'), '[]') AS routines,
           COALESCE((SELECT value FROM settings WHERE key = 'active_routine'), 'null') AS activeRoutine
         FROM (SELECT 1) singleton LEFT JOIN draft_workout d ON d.slot = 1
@@ -445,6 +447,7 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       const activeRoutine: RoutineSession | null = JSON.parse(row.activeRoutine);
       const resume: WorkoutResume | null = activeRoutine ? JSON.parse(await readTrainingSetting('workout_resume') ?? 'null') : null;
       return { draft: draftState.exercises, draftState, catalog: await listCatalog(), routines, activeRoutine,
+        weeklyRoutine: weekSchedule(JSON.parse(row.weeklyRoutine), routines),
         workoutResume: resume?.session === activeRoutine?.startedAt ? resume : null };
     }),
 
@@ -464,6 +467,12 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
         await writeTrainingSetting('workout_resume', withPendingSetInput(resume, guard.session, `${exerciseId}:${slot}`, input));
       })),
 
+    saveWeeklyRoutine: (week: WeeklyRoutine) => queued(() => inTransaction(db, async () => {
+      const schedule = validateWeek(week, await readRoutines());
+      await writeTrainingSetting('weekly_routine', schedule);
+      return schedule;
+    })),
+
     saveRoutine: (routine: Routine) => queued(() => inTransaction(db, async () => {
       await validateRoutine(routine);
       const routines = upsertRoutine(await readRoutines(), routine);
@@ -473,6 +482,8 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
 
     deleteRoutine: (id: string) => queued(() => inTransaction(db, async () => {
       const routines = (await readRoutines()).filter((routine) => routine.id !== id);
+      const week = await readTrainingSetting('weekly_routine');
+      if (week) await writeTrainingSetting('weekly_routine', weekSchedule(JSON.parse(week), routines));
       await writeTrainingSetting('routines', routines);
       return routines;
     })),

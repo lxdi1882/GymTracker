@@ -22,7 +22,7 @@ const longDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 's
 const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 const ranges = [{ value: 'week', label: 'This week' }, { value: 'today', label: 'Today' }] as const;
 
-export function TrainingHome({ visible, today, profile, trainingLevel, weeklyWorkouts, draft, recap, progressFailed,
+export function TrainingHome({ onPlanWeek, scheduledRoutine, weeklyRoutine, visible, today, profile, trainingLevel, weeklyWorkouts, draft, recap, progressFailed,
   catalog, onProfile, onWorkout, onHistory, onRetry, onProfileChange, trainingPlan, trainingPlanFailed,
   onGraphs, onMuscleGoals, onMuscleSplit, historyRevision, workoutHeatmapFullColorSets, getScrollView }: HomeProps) {
   const { colors } = useTheme();
@@ -128,6 +128,18 @@ export function TrainingHome({ visible, today, profile, trainingLevel, weeklyWor
               </View>
             ))}
           </View> : <Text style={detail}>{progressFailed ? 'Couldn’t load weekly stats.' : 'Loading…'}</Text>}
+        </MotionPressable>
+
+        <MotionPressable accessibilityRole="button" accessibilityLabel="Weekly routine" onPress={onPlanWeek}
+          style={[s.line, { backgroundColor: colors.primaryContainer, borderRadius: 24, padding: 16 }]}>
+          <Icon name="calendar-sync" size={24} color={colors.onPrimaryContainer} />
+          <View style={[s.flex, { marginHorizontal: 8 }]}>
+            <Text style={[s.entryTitle, { color: colors.onPrimaryContainer }]}>Weekly routine</Text>
+            <Text style={[s.label, { color: colors.onPrimaryContainer }]}>
+              {scheduledRoutine ? 'Today · ' + scheduledRoutine.name : weeklyRoutine.some(Boolean) ? 'Rest today' : 'Plan your week'}
+            </Text>
+          </View>
+          <Icon name="chevron-right" size={22} color={colors.onPrimaryContainer} />
         </MotionPressable>
 
         <View style={s.journal}>

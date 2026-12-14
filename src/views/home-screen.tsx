@@ -1,3 +1,5 @@
+import type { Routine } from '../routines';
+import type { WeeklyRoutine } from '../weekly-routine';
 import { TrainingHome } from './training-home';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { isLoaded, loadAsync } from 'expo-font';
@@ -57,6 +59,9 @@ export type HomeProps = {
   historyRevision: number;
   workoutHeatmapFullColorSets: WorkoutHeatmapFullColorSets;
   onWorkout: () => void;
+  onPlanWeek: () => void;
+  weeklyRoutine: WeeklyRoutine;
+  scheduledRoutine?: Routine;
   onHistory: (day: string) => void;
   onGraphs: () => void;
   onMuscleGoals: () => void;
@@ -69,7 +74,7 @@ export function HomeScreen(props: HomeProps) {
   return useTheme().pop ? <TrainingHome {...props} /> : <ClassicHome {...props} />;
 }
 
-function ClassicHome({ visible, today, draft, profile, trainingLevel, weeklyWorkouts, onProfile, onProfileChange, trainingPlan, trainingPlanFailed, recap, progressFailed, catalog, historyRevision, workoutHeatmapFullColorSets, onWorkout, onHistory, onGraphs, onMuscleGoals, onMuscleSplit, onRetry, getScrollView }: HomeProps) {
+function ClassicHome({ onPlanWeek, weeklyRoutine, scheduledRoutine, visible, today, draft, profile, trainingLevel, weeklyWorkouts, onProfile, onProfileChange, trainingPlan, trainingPlanFailed, recap, progressFailed, catalog, historyRevision, workoutHeatmapFullColorSets, onWorkout, onHistory, onGraphs, onMuscleGoals, onMuscleSplit, onRetry, getScrollView }: HomeProps) {
   const theme = useTheme();
   const { colors } = theme;
   const newspaper = theme === themes['training-times'];
@@ -231,6 +236,9 @@ function ClassicHome({ visible, today, draft, profile, trainingLevel, weeklyWork
           )}
         </MotionPressable>
       </Reveal>
+
+      <HomeShortcut icon="calendar-sync" title="Weekly routine" onPress={onPlanWeek}
+        description={scheduledRoutine?.name ?? (weeklyRoutine.some(Boolean) ? 'Rest today' : 'Plan your week')} />
 
       <View style={[styles.lastWorkout, styles.weekSummary, newspaper && styles.printColumn, comic && styles.comicPanel]}>
         <Text accessibilityRole="header" style={[styles.sectionTitle, newspaper && styles.kicker, comic && styles.comicHeading,

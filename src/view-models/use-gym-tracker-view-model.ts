@@ -1,3 +1,4 @@
+import { weekSchedule, weekdayIndex, type WeeklyRoutine } from '../weekly-routine';
 import type { WorkoutResume } from '../workout-resume';
 import { AndroidHaptics, ImpactFeedbackStyle, impactAsync, performAndroidHapticsAsync } from 'expo-haptics';
 import { AppState, Platform } from 'react-native';
@@ -14,7 +15,7 @@ import { workoutWeek, type WeeklyWorkouts } from '../weekly-workouts';
 import { emptyWorkoutDraft, lastTimedSet, type WorkoutDraft, type WorkoutSet } from '../workout';
 import { readWorkoutNotificationTimer, subscribeToNotificationUpdates, type RestTimer } from '../workout-notifications';
 import {
-  deleteRoutine, discardRoutine, saveNamedMachine, saveRoutine, startRoutine, startUnplannedWorkout, swapActiveRoutineExercise, updateActiveRoutine, finishRankedWorkout, logTimedSet, loadTrainingProfile, loadProfile, changeProfile, loadHomeTrainingHistory, loadWeeklyProgress, loadTrainingPlan, loadWorkoutContext, removeDraftSet, removeDraftSlot, restoreDraftSet, saveMuscleGoal, loadWeeklyWorkouts, saveWeeklyWorkoutGoal,
+  saveWeeklyRoutine, deleteRoutine, discardRoutine, saveNamedMachine, saveRoutine, startRoutine, startUnplannedWorkout, swapActiveRoutineExercise, updateActiveRoutine, finishRankedWorkout, logTimedSet, loadTrainingProfile, loadProfile, changeProfile, loadHomeTrainingHistory, loadWeeklyProgress, loadTrainingPlan, loadWorkoutContext, removeDraftSet, removeDraftSlot, restoreDraftSet, saveMuscleGoal, loadWeeklyWorkouts, saveWeeklyWorkoutGoal,
 } from '../workout-storage';
 
 
@@ -61,6 +62,8 @@ export function useGymTrackerViewModel(restTimerPreferences: RestTimerPreference
   const [trainingPlan, setTrainingPlan] = useState<PlanContext>();
   const [trainingPlanFailed, setTrainingPlanFailed] = useState(false);
   const [trainingPlanAttempt, setTrainingPlanAttempt] = useState(0);
+  const [weeklyRoutine, setWeeklyRoutine] = useState<WeeklyRoutine>(() => weekSchedule(null, []));
+  const [planningWeek, setPlanningWeek] = useState(false);
   const [routines, setRoutines] = useState<Routine[]>([]);
   const [workoutResume, setWorkoutResume] = useState<WorkoutResume | null>(null);
   const [activeRoutine, setActiveRoutine] = useState<RoutineSession | null>(null);
@@ -189,6 +192,7 @@ export function useGymTrackerViewModel(restTimerPreferences: RestTimerPreference
   function applyWorkoutContext(log: Awaited<ReturnType<typeof loadWorkoutContext>>) {
     setDraftState(log.draftState);
     setRoutines(log.routines);
+    setWeeklyRoutine(log.weeklyRoutine);
     setActiveRoutine(log.activeRoutine);
     setWorkoutResume(log.workoutResume);
     setCatalog(log.catalog);
@@ -280,12 +284,23 @@ export function useGymTrackerViewModel(restTimerPreferences: RestTimerPreference
     }, 'Couldn’t start that routine. Try again.');
   }
 
+  function saveWeek(week: WeeklyRoutine) {
+    return run(async () => {
+      setWeeklyRoutine(await saveWeeklyRoutine(week));
+      setPlanningWeek(false);
+    }, 'Couldn’t save the weekly routine.');
+  }
+
   function saveRoutineTemplate(routine: Routine) {
     return run(async () => { setRoutines(await saveRoutine(routine)); }, 'Couldn’t save the routine. Check its name and exercises.');
   }
 
   function deleteRoutineTemplate(id: string) {
-    return run(async () => { setRoutines(await deleteRoutine(id)); }, 'Couldn’t delete the routine. Try again.');
+    return run(async () => {
+      const remaining = await deleteRoutine(id);
+      setRoutines(remaining);
+      setWeeklyRoutine(week => weekSchedule(week, remaining));
+    }, 'Couldn’t delete the routine. Try again.');
   }
 
   function addRoutineLift(exerciseId: string) {
@@ -458,6 +473,9 @@ export function useGymTrackerViewModel(restTimerPreferences: RestTimerPreference
     }, totalSets, recap,
     draftSummary: activeRoutine ? { name: activeRoutine.routine.name, setCount: totalSets }
       : draft.length ? { name: exerciseName(draft[draft.length - 1].exerciseId, catalog), setCount: totalSets } : null,
+    weeklyRoutine, planningWeek, saveWeek, closeWeek: () => setPlanningWeek(false),
+    planWeek: () => setPlanningWeek(true),
+    scheduledRoutine: routines.find(routine => routine.id === weeklyRoutine[weekdayIndex(dateForDay(currentDay))]),
     routines, activeRoutine, workoutResume, routinePicker, beginRoutine, saveRoutineTemplate, addRoutineLift, swapRoutineLift, addNamedMachine, addRoutineSlot, removeRoutineSlot, logRoutineSlot, discardWorkout,
     setFeedback: activeRoutine && setFeedback?.session === activeRoutine.startedAt ? setFeedback : undefined,
     canUndoRemove: !!activeRoutine && removedSet?.session === activeRoutine.startedAt, undoRemoveSet,

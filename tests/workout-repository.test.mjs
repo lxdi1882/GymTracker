@@ -1138,3 +1138,30 @@ test('a Light Day survives SQLite resume, keeps the template and is excluded fro
   assert.deepEqual([recent.sleepRating, recent.energyRating, recent.lightDay], [4, 5, undefined]);
   assert.deepEqual((await store.loadWorkoutContext()).routines, [routine]);
 });
+
+test('the weekly program repeats by weekday and references saved routines across restarts', async (t) => {
+  const { store, sql } = await sandbox(t);
+  const { weekdayIndex } = await import('../src/weekly-routine.ts');
+  const upper = { id: 'upper', name: 'Upper', lifts: [{ exerciseId: 'barbell-bench-press', setCount: 1 }] };
+  const lower = { id: 'lower', name: 'Lower', lifts: [{ exerciseId: squat, setCount: 1 }] };
+  await store.saveRoutine(upper);
+  await store.saveRoutine(lower);
+  const week = ['upper', 'lower', null, 'upper', 'lower', null, null];
+  await store.saveWeeklyRoutine(week);
+  await store.saveRoutine({ ...upper, name: 'Push' });
+  const reopened = await createWorkoutRepository(sql);
+  const context = await reopened.loadWorkoutContext();
+  assert.deepEqual(context.weeklyRoutine, week);
+  assert.equal(context.routines.find(item => item.id === week[0]).name, 'Push');
+  for (const day of [21, 28, 35]) assert.equal(week[weekdayIndex(new Date(2026, 11, day))], 'upper');
+  assert.equal(weekdayIndex(new Date(2026, 11, 27)), 6);
+  await assert.rejects(reopened.saveWeeklyRoutine(['missing', ...week.slice(1)]));
+  await assert.rejects(reopened.saveWeeklyRoutine([]));
+  await reopened.startRoutine(lower);
+  await reopened.addSet(squat, { ...set(50), routineSlot: 0 });
+  await reopened.deleteRoutine('upper');
+  const remaining = [null, 'lower', null, null, 'lower', null, null];
+  assert.deepEqual((await reopened.loadWorkoutContext()).weeklyRoutine, remaining);
+  await reopened.finishRankedWorkout();
+  assert.deepEqual((await reopened.loadWorkoutContext()).weeklyRoutine, remaining);
+});
