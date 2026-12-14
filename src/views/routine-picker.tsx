@@ -43,7 +43,7 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
   onEmpty: () => void;
   onClose: () => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, pop } = useTheme();
   const styles = useStyles();
   const unit = useWeightUnit();
   const [lightPreview, setLightPreview] = useState<Routine>();
@@ -259,7 +259,7 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
   }
 
   return (
-    <MotionSheet expanded fullScreen={fullScreen} busy={busy} onClose={onClose}
+    <MotionSheet expanded maxHeight={pop && !fullScreen && routines.length === 0 ? 284 : undefined} fullScreen={fullScreen} busy={busy} onClose={onClose}
       onBack={fullScreen ? goBack : undefined}>
       {(dismiss) => swapping ? (
         <ExercisePickerContent fullScreen key={swapping.id} catalog={catalog} excluded={used} swapping={swapping}
@@ -482,7 +482,7 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
                     </View>
                   );
                 })}
-                <MotionPressable accessibilityRole="button" style={styles.secondary}
+                <MotionPressable accessibilityRole="button" style={[styles.secondary, pop && styles.create]}
                   disabled={busy} onPress={() => {
                     setSelectedMuscles(new Set());
                     setBodySide('Front');
@@ -491,10 +491,13 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
                     setChoosingMuscles(true);
                     setError('');
                   }}>
+                  {pop && <MaterialCommunityIcons name="playlist-plus" color={colors.onSurface} size={26} accessible={false} />}
                   <Text style={styles.lift}>New routine</Text>
                 </MotionPressable>
-                <MotionPressable accessibilityRole="button" disabled={busy} onPress={() => dismiss(onEmpty)} style={styles.secondary}>
-                  <Text style={styles.label}>Start empty workout</Text>
+                <MotionPressable accessibilityRole="button" disabled={busy} onPress={() => dismiss(onEmpty)}
+                  style={[styles.secondary, pop && styles.empty]}>
+                  {pop && <MaterialCommunityIcons name="dumbbell" color={colors.onSurface} size={26} accessible={false} />}
+                  <Text style={pop ? styles.lift : styles.label}>Start empty workout</Text>
                 </MotionPressable>
               </>
             )}
@@ -550,7 +553,7 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
   );
 }
 
-const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
+const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.create({
   sheet: { flex: 1, paddingHorizontal: 16, paddingVertical: 10, gap: 10 },
   fullPage: { width: '100%', maxWidth: 680, alignSelf: 'center' },
   pageHeading: { flexDirection: 'row-reverse', justifyContent: 'flex-end' },
@@ -562,15 +565,17 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   targetsToggle: { minHeight: 48, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   targetList: { gap: 8, paddingBottom: 8 },
   targetField: { flex: 1, gap: 3 },
-  title: { color: colors.onSurface, fontSize: 25, fontWeight: '900', flexShrink: 1 },
+  title: { color: colors.onSurface, fontSize: 25, fontWeight: '900', flexShrink: 1, ...display },
   icon: { width: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 20 },
   deleteIcon: { width: 48, minHeight: 48 },
   list: { gap: 8, paddingBottom: 12 },
+  create: { flexDirection: 'row', minHeight: 72, gap: 10, backgroundColor: colors.primaryContainer },
+  empty: { flexDirection: 'row', minHeight: 72, gap: 10, backgroundColor: colors.secondaryContainer },
   listHeader: { gap: 8 },
   lightSheet: { paddingHorizontal: 16, paddingVertical: 10, gap: 10 },
   lightScroll: { flexGrow: 0, flexShrink: 1 },
   lightPreview: { borderRadius: 28, backgroundColor: colors.secondaryContainer, alignItems: 'center', padding: 18, gap: 8 },
-  lightCount: { color: colors.onSecondaryContainer, fontSize: 36, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  lightCount: { color: colors.onSecondaryContainer, fontSize: 36, fontWeight: '900', fontVariant: ['tabular-nums'], ...display },
   lightAction: { minHeight: 48, alignSelf: 'flex-start', alignItems: 'center', flexDirection: 'row', gap: 7, paddingHorizontal: 12 },
   lightConfirm: { minHeight: 48, justifyContent: 'center', alignItems: 'center', borderRadius: 24, backgroundColor: colors.primary },
   lightConfirmText: { color: colors.onPrimary, fontWeight: '800', fontSize: 15 },
@@ -581,7 +586,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   option: { minHeight: 56, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.outlineVariant, paddingEnd: 8 },
   addOption: { flex: 1, minHeight: 56, alignSelf: 'stretch', paddingStart: 4 },
   start: { flex: 1, minHeight: 54, justifyContent: 'center', gap: 3 },
-  lift: { color: colors.onSurface, fontSize: 16, fontWeight: '800', flexShrink: 1 },
+  lift: { color: colors.onSurface, fontSize: 16, fontWeight: '800', flexShrink: 1, ...display },
   label: { color: colors.onSurfaceVariant, fontSize: 14, fontWeight: '600' },
   input: { minHeight: 48, backgroundColor: colors.surfaceHigh, color: colors.onSurface, paddingHorizontal: 12, fontSize: 16 },
   secondary: { minHeight: 48, justifyContent: 'center', alignItems: 'center', borderRadius: 24, backgroundColor: colors.surfaceHigh },

@@ -99,9 +99,11 @@ const dark: Palette = {
 
 export const newspaperSerif = Platform.select({ ios: 'Georgia', android: 'serif', default: 'Georgia, serif' });
 
-function makeTheme(colors: Palette, customDepth?: { raised: string; compact: string; recessed?: string }) {
+function makeTheme(colors: Palette, customDepth?: { raised: string; compact: string; recessed?: string }, pop = false) {
   return {
     colors,
+    pop,
+    display: pop ? { fontFamily: 'OutfitBold', fontWeight: 'normal' as const } : {},
     depth: {
       raised: customDepth?.raised ?? `5px 5px 12px ${colors.shadow}, -5px -5px 12px ${colors.highlight}`,
       compact: customDepth?.compact ?? `3px 3px 7px ${colors.shadow}, -3px -3px 7px ${colors.highlight}`,
@@ -179,7 +181,28 @@ const everforest = makeDarkPreset({
   highlight: '#DAE7C93A',
 });
 
+const flat = { raised: 'none', compact: 'none', recessed: 'none' };
 export const themes = {
+  'pop-light': makeTheme({
+    ...light,
+    surface: '#FFF9EE', surfaceContainer: '#FFFFFF', surfaceHigh: '#F4EFE6', navigationSurface: '#22212C',
+    onSurface: '#24212D', onSurfaceVariant: '#5F5864', outline: '#82798A', outlineVariant: '#DED6CD',
+    primary: '#5843AB', onPrimary: '#FFFFFF', primaryContainer: '#E3DCFF', onPrimaryContainer: '#362467',
+    secondaryContainer: '#BFECDC', onSecondaryContainer: '#114D42',
+    tertiaryContainer: '#FFD09A', onTertiaryContainer: '#502905',
+    chartSurface: '#D7D1FF', chartInk: '#241B44', chartLine: '#4B367E', chartAccent: '#9D3150', chartGrid: '#ADA1DC',
+    error: '#AC2546', scrim: '#231D3C66',
+  }, flat, true),
+  'pop-dark': makeTheme({
+    ...dark,
+    surface: '#181721', surfaceContainer: '#262532', surfaceHigh: '#343342', navigationSurface: '#080810',
+    onSurface: '#FFF9F1', onSurfaceVariant: '#D3CBDB', outline: '#A098B0', outlineVariant: '#494558',
+    primary: '#C3B7FF', onPrimary: '#20143F', primaryContainer: '#493C74', onPrimaryContainer: '#F3ECFF',
+    secondaryContainer: '#164F4A', onSecondaryContainer: '#B9FFEB',
+    tertiaryContainer: '#65391E', onTertiaryContainer: '#FFE0B2',
+    chartSurface: '#38325B', chartInk: '#FFF9F1', chartLine: '#DCD4FF', chartAccent: '#FFADB8', chartGrid: '#695F92',
+    error: '#FF99A6', scrim: '#080710A6',
+  }, flat, true),
   light: makeTheme(light),
   dark: makeTheme(dark, {
     raised: 'inset 1px 2px 2px #C1CCFA30, 1px 2px 3px #080B14B3, 6px 8px 14px #080B14A6',
@@ -583,7 +606,8 @@ export function isNeumorphicTheme(theme: Theme) {
 }
 
 export function resolveTheme(choice: ThemeChoice, system: 'light' | 'dark' | null | undefined) {
-  return themes[choice === 'system' ? system ?? 'light' : choice];
+  if (choice === 'system') return system === 'dark' ? themes['pop-dark'] : themes['pop-light'];
+  return themes[choice];
 }
 
 export const ThemeContext = createContext(themes.light);

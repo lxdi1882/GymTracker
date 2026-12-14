@@ -48,6 +48,7 @@ import { RoutinePicker } from './routine-picker';
 import { RoutineKeypad, RoutineWorkout, useRoutineSetInput } from './routine-workout';
 import { WorkoutDiscardSheet, WorkoutFinishSheet } from './workout-finish-sheet';
 import { RestTimerSheet, SessionLogSheet, WorkoutTimers } from './session-clock';
+import { AppSounds, useAppSound } from '../app-sounds';
 import { SessionResults } from './rank-results';
 import { completedRoutineSlots, plannedExerciseIds } from '../routines';
 import { createThemedStyles, newspaperSerif, resolveTheme, ThemeContext, themes, useTheme } from '../theme';
@@ -96,7 +97,9 @@ export function GymTrackerScreen() {
     <ThemeContext.Provider value={resolveTheme(theme, systemTheme)}>
       <WeightUnitContext.Provider value={weightUnit}>
         <SafeAreaProvider>
-          <GymTrackerContent app={app} />
+          <AppSounds muted={!app.ready || !!app.preferences.muteSounds}>
+            <GymTrackerContent app={app} />
+          </AppSounds>
         </SafeAreaProvider>
       </WeightUnitContext.Provider>
     </ThemeContext.Provider>
@@ -106,6 +109,7 @@ export function GymTrackerScreen() {
 function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> }) {
   const theme = useTheme();
   const { colors } = theme;
+  const play = useAppSound();
   const isPaper = theme === themes.paper;
   const isNewspaper = theme === themes['training-times'];
   const styles = useStyles();
@@ -265,13 +269,14 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
     setWorkoutExit(undefined);
     setShowLog(false);
     setRestTimerSheet(undefined);
+    if (!sessionResult) play('step');
     if (reduceMotion) {
       screenOffset.setValue(0);
       screenOpacity.setValue(1);
       return;
     }
 
-    screenOffset.setValue(direction * 19);
+    screenOffset.setValue(direction * 26);
     screenOpacity.setValue(0.68);
     const transition = Animated.parallel([
       Animated.spring(screenOffset, { toValue: 0, ...motion.spatial, useNativeDriver: nativeMotion, isInteraction: false }),
@@ -281,7 +286,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
     ]);
     transition.start();
     return () => transition.stop();
-  }, [activeRoute.key, tab, routes.length, reduceMotion, screenOffset, screenOpacity, editor.close]);
+  }, [activeRoute.key, tab, routes.length, reduceMotion, screenOffset, screenOpacity, editor.close, play, sessionResult]);
 
   useLayoutEffect(() => {
     if (!reduceMotion) return;
@@ -378,7 +383,10 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.layout}>
           <View style={styles.shell}>
             {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-            <Animated.View style={[styles.layout, { opacity: screenOpacity, transform: [{ translateX: screenOffset }] }]}>
+            <Animated.View style={[styles.layout, { opacity: screenOpacity, transform: [
+              { translateX: screenOffset },
+              { scale: screenOpacity.interpolate({ inputRange: [0.68, 1], outputRange: [0.977, 1] }) },
+            ] }]}>
               {routes.map((route, index) => {
                 const visible = route.key === activeRoute.key;
                 const parentTab = routes[index - 1]?.tab;
@@ -687,7 +695,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
   );
 }
 
-const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
+const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.surface },
   layout: { flex: 1 },
   shell: { flex: 1, width: '100%', maxWidth: shellMaxWidth, alignSelf: 'center' },
@@ -703,7 +711,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
     backgroundColor: colors.surfaceHigh, boxShadow: depth.recessed },
   compactTopBar: { gap: 4 },
   compactTitle: { fontSize: 20 },
-  appTitle: { minWidth: 0, flexShrink: 1, color: colors.onSurface, fontSize: 22, fontWeight: '700' },
+  appTitle: { minWidth: 0, flexShrink: 1, color: colors.onSurface, fontSize: 22, fontWeight: '700', ...display },
   serifTitle: { fontFamily: newspaperSerif },
   content: { gap: 16, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 24 },
   workoutHeader: { paddingHorizontal: 12, paddingBottom: 8, gap: 3, backgroundColor: colors.surface,
@@ -732,7 +740,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
     backgroundColor: colors.primary,
     boxShadow: depth.compact,
   },
-  actionText: { color: colors.onPrimary, fontSize: 16, fontWeight: '800', flexShrink: 1 },
+  actionText: { color: colors.onPrimary, fontSize: 16, fontWeight: '800', flexShrink: 1, ...display },
   disabled: { opacity: 0.5 },
   error: { color: colors.error, fontSize: 16, marginHorizontal: 20, marginBottom: 8 },
 

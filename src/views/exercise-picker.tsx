@@ -146,12 +146,12 @@ export function ExercisePickerContent({ selected, catalog, excluded, swapping, m
   );
 }
 
-const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
+const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.create({
   content: { flex: 1, gap: 12, paddingHorizontal: 20, paddingTop: 12 },
   fullPage: { width: '100%', maxWidth: 680, alignSelf: 'center', paddingHorizontal: 16, paddingVertical: 10 },
   heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   pageHeading: { flexDirection: 'row-reverse', justifyContent: 'flex-end' },
-  title: { color: colors.onSurface, fontSize: 24, fontWeight: '700', flexShrink: 1 },
+  title: { color: colors.onSurface, fontSize: 24, fontWeight: '700', flexShrink: 1, ...display },
   close: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 24, backgroundColor: colors.surfaceContainer, boxShadow: depth.compact },
   search: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, backgroundColor: colors.surfaceHigh, borderRadius: 26, boxShadow: depth.recessed, borderWidth: 1, borderColor: colors.outline },
   searchInput: { flex: 1, paddingVertical: 10, color: colors.onSurface, fontSize: 16 },

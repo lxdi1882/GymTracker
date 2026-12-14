@@ -19,7 +19,7 @@ export function BottomNavigation({ current, disabled, reduceMotion, onSelect }: 
   reduceMotion: boolean;
   onSelect: (destination: NavigationTab) => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, pop } = useTheme();
   const styles = useStyles();
   const index = destinations.findIndex(({ id }) => id === current);
   const position = useRef(new Animated.Value(index)).current;
@@ -44,24 +44,24 @@ export function BottomNavigation({ current, disabled, reduceMotion, onSelect }: 
   }, [index, position, reduceMotion]);
 
   return (
-    <SafeAreaView edges={['bottom']} style={styles.bar}>
+    <SafeAreaView edges={['bottom']} style={pop ? styles.popBar : styles.bar}>
       <View
         accessibilityRole="tablist"
-        style={styles.destinations}
+        style={[styles.destinations, pop && styles.dock]}
         onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       >
         {itemWidth > 0 && (
           <Animated.View
             pointerEvents="none"
             style={[
-              styles.indicatorSlot,
+              styles.indicatorSlot, pop && { top: 5 },
               { width: itemWidth, transform: [{ translateX: Animated.multiply(position, travel) }] },
             ]}
           >
-            <View style={styles.indicator} />
+            <View style={[styles.indicator, pop && styles.bubble]} />
           </Animated.View>
         )}
-        {destinations.map(({ id, icon, activeIcon, label }) => {
+        {destinations.map(({ id, icon, activeIcon, label }, i) => {
           const selected = current === id;
           return (
             <MotionPressable
@@ -73,14 +73,19 @@ export function BottomNavigation({ current, disabled, reduceMotion, onSelect }: 
               onPress={() => onSelect(id)}
               style={[styles.tab]}
             >
-              <View style={styles.icon}>
+              <Animated.View style={[styles.icon, pop && !reduceMotion && {
+                transform: [{ scale: position.interpolate({
+                  inputRange: [i - 1, i - 0.24, i, i + 0.24, i + 1],
+                  outputRange: [1, 1.19, 1.07, 1.19, 1], extrapolate: 'clamp',
+                }) }],
+              }]}>
                 <MaterialCommunityIcons
                   name={selected ? activeIcon : icon}
                   size={24}
-                  color={selected ? colors.onPrimaryContainer : colors.onSurfaceVariant}
+                  color={pop ? '#FFF9F2' : selected ? colors.onPrimaryContainer : colors.onSurfaceVariant}
                   accessible={false}
                 />
-              </View>
+              </Animated.View>
             </MotionPressable>
           );
         })}
@@ -90,6 +95,9 @@ export function BottomNavigation({ current, disabled, reduceMotion, onSelect }: 
 }
 
 const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
+  popBar: { backgroundColor: colors.surface, paddingHorizontal: 20, paddingVertical: 6 },
+  dock: { borderRadius: 36, backgroundColor: colors.navigationSurface, maxWidth: 440, minHeight: 56 },
+  bubble: { borderRadius: 25, width: 64, height: 46, backgroundColor: '#6754BD' },
   bar: {
     backgroundColor: colors.navigationSurface,
     borderTopColor: colors.outlineVariant,

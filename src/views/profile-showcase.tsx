@@ -127,10 +127,11 @@ function LevelRing({ training }: { training: TrainingLevel }) {
 function Stat({ icon, label, value, accessibilityLabel }: {
   icon: Icon; label?: string; value: string; accessibilityLabel?: string;
 }) {
-  const { colors } = useTheme();
+  const { colors, pop } = useTheme();
   const styles = useStyles();
+  const tint = icon === 'dumbbell' ? colors.primaryContainer : icon === 'timer-outline' ? colors.tertiaryContainer : colors.secondaryContainer;
   return (
-    <View accessible accessibilityLabel={accessibilityLabel ?? `${label}, ${value}`} style={styles.stat}>
+    <View accessible accessibilityLabel={accessibilityLabel ?? `${label}, ${value}`} style={[styles.stat, pop && { backgroundColor: tint }]}>
       <MaterialCommunityIcons name={icon} size={17} color={colors.onSurface} aria-hidden />
       <Text style={styles.statValue}>{value}</Text>
       {label && <Text style={styles.statLabel}>{label}</Text>}
@@ -180,7 +181,7 @@ export function ProfileActivity({ workoutsByDay, today }: { workoutsByDay: Summa
   );
 }
 
-const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
+const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.create({
   cover: { overflow: 'hidden', backgroundColor: '#182024', paddingHorizontal: 20, gap: 8 },
   lightCover: { borderBottomLeftRadius: 18, borderBottomRightRadius: 18,
     boxShadow: '0 3px 6px rgba(16, 24, 36, 0.16), 0 10px 22px rgba(16, 24, 36, 0.13)' },
@@ -197,7 +198,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
     overflow: 'hidden', backgroundColor: colors.primaryContainer, alignItems: 'center', justifyContent: 'center' },
   avatarPhoto: { width: '100%', height: '100%' },
   initial: { color: colors.onPrimaryContainer, fontSize: 30, fontWeight: '800' },
-  name: { color: '#fff', fontSize: 20, lineHeight: 24, fontWeight: '900' },
+  name: { color: '#fff', fontSize: 20, lineHeight: 24, fontWeight: '900', ...display },
   handle: { color: '#e3e7eb', fontSize: 14, lineHeight: 18 },
   bio: { color: '#f1f2f3', fontSize: 13, lineHeight: 18, marginTop: 3 },
   coverLevel: { flexDirection: 'row', alignItems: 'center', gap: 5,
@@ -207,11 +208,11 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   stat: { flexDirection: 'row', flexShrink: 0, maxWidth: '100%', minHeight: 34, borderRadius: 100,
     paddingHorizontal: 10, paddingVertical: 6, gap: 5, alignItems: 'center', justifyContent: 'center',
     backgroundColor: colors.surfaceContainer, boxShadow: depth.compact },
-  statValue: { color: colors.onSurface, flexShrink: 1, fontSize: 14, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  statValue: { color: colors.onSurface, flexShrink: 1, fontSize: 14, fontWeight: '900', fontVariant: ['tabular-nums'], ...display },
   statLabel: { color: colors.onSurfaceVariant, flexShrink: 1, fontSize: 13 },
   panel: { gap: 12, padding: 14, borderRadius: 24, backgroundColor: colors.surfaceContainer, boxShadow: depth.compact,
     borderWidth: 1, borderColor: colors.outlineVariant },
-  title: { color: colors.onSurface, fontSize: 18, fontWeight: '900', flexShrink: 1 },
+  title: { color: colors.onSurface, fontSize: 18, fontWeight: '900', flexShrink: 1, ...display },
   body: { color: colors.onSurfaceVariant, fontSize: 13, lineHeight: 18 },
   calendar: { flexDirection: 'row', gap: 3, paddingTop: 21 },
   weekdayColumn: { width: 13, gap: 3 },

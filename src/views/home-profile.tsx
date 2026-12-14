@@ -97,7 +97,7 @@ export function HomeProfile({ profile, training, streak, onOpen, actionLabel, co
   );
 }
 
-const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
+const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.create({
   card: { borderRadius: 30, backgroundColor: colors.surfaceContainer, padding: 16, boxShadow: depth.raised },
   compactCard: { minHeight: 64, borderRadius: 18, overflow: 'hidden', backgroundColor: '#182024', boxShadow: depth.compact,
     paddingHorizontal: 10, paddingVertical: 7, justifyContent: 'center' },
@@ -111,7 +111,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   },
   compactProfile: { flex: 1, minWidth: 0, minHeight: 48, justifyContent: 'center' },
   compactAvatar: { width: 48, height: 48, borderRadius: 24, borderColor: '#ffffff80', boxShadow: 'none' },
-  initial: { color: colors.onSurface, fontSize: 34, fontWeight: '900' },
+  initial: { color: colors.onSurface, fontSize: 34, fontWeight: '900', ...display },
   compactInitial: { fontSize: 22 },
   identityCopy: { flexShrink: 1, gap: 3 },
   compactIdentityCopy: { flex: 1, minWidth: 0, gap: 1 },
@@ -119,7 +119,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   photo: { width: 72, height: 72, borderRadius: 36 },
   compactPhoto: { width: 44, height: 44, borderRadius: 22 },
   profileLink: { color: colors.primary, fontSize: 14, fontWeight: '700' },
-  name: { color: colors.onSurface, fontSize: 25, fontWeight: '900', flexShrink: 1 },
+  name: { color: colors.onSurface, fontSize: 25, fontWeight: '900', flexShrink: 1, ...display },
   streak: { color: colors.onSurfaceVariant, fontSize: 13, fontWeight: '600' },
   compactStreak: { color: '#e3e7eb' },
   compactName: { color: '#fff', fontSize: 16 },
@@ -128,7 +128,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   ring: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceContainer, boxShadow: depth.recessed },
   compactRing: { backgroundColor: '#141a20cc', boxShadow: 'none' },
   levelLabel: { color: colors.onSurfaceVariant, fontSize: 11, fontWeight: '700' },
-  levelValue: { color: colors.onSurface, fontSize: 24, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  levelValue: { color: colors.onSurface, fontSize: 24, fontWeight: '900', fontVariant: ['tabular-nums'], ...display },
   compactLevelLabel: { color: '#e3e7eb', fontSize: 9 },
   compactLevelValue: { color: '#fff', fontSize: 16, lineHeight: 18 },
   levelHint: { color: colors.onSurfaceVariant, fontSize: 12, fontWeight: '600', textAlign: 'center' },

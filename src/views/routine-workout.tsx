@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { restTimerForExercise, type RestTimerPreferences } from '../app-preferences';
 import { exerciseLoad, exerciseName, supportsPinLevel, type Exercise } from '../exercises';
 import { MotionPressable, ReducedMotion, Reveal, motion } from '../motion';
+import { useAppSound } from '../app-sounds';
 import { workoutSetComparison } from '../progression';
 import { completedRoutineSlots, workoutSetSuggestion, type RoutineSession } from '../routines';
 import { useWeightUnit } from '../weight-unit-context';
@@ -142,7 +143,8 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
   onJump: (id: string) => void;
   onReveal: (offset: number) => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, pop } = useTheme();
+  const play = useAppSound();
   const styles = useStyles();
   const unit = useWeightUnit();
   const reduced = useContext(ReducedMotion);
@@ -214,6 +216,7 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
     if (await onLog(slot.exerciseId, slot.slot, set)) {
       setInvalid(undefined);
       editor.saved(slot);
+      play('set');
     }
   }
 
@@ -419,12 +422,12 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
                         })}
                         <MotionPressable accessibilityRole="button" disabled={busy}
                           accessibilityLabel={saved ? `Undo log for ${rowName} set ${slot + 1}` : `Complete ${name} set ${slot + 1}`}
-                          pressCorners={[18, 13]} onPress={() => {
+                          pressCorners={pop ? [24, 16] : [18, 13]} onPress={() => {
                             if (open) setSwiped(undefined);
                             else if (entry) onRemove(entry.exerciseId, entry.index);
                             else void complete(target, input);
                           }} style={[styles.check, saved && styles.checkDone]}>
-                          <Reveal change={saved ? 'logged' : 'planned'} distance={3}>
+                          <Reveal change={saved ? 'logged' : 'planned'} distance={3} popIn={!!saved}>
                             <MaterialCommunityIcons name="check" size={21} color={saved ? colors.onPrimary : colors.primary} accessible={false} />
                           </Reveal>
                         </MotionPressable>
@@ -530,15 +533,15 @@ export function RoutineKeypad({ editor, busy }: { editor: Editor; busy: boolean 
   );
 }
 
-const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
+const useStyles = createThemedStyles(({ display, pop, colors, depth }) => StyleSheet.create({
   list: { gap: 9 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   grow: { flex: 1, gap: 3 },
-  title: { flexShrink: 1, color: colors.onSurface, fontSize: 19, fontWeight: '800' },
+  title: { flexShrink: 1, color: colors.onSurface, fontSize: 19, fontWeight: '800', ...display },
   meta: { color: colors.onSurfaceVariant, fontSize: 13 },
   lift: { backgroundColor: colors.surfaceContainer, boxShadow: depth.compact, borderRadius: 22, paddingHorizontal: 8, paddingTop: 4, gap: 3 },
   exerciseOptions: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 16 },
-  liftTitle: { flex: 1, color: colors.onSurface, fontWeight: '800', fontSize: 18 },
+  liftTitle: { flex: 1, color: colors.onSurface, fontWeight: '800', fontSize: 18, ...display },
   restTimerButton: { minHeight: 48, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6,
     paddingHorizontal: 8, borderRadius: 16, flexShrink: 1 },
   restTimerLabel: { color: colors.primary, fontSize: 13, fontWeight: '700', flexShrink: 1 },
@@ -561,7 +564,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   feedback: { marginStart: 27, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 14, backgroundColor: colors.primaryContainer },
   feedbackCopy: { gap: 3 },
   feedbackTitle: { color: colors.onPrimaryContainer, fontSize: 14, fontWeight: '800' },
-  valuesText: { color: colors.onSurface, fontWeight: '800', fontSize: 17, fontVariant: ['tabular-nums'] },
+  valuesText: { color: colors.onSurface, fontWeight: '800', fontSize: 17, fontVariant: ['tabular-nums'], ...display },
   check: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 22, backgroundColor: colors.primaryContainer },
   checkDone: { backgroundColor: colors.primary },
   action: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start', paddingHorizontal: 6 },
@@ -570,9 +573,9 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   padSurface: { backgroundColor: colors.surfaceContainer, borderTopLeftRadius: 23, borderTopRightRadius: 23, boxShadow: depth.compact },
   pad: { width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: 12, paddingBottom: 7 },
   keys: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
-  digit: { flexBasis: '23%', flexGrow: 1, minHeight: 44, borderRadius: 13, backgroundColor: colors.surfaceHigh, justifyContent: 'center', alignItems: 'center' },
+  digit: { flexBasis: '23%', flexGrow: 1, minHeight: 44, borderRadius: pop ? 22 : 13, backgroundColor: colors.surfaceHigh, justifyContent: 'center', alignItems: 'center' },
   landscapeDigit: { flexBasis: '11.5%' },
   landscapeDone: { flexBasis: '23%' },
   done: { flexBasis: '48%', flexGrow: 1, minHeight: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary },
-  doneText: { color: colors.onPrimary, fontSize: 16, fontWeight: '800' },
+  doneText: { color: colors.onPrimary, fontSize: 16, fontWeight: '800', ...display },
 }));

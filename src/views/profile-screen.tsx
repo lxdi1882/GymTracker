@@ -281,10 +281,10 @@ export function ProfileScreen({ profile, progress, catalog, onProgress, onRetry 
   );
 }
 
-const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
+const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.create({
   sections: { gap: 16, paddingVertical: 4 },
   card: { borderRadius: 28, backgroundColor: colors.surfaceContainer, boxShadow: depth.compact, padding: 16, gap: 8 },
-  title: { color: colors.onSurface, fontSize: 20, fontWeight: '800' },
+  title: { color: colors.onSurface, fontSize: 20, fontWeight: '800', ...display },
   body: { color: colors.onSurfaceVariant, fontSize: 14, lineHeight: 20, flexShrink: 1 },
   actions: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
   option: { backgroundColor: colors.primaryContainer, minHeight: 48, minWidth: 48, paddingHorizontal: 14, paddingVertical: 8,

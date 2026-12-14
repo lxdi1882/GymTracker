@@ -20,6 +20,8 @@ import { formatSessionMinutes, recapPinKgPerLevel, sessionVolume } from '../work
 import { ComicBurst, ComicHalftone } from './comic-art';
 import { MuscleGoalReveal } from './muscle-goal-reveal';
 import { MuscleHeatmapCard } from './muscle-heatmap-card';
+import { MedalBurst } from './pop-art';
+import { useAppSound } from '../app-sounds';
 import { WorkoutSetReplay, type ReplayVolume } from './workout-set-replay';
 
 const replayDelay = 330;
@@ -114,7 +116,9 @@ function ResultMedal({ children, label, bigWin }: {
   bigWin: boolean;
 }) {
   const styles = useStyles();
-  const newspaper = useTheme() === themes['training-times'];
+  const theme = useTheme();
+  const { pop } = theme;
+  const newspaper = theme === themes['training-times'];
   const reduced = useContext(ReducedMotion);
   const value = useRef(new Animated.Value(reduced ? 1 : 0)).current;
   useLayoutEffect(() => {
@@ -134,13 +138,14 @@ function ResultMedal({ children, label, bigWin }: {
   }, [bigWin, reduced, value]);
 
   return (
-    <Animated.View style={[styles.medal, bigWin && styles.medalWin, newspaper && styles.printMedal, {
+    <Animated.View style={[styles.medal, bigWin && styles.medalWin, pop && styles.popMedal, newspaper && styles.printMedal, {
       opacity: value.interpolate({ inputRange: [0, 1], outputRange: [0.62, 1], extrapolate: 'clamp' }),
       transform: [
         { scale: value.interpolate({ inputRange: [0, 1], outputRange: [bigWin ? 0.58 : 0.78, 1] }) },
         { rotate: value.interpolate({ inputRange: [0, 1], outputRange: [bigWin ? '-12deg' : '-4deg', '0deg'] }) },
       ],
     }]} accessible accessibilityLabel={label}>
+      {pop && <MedalBurst />}
       {children}
     </Animated.View>
   );
@@ -214,12 +219,35 @@ export function SessionResults({ result, catalog, profileSex, workoutHeatmapFull
   const unit = useWeightUnit();
   const reduced = useContext(ReducedMotion);
   const scrollView = useRef<ComponentRef<typeof ScrollView>>(null);
+  const userScrolled = useRef(false);
+  const autoScroll = useCallback(() => userScrolled.current ? null : scrollView.current, []);
   const getScrollView = useCallback(() => scrollView.current, []);
   const [settled, setSettled] = useState(reduced);
   const [summaryRevealed, setSummaryRevealed] = useState(false);
   const [volumeProgress, setVolumeProgress] = useState<ReplayVolume>({ target: 0, duration: 0 });
   const [goalsRevealed, setGoalsRevealed] = useState(!result.muscleGoalGains.length);
   const [setsRevealed, setSetsRevealed] = useState(() => result.workout.exercises.every(({ sets }) => !sets.length));
+  const [heroShown, setHeroShown] = useState(false);
+  useLayoutEffect(() => {
+    // Give even a one-set workout time to show the grade and volume before following goals.
+    if (settled || reduced || !result.muscleGoalGains.length) return;
+    const timer = setTimeout(() => setHeroShown(true), 2650);
+    return () => clearTimeout(timer);
+  }, [reduced, settled, result.muscleGoalGains.length]);
+  const play = useAppSound();
+  const [recordHit, setRecordHit] = useState(false);
+  useLayoutEffect(() => {
+    const cue = setTimeout(() => play('finish'), reduced ? 0 : 125);
+    return () => clearTimeout(cue);
+  }, [play, reduced]);
+  useLayoutEffect(() => {
+    if (!result.recordCount || (settled && !reduced)) return;
+    const cue = setTimeout(() => {
+      play('record');
+      setRecordHit(true);
+    }, reduced ? 470 : 780);
+    return () => clearTimeout(cue);
+  }, [play, reduced, result.recordCount, settled]);
   const canSkip = !reduced && !settled && (!summaryRevealed || !goalsRevealed || !setsRevealed);
   useLayoutEffect(() => {
     if (reduced) setSettled(true);
@@ -265,9 +293,9 @@ export function SessionResults({ result, catalog, profileSex, workoutHeatmapFull
     && (comicRecord || featuredBadge || highlight !== featuredRecord));
   const boxScore = (
     <View style={[styles.statGrid, newspaper && styles.boxScore]}>
-      <Stat label="Duration" value={time} />
-      <Stat label={lifts === 1 ? 'Lift' : 'Lifts'} value={String(lifts)} />
-      <Stat label={result.plannedSets ? 'Planned sets completed' : 'Working sets'} value={result.plannedSets
+      <Stat tone="primaryContainer" label="Duration" value={time} />
+      <Stat tone="tertiaryContainer" label={lifts === 1 ? 'Lift' : 'Lifts'} value={String(lifts)} />
+      <Stat tone="secondaryContainer" label={result.plannedSets ? 'Planned sets completed' : 'Working sets'} value={result.plannedSets
         ? `${result.completedSets}/${result.plannedSets}` : String(result.workingSets)} />
     </View>
   );
@@ -277,7 +305,8 @@ export function SessionResults({ result, catalog, profileSex, workoutHeatmapFull
       {(dismiss) => (
         <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.sheet}>
           <ReducedMotion.Provider value={reduced || settled}>
-            <ScrollView ref={scrollView} showsVerticalScrollIndicator={false} contentContainerStyle={styles.resultBody}>
+            <ScrollView ref={scrollView} onScrollBeginDrag={() => { userScrolled.current = true; }}
+              showsVerticalScrollIndicator={false} contentContainerStyle={styles.resultBody}>
               {comicRecord && (
                 <View style={styles.comicSplash}>
                   <View style={styles.splashArt}>
@@ -302,14 +331,22 @@ export function SessionResults({ result, catalog, profileSex, workoutHeatmapFull
                       {newspaper && featuredRecord ? `${name(featuredRecord.exerciseId)} sets a PR` : 'Workout complete'}
                     </Text>
                     {result.recordCount > 0 && !comicRecord && !(newspaper && featuredRecord && result.recordCount === 1) && (
-                      <Text style={[styles.sessionRecord, newspaper && styles.printRecord]}>{result.recordCount === 1 ? 'New PR' : `PRs on ${result.recordCount} lifts`}</Text>
+                      <Reveal change={Number(recordHit)} distance={4} popIn={recordHit} style={styles.recordLabel}>
+                        <Text style={[styles.sessionRecord, theme.pop && styles.popRecord, newspaper && styles.printRecord]}>
+                          {result.recordCount === 1 ? 'New PR' : `PRs on ${result.recordCount} lifts`}
+                        </Text>
+                      </Reveal>
                     )}
                     {result.workout.lightDay && <Text style={styles.sessionRecord}>Light Day</Text>}
                     <Text style={styles.sessionCaption}>{describeSessionGrade(result)}</Text>
                   </View>
-                  {result.grade && (
+                  {result.grade ? (
                     <ResultMedal bigWin={bigWin} label={`Session grade ${result.grade}`}>
-                      <Text style={[styles.grade, bigWin && styles.gradeWin, newspaper && styles.printGrade]}>{result.grade}</Text>
+                      <Text style={[styles.grade, bigWin && styles.gradeWin, theme.pop && styles.popGrade, newspaper && styles.printGrade]}>{result.grade}</Text>
+                    </ResultMedal>
+                  ) : theme.pop && (
+                    <ResultMedal bigWin={!!result.recordCount} label={result.recordCount ? 'Personal record' : 'Workout saved'}>
+                      <MaterialCommunityIcons name={result.recordCount ? 'trophy' : 'check-bold'} size={44} color="#542F15" accessible={false} />
                     </ResultMedal>
                   )}
                 </View>
@@ -344,8 +381,8 @@ export function SessionResults({ result, catalog, profileSex, workoutHeatmapFull
                 <Text style={styles.meta}>{result.workingSets} working sets logged, including extras</Text>
               )}
               {!!result.muscleGoalGains.length && (
-                <MuscleGoalReveal gains={result.muscleGoalGains} ready={setsRevealed}
-                  getScrollView={getScrollView} onComplete={setGoalsRevealed} />
+                <MuscleGoalReveal gains={result.muscleGoalGains} ready={setsRevealed && heroShown}
+                  getScrollView={autoScroll} onComplete={setGoalsRevealed} />
               )}
               <MuscleHeatmapCard title="Muscles worked" counts={heatmapCounts} catalog={catalog} getScrollView={getScrollView}
                 profileSex={profileSex} fullColorSets={workoutHeatmapFullColorSets} empty="No working sets in this workout." />
@@ -389,18 +426,22 @@ export function SessionResults({ result, catalog, profileSex, workoutHeatmapFull
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({ label, value, tone }: {
+  label: string; value: string; tone: 'primaryContainer' | 'secondaryContainer' | 'tertiaryContainer';
+}) {
+  const theme = useTheme();
+  const { colors, pop } = theme;
   const styles = useStyles();
-  const newspaper = useTheme() === themes['training-times'];
+  const newspaper = theme === themes['training-times'];
   return (
-    <View style={styles.stat}>
+    <View style={[styles.stat, pop && { backgroundColor: colors[tone] }]}>
       <Text style={[styles.statValue, newspaper && styles.boxScoreValue]}>{value}</Text>
       {label && <Text style={[styles.meta, styles.statLabel]}>{label}</Text>}
     </View>
   );
 }
 
-const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
+const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.create({
   sheet: { flex: 1, paddingTop: 14, paddingHorizontal: 16 },
   resultBody: { gap: 12, paddingBottom: 10 },
   sessionHero: { borderRadius: 32, backgroundColor: colors.chartSurface, padding: 17, gap: 12, boxShadow: depth.compact },
@@ -420,7 +461,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   sportsDesk: { color: colors.chartLine, fontSize: 12, fontWeight: '800', letterSpacing: 1.4, textTransform: 'uppercase' },
   sessionHeading: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 12 },
   sessionHeadingText: { flexGrow: 1, flexBasis: '54%', gap: 5 },
-  sessionTitle: { color: colors.chartInk, fontSize: 29, fontWeight: '900' },
+  sessionTitle: { color: colors.chartInk, fontSize: 29, fontWeight: '900', ...display },
   printHeadline: { fontFamily: newspaperSerif, fontSize: 30, letterSpacing: -0.65 },
   sessionRecord: { color: colors.chartInk, fontSize: 16, fontWeight: '800' },
   printRecord: { color: colors.chartLine },
@@ -430,21 +471,25 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   volumeRow: { flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: 1, borderTopColor: colors.chartGrid, paddingTop: 13 },
   resultText: { flex: 1, gap: 3 },
   volumeLabel: { color: colors.chartLine, fontSize: 13, fontWeight: '700' },
-  volumeValue: { color: colors.chartInk, fontSize: 33, fontWeight: '900', fontVariant: ['tabular-nums'], transformOrigin: I18nManager.isRTL ? 'right center' : 'left center' },
+  volumeValue: { color: colors.chartInk, fontSize: 33, fontWeight: '900', fontVariant: ['tabular-nums'], transformOrigin: I18nManager.isRTL ? 'right center' : 'left center', ...display },
   volumeIcon: { width: 46, height: 46, borderRadius: 23, borderWidth: 1, borderColor: colors.chartGrid, alignItems: 'center', justifyContent: 'center' },
   winList: { paddingHorizontal: 6, paddingVertical: 3, gap: 10 },
   medal: { minWidth: 86, minHeight: 86, borderRadius: 100, borderWidth: 2, borderColor: colors.chartLine, backgroundColor: colors.primaryContainer, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
   medalWin: { backgroundColor: colors.tertiaryContainer },
+  popMedal: { backgroundColor: '#FFCE6E', borderWidth: 4, borderColor: '#FFF3BC', boxShadow: '0px 5px 0px #DF8540' },
+  popGrade: { color: '#542F15' },
+  recordLabel: { alignSelf: 'flex-start', maxWidth: '100%' },
+  popRecord: { alignSelf: 'flex-start', borderRadius: 14, paddingHorizontal: 11, paddingVertical: 4, backgroundColor: '#FF99A9', color: '#411E37' },
   printMedal: { borderRadius: 2, borderWidth: 3, backgroundColor: colors.surface },
-  grade: { color: colors.onPrimaryContainer, fontSize: 50, fontWeight: '900', textAlign: 'center' },
+  grade: { color: colors.onPrimaryContainer, fontSize: 50, fontWeight: '900', textAlign: 'center', ...display },
   gradeWin: { color: colors.onTertiaryContainer },
   printGrade: { color: colors.chartLine, fontFamily: newspaperSerif },
   statGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   boxScore: { borderTopWidth: 2, borderBottomWidth: 1, borderColor: colors.outline, backgroundColor: colors.surfaceContainer },
   boxScoreValue: { fontFamily: newspaperSerif, fontSize: 23 },
-  stat: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'flex-start', gap: 3, paddingVertical: 10, paddingHorizontal: 4 },
+  stat: { borderRadius: 20, flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'flex-start', gap: 3, paddingVertical: 10, paddingHorizontal: 4 },
   statLabel: { textAlign: 'center' },
-  statValue: { color: colors.onSurface, fontSize: 18, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  statValue: { color: colors.onSurface, fontSize: 18, fontWeight: '800', fontVariant: ['tabular-nums'], ...display },
   levelCard: { backgroundColor: colors.surfaceHigh, borderRadius: 16, padding: 13, gap: 5, boxShadow: depth.recessed },
   level: { gap: 5 },
   track: { height: 6, borderRadius: 3, backgroundColor: colors.outlineVariant, overflow: 'hidden' },
@@ -459,7 +504,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   skipLabel: { color: colors.primary, fontSize: 14, fontWeight: '700' },
   footerButton: { flexGrow: 1, minHeight: 48, justifyContent: 'center', alignItems: 'center', borderRadius: 26, paddingVertical: 9, paddingHorizontal: 12 },
   primaryButton: { backgroundColor: colors.primary },
-  primaryLabel: { color: colors.onPrimary, fontSize: 16, fontWeight: '800' },
+  primaryLabel: { color: colors.onPrimary, fontSize: 16, fontWeight: '800', ...display },
   secondaryButton: { backgroundColor: colors.primaryContainer },
-  secondaryLabel: { color: colors.onPrimaryContainer, fontSize: 16, fontWeight: '800' },
+  secondaryLabel: { color: colors.onPrimaryContainer, fontSize: 16, fontWeight: '800', ...display },
 }));

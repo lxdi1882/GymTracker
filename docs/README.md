@@ -20,6 +20,12 @@ The shell has three tabs: Home, History, and Profile. Workout, Muscle Split, Gra
 | Profile, theme, weight units, and settings | [profile-screen.tsx](../src/views/profile-screen.tsx), [settings-screen.tsx](../src/views/settings-screen.tsx), [training-profile.ts](../src/training-profile.ts), [app-preferences.ts](../src/app-preferences.ts), [UI/UX guide](ui-ux.md) |
 | Database, workout persistence, and migrations | [native storage facade](../src/workout-storage.ts), [SQLite repository](../src/storage/workout-repository.ts), [schema and migrations](../src/storage/schema.ts), [web storage](../src/workout-storage.web.ts) |
 
+## Appearance and feedback
+
+Fresh installs use **Pop · System**, which follows the device’s light or dark mode. Select **Pop · Light** or **Pop · Dark** in **Profile → Settings → Appearance** to pin a mode. Existing explicit theme selections are preserved. [Theme styles](../src/theme.ts) supply the palette and display type. [Home and medal artwork](../src/views/pop-art.tsx) follows Reduce motion.
+
+**App sounds** in Appearance controls four local [sound effects](../src/app-sounds.tsx) for navigation, confirmed set saves, completion and personal records. Rest timer sound is separate. Native development builds made before the addition of Expo Audio need a rebuild. The recap lets the grade and volume appear before following muscle goals. Skip reveal shows the final values immediately.
+
 ## Details that affect changes
 
 - [workout.ts](../src/workout.ts) distinguishes weight, pin level, warmups, and bodyweight. Use the existing helpers for volume and load comparisons. Muscle Split counts working sets. The heatmap and session volume use different calculations.

@@ -1,7 +1,9 @@
 import type { WeightUnit } from './weight-units.ts';
 
 export const themeChoices = [
-  { value: 'system', label: 'System', category: null },
+  { value: 'system', label: 'Pop · System', category: null },
+  { value: 'pop-light', label: 'Pop · Light', category: 'Flat' },
+  { value: 'pop-dark', label: 'Pop · Dark', category: 'Flat' },
   { value: 'training-times', label: 'The Training Times', category: 'Flat' },
   { value: 'last-rep', label: 'Last Rep!', category: 'Flat' },
   { value: 'dot-matrix', label: 'Dot Matrix', category: 'Flat' },
@@ -45,6 +47,7 @@ export type AppPreferences = {
   theme: ThemeChoice;
   weightUnit: WeightUnit;
   reduceMotion: boolean;
+  muteSounds?: boolean;
   workoutHeatmapFullColorSets: WorkoutHeatmapFullColorSets;
   restTimerSeconds: number;
   restTimerByExercise?: Record<string, number>;
@@ -56,7 +59,7 @@ export type AppPreferences = {
 };
 
 export const defaultPreferences: AppPreferences = {
-  theme: 'dot-matrix',
+  theme: 'system',
   weightUnit: 'kg',
   reduceMotion: false,
   workoutHeatmapFullColorSets: 3,
@@ -77,6 +80,7 @@ export function normalizePreferences(value?: Partial<AppPreferences> | null): Ap
   return {
     theme: themeChoices.find((choice) => choice.value === value?.theme)?.value ?? defaultPreferences.theme,
     weightUnit: value?.weightUnit === 'lb' ? 'lb' : 'kg',
+    ...(value?.muteSounds === true && { muteSounds: true }),
     reduceMotion: value?.reduceMotion === true,
     workoutHeatmapFullColorSets: value?.workoutHeatmapFullColorSets === 2 ? 2 : defaultPreferences.workoutHeatmapFullColorSets,
     restTimerSeconds: isRestTimerDuration(value?.restTimerSeconds) ? value.restTimerSeconds : defaultPreferences.restTimerSeconds,

@@ -8,8 +8,8 @@ export const ReducedMotion = createContext(true);
 export const nativeMotion = Platform.OS !== 'web';
 export const motion = {
   press: { stiffness: 680, damping: 40, mass: 0.7 },
-  release: { stiffness: 440, damping: 24, mass: 0.8 },
-  spatial: { stiffness: 310, damping: 27, mass: 0.9 },
+  release: { stiffness: 495, damping: 19, mass: 0.8 },
+  spatial: { stiffness: 360, damping: 25, mass: 0.9 },
   effects: { stiffness: 1600, damping: 80, mass: 1 },
   enter: Easing.out(Easing.cubic),
   exit: Easing.inOut(Easing.cubic),
@@ -66,7 +66,7 @@ export function MotionPressable({ style, disabled, accessibilityState, onPressIn
           inputRange: [0.35, 1], outputRange: pressFill, extrapolate: 'clamp',
         }) },
         !disabled && { opacity: pressure.interpolate({ inputRange: [0, 1], outputRange: [1, 0.78], extrapolate: 'clamp' }) },
-        !disabled && !reduced && { transform: [{ scale: pressure.interpolate({ inputRange: [0, 1], outputRange: [1, 0.96] }) }] },
+        !disabled && !reduced && { transform: [{ scale: pressure.interpolate({ inputRange: [0, 1], outputRange: [1, 0.943] }) }] },
       ]}
     />
   );
@@ -84,12 +84,13 @@ export function FocusInput({ style, focusColor, onFocus, onBlur, ...props }: Tex
   );
 }
 
-export function Reveal({ change, children, distance = 8, style, springFade = false }: {
+export function Reveal({ change, children, distance = 8, style, springFade = false, popIn = false }: {
   change: string | number;
   children: ReactNode;
   distance?: number;
   style?: StyleProp<ViewStyle>;
   springFade?: boolean;
+  popIn?: boolean;
 }) {
   const reduced = useContext(ReducedMotion);
   const opacity = useRef(new Animated.Value(1)).current;
@@ -107,7 +108,10 @@ export function Reveal({ change, children, distance = 8, style, springFade = fal
     animation.start();
     return () => animation.stop();
   }, [change, distance, opacity, offset, reduced, springFade]);
-  return <Animated.View style={[style, { opacity, transform: [{ translateY: offset }] }]}>{children}</Animated.View>;
+  return <Animated.View style={[style, { opacity, transform: [
+    { translateY: offset },
+    { scale: popIn && !reduced ? offset.interpolate({ inputRange: [0, distance], outputRange: [1, 0.46] }) : 1 },
+  ] }]}>{children}</Animated.View>;
 }
 
 export function Disclosure({ open, children, onOpened, spring = false, change }: {

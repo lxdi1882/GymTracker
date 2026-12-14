@@ -76,9 +76,10 @@ function RatingGroup({ title, labels, value, onChange, busy }: {
   onChange: (value?: WorkoutRating) => void;
   busy: boolean;
 }) {
+  const { colors, pop } = useTheme();
   const styles = useStyles();
   return (
-    <View style={styles.ratingCard}>
+    <View style={[styles.ratingCard, pop && { backgroundColor: labels === sleepLabels ? colors.primaryContainer : colors.tertiaryContainer }]}>
       <View style={styles.ratingHeading}>
         <Text style={styles.ratingTitle}>{title}</Text>
         <Reveal change={value ?? 0} distance={3} springFade>
@@ -93,7 +94,9 @@ function RatingGroup({ title, labels, value, onChange, busy }: {
             accessibilityState={{ selected, disabled: busy }} disabled={busy}
             pressCorners={[selected ? 24 : 12, 9]} style={[styles.rating, selected && styles.ratingSelected]}
             onPress={() => onChange(selected ? undefined : rating)}>
-            <Text style={[styles.ratingValue, selected && styles.saveText]}>{rating}</Text>
+            <Reveal change={Number(selected)} distance={3} popIn={selected}>
+              <Text style={[styles.ratingValue, selected && styles.saveText]}>{rating}</Text>
+            </Reveal>
           </MotionPressable>;
         })}
       </View>
@@ -132,7 +135,7 @@ export function WorkoutDiscardSheet({ busy, onDiscard, onClose }: {
   );
 }
 
-const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
+const useStyles = createThemedStyles(({ display, colors }) => StyleSheet.create({
   content: { paddingHorizontal: 16, paddingVertical: 12, gap: 9 },
   heading: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   headingText: { flex: 1 },
@@ -141,21 +144,21 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   form: { gap: 9, paddingVertical: 2 },
   ratingCard: { borderRadius: 20, backgroundColor: colors.surfaceHigh, padding: 8, gap: 6 },
   ratingHeading: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'baseline', gap: 5 },
-  ratingTitle: { color: colors.onSurface, fontWeight: '800', fontSize: 14 },
+  ratingTitle: { color: colors.onSurface, fontWeight: '800', fontSize: 14, ...display },
   ratingRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
   rating: { flexGrow: 1, flexBasis: 48, minWidth: 48, minHeight: 48, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.surfaceContainer },
   ratingSelected: { backgroundColor: colors.primary },
   ratingValue: { color: colors.onSurface, fontSize: 16, fontWeight: '800' },
-  title: { color: colors.onSurface, fontWeight: '900', fontSize: 22 },
+  title: { color: colors.onSurface, fontWeight: '900', fontSize: 22, ...display },
   description: { color: colors.onSurfaceVariant, fontSize: 15, lineHeight: 21 },
   label: { color: colors.primary, fontWeight: '700', fontSize: 14 },
-  input: { minHeight: 65, backgroundColor: colors.surfaceHigh, color: colors.onSurface, padding: 9, fontSize: 15, textAlignVertical: 'top' },
+  input: { borderRadius: 16, minHeight: 65, backgroundColor: colors.surfaceHigh, color: colors.onSurface, padding: 9, fontSize: 15, textAlignVertical: 'top' },
   update: { minHeight: 46, justifyContent: 'center', paddingHorizontal: 13, borderRadius: 22, backgroundColor: colors.surfaceHigh },
   checked: { backgroundColor: colors.primaryContainer },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   cancel: { flexGrow: 1, minHeight: 48, paddingHorizontal: 13, justifyContent: 'center', alignItems: 'center', borderRadius: 24, backgroundColor: colors.primaryContainer },
   save: { flexGrow: 1, minHeight: 48, paddingHorizontal: 13, justifyContent: 'center', alignItems: 'center', borderRadius: 24, backgroundColor: colors.primary },
   discard: { flexGrow: 1, minHeight: 48, paddingHorizontal: 13, justifyContent: 'center', alignItems: 'center', borderRadius: 24, backgroundColor: colors.surfaceHigh },
-  saveText: { color: colors.onPrimary, fontWeight: '800', fontSize: 15 },
+  saveText: { color: colors.onPrimary, fontWeight: '800', fontSize: 15, ...display },
   error: { color: colors.error, fontWeight: '700' },
 }));

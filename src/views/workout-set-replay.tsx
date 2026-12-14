@@ -145,10 +145,10 @@ export function WorkoutSetReplay({ exercises, catalog, delay, pinKgPerLevel, onC
   );
 }
 
-const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
+const useStyles = createThemedStyles(({ display, colors }) => StyleSheet.create({
   card: { padding: 10, gap: 8, borderRadius: 24, backgroundColor: colors.surfaceHigh },
   heading: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', justifyContent: 'space-between', gap: 6, paddingHorizontal: 4 },
-  title: { color: colors.onSurface, fontSize: 17, fontWeight: '800' },
+  title: { color: colors.onSurface, fontSize: 17, fontWeight: '800', ...display },
   counter: { color: colors.onSurfaceVariant, fontSize: 14, fontWeight: '800', fontVariant: ['tabular-nums'] },
   stack: { maxHeight: 206, flexGrow: 0 },
   rows: { gap: 5 },
@@ -157,6 +157,6 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   latest: { backgroundColor: colors.primaryContainer },
   exercise: { color: colors.onSurface, fontSize: 14, fontWeight: '800' },
   caption: { color: colors.onSurfaceVariant, fontSize: 12, fontWeight: '600' },
-  performance: { color: colors.onSurface, fontSize: 14, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  performance: { color: colors.onSurface, fontSize: 14, fontWeight: '900', fontVariant: ['tabular-nums'], ...display },
   latestText: { color: colors.onPrimaryContainer },
 }));

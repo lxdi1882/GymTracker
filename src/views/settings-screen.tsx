@@ -442,6 +442,9 @@ export function SettingsScreen({ app, profile, onProfileChange, onRetryProfile, 
           <Text accessibilityRole="header" aria-level={2} style={styles.heading}>Appearance</Text>
           <ThemeDropdown value={preferences.theme} disabled={disabled}
             onChange={(theme) => void change({ theme })} />
+          <PreferenceSwitch label="App sounds" description="Play sounds for navigation, logged sets and workout results."
+            checked={!preferences.muteSounds} disabled={disabled}
+            onPress={() => void change({ muteSounds: !preferences.muteSounds })} />
           <PreferenceSwitch label="Reduce motion" description="Limit app animations. Your device’s setting also applies."
             checked={preferences.reduceMotion} disabled={disabled}
             onPress={() => void change({ reduceMotion: !preferences.reduceMotion })} />
@@ -503,14 +506,14 @@ export function SettingsScreen({ app, profile, onProfileChange, onRetryProfile, 
   );
 }
 
-const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
+const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.create({
   card: {
     padding: 16, gap: 12, borderRadius: 24, backgroundColor: colors.surface, boxShadow: depth.compact,
     ...(depth.compact === 'none' && {
       backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: colors.outlineVariant,
     }),
   },
-  heading: { color: colors.onSurface, fontSize: 18, fontWeight: '800' },
+  heading: { color: colors.onSurface, fontSize: 18, fontWeight: '800', ...display },
   field: { gap: 8 },
   dividedField: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.outlineVariant, paddingTop: 12 },
   label: { color: colors.onSurface, fontSize: 15, fontWeight: '700', flexShrink: 1 },

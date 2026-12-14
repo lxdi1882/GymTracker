@@ -123,7 +123,7 @@ function GoalRing({ gain, index, active, last, fontScale, card, getScrollView, o
     const anchor = index === 0 ? card.current : tile.current;
     if (scroll && anchor) {
       revealScrollAnchor(scroll, anchor, {
-        alignStart: index === 0, animated: true, isCurrent: () => current, onReady: startFill,
+        animated: true, isCurrent: () => current, onReady: startFill,
       });
     } else startFill(false);
     return () => {

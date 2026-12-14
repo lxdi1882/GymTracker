@@ -416,7 +416,7 @@ export function HistoryScreen({ catalog, initialDay, initialWorkoutId, firstTrai
   );
 }
 
-const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
+const useStyles = createThemedStyles(({ display, pop, colors, depth }) => StyleSheet.create({
   calendar: { backgroundColor: colors.surfaceContainer, boxShadow: depth.raised, borderRadius: 24, paddingHorizontal: 7, paddingTop: 9, paddingBottom: 6, gap: 3 },
   monthHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 5, paddingHorizontal: 3 },
   monthArrow: { width: 48, height: 48, justifyContent: 'center', alignItems: 'center', borderRadius: 18 },
@@ -424,14 +424,14 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
     backgroundColor: colors.surfaceHigh, boxShadow: depth.recessed },
   disabled: { opacity: 0.36 },
   monthTitle: { flexShrink: 1 },
-  month: { color: colors.onSurface, textAlign: 'center', fontSize: 20, fontWeight: '700', flexShrink: 1 },
+  month: { color: colors.onSurface, textAlign: 'center', fontSize: 20, fontWeight: '700', flexShrink: 1, ...display },
   week: { flexDirection: 'row', alignItems: 'stretch' },
   weekday: { flex: 1, color: colors.onSurfaceVariant, fontSize: 11, fontWeight: '600', textAlign: 'center', paddingVertical: 6 },
   dayCell: { flex: 1, minWidth: 0, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   day: { width: '94%', minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 13, borderWidth: 1, borderColor: 'transparent' },
   dayContent: { width: '100%', minHeight: 36, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 2, gap: 1 },
   dayTop: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  workoutDay: { backgroundColor: colors.surfaceHigh },
+  workoutDay: { backgroundColor: pop ? colors.secondaryContainer : colors.surfaceHigh },
   routineLabel: { color: colors.onSurfaceVariant, fontSize: 10, fontWeight: '700', textAlign: 'center', maxWidth: '100%' },
   today: { borderColor: colors.outline },
   selected: { backgroundColor: colors.primaryContainer, boxShadow: depth.recessed },
@@ -444,11 +444,11 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   legendGroup: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 13 },
   legend: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   todayButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 },
-  monthTotals: { color: colors.onSurfaceVariant, fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'],
+  monthTotals: { borderRadius: 18, backgroundColor: pop ? colors.tertiaryContainer : undefined, color: colors.onSurfaceVariant, fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'],
     textAlign: 'center', paddingHorizontal: 5, paddingVertical: 9 },
   daily: { gap: 12 },
   dailyHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: 6 },
-  dayHeading: { color: colors.onSurface, fontSize: 22, fontWeight: '700' },
+  dayHeading: { color: colors.onSurface, fontSize: 22, fontWeight: '700', ...display },
   note: { flexDirection: 'row', alignItems: 'center', gap: 7, borderRadius: 14, padding: 9, backgroundColor: colors.surfaceContainer },
   noteText: { flex: 1, color: colors.onSurface, fontSize: 14 },
   session: { backgroundColor: colors.surfaceContainer, boxShadow: depth.compact, borderRadius: 21, padding: 11 },
@@ -463,7 +463,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   grade: { minWidth: 49, minHeight: 47, borderRadius: 15, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 6, flexShrink: 1 },
   ungraded: { backgroundColor: colors.primaryContainer, boxShadow: depth.recessed },
   rankedGrade: { backgroundColor: colors.chartSurface },
-  gradeText: { fontSize: 21, fontWeight: '900' },
+  gradeText: { fontSize: 21, fontWeight: '900', ...display },
   gradeInk: { color: colors.chartInk },
   pills: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   pill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4, paddingHorizontal: 8, borderRadius: 13 },

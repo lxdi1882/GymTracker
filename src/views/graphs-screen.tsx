@@ -13,7 +13,7 @@ const shortDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'num
 const axisWeight = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 
 export function GraphsScreen({ onExercises, onBodyweight, onCheckIn }: { onExercises: () => void; onBodyweight: () => void; onCheckIn: () => void }) {
-  const { colors } = useTheme();
+  const { colors, pop } = useTheme();
   const styles = useStyles();
   const choices = [
     { label: 'Exercises', icon: 'dumbbell', onPress: onExercises },
@@ -23,10 +23,11 @@ export function GraphsScreen({ onExercises, onBodyweight, onCheckIn }: { onExerc
 
   return (
     <View style={styles.choices}>
-      {choices.map(({ label, icon, onPress }) => (
+      {choices.map(({ label, icon, onPress }, i) => (
         <MotionPressable key={label} accessibilityRole="button" accessibilityLabel={label}
-          onPress={onPress} pressCorners={[20, 14]} style={styles.choice}>
-          <MaterialCommunityIcons name={icon} size={22} color={colors.primary} accessible={false} />
+          onPress={onPress} pressCorners={pop ? [28, 18] : [20, 14]}
+          style={[styles.choice, pop && { minHeight: 86, backgroundColor: [colors.primaryContainer, colors.tertiaryContainer, colors.secondaryContainer][i] }]}>
+          <MaterialCommunityIcons name={icon} size={pop ? 29 : 22} color={pop ? colors.onSurface : colors.primary} accessible={false} />
           <Text style={styles.choiceLabel}>{label}</Text>
           <MaterialCommunityIcons name={I18nManager.isRTL ? 'chevron-left' : 'chevron-right'} size={21}
             color={colors.onSurfaceVariant} accessible={false} />
@@ -121,16 +122,16 @@ function BodyweightHistory({ weighIns }: Pick<Profile, 'weighIns'>) {
   );
 }
 
-const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
+const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.create({
   choices: { gap: 8 },
   choice: { flexDirection: 'row', alignItems: 'center', minHeight: 56, gap: 12, paddingHorizontal: 16,
     paddingVertical: 8, borderRadius: 18, backgroundColor: colors.surfaceContainer, boxShadow: depth.compact },
-  choiceLabel: { flex: 1, color: colors.onSurface, fontSize: 16, fontWeight: '700' },
+  choiceLabel: { flex: 1, color: colors.onSurface, fontSize: 16, fontWeight: '700', ...display },
   card: { padding: 14, borderRadius: 24, backgroundColor: colors.surfaceContainer, boxShadow: depth.compact },
   body: { color: colors.onSurfaceVariant, fontSize: 14 },
   retry: { minHeight: 48, justifyContent: 'center' },
   field: { gap: 8 },
   spread: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  latestWeight: { color: colors.onSurface, fontSize: 22, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  latestWeight: { color: colors.onSurface, fontSize: 22, fontWeight: '800', fontVariant: ['tabular-nums'], ...display },
   chart: { borderRadius: 20, backgroundColor: colors.surface, boxShadow: depth.recessed, padding: 8 },
 }));
