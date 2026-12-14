@@ -86,7 +86,7 @@ export function TrainingHome({ visible, today, profile, trainingLevel, weeklyWor
               </View>
             </Reveal>
           </View>
-          <Bounce active={visible} style={s.lifter} tilt={13} delay={80}><GymCat /></Bounce>
+          <Bounce active={visible} style={s.lifter} tilt={13} delay={80}><GymCat active={visible} /></Bounce>
         </MotionPressable>
       </View>
 
