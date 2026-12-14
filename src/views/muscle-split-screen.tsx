@@ -250,7 +250,7 @@ export function MuscleSplitCard({ split, period, error = false, onRetry }: {
   error?: boolean;
   onRetry?: () => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, pop } = useTheme();
   const muscleColors = [
     colors.primary, colors.secondaryContainer, colors.tertiaryContainer, colors.chartGrid,
     colors.error, colors.onSecondaryContainer, colors.outline,
@@ -267,7 +267,8 @@ export function MuscleSplitCard({ split, period, error = false, onRetry }: {
   const visible = expanded ? split?.breakdown ?? [] : split?.breakdown.slice(0, 3) ?? [];
   const darkTheme = colors.statusBar === 'light';
   const chartGroups = period?.chart ? period.chart.breakdown.map((group, index) => {
-    const hue = muscleHues.get(group.name.toLowerCase()) ?? (260 + index * 137.5) % 360;
+    const baseHue = muscleHues.get(group.name.toLowerCase()) ?? (260 + index * 137.5) % 360;
+    const hue = pop && baseHue > 219 && baseHue < 330 ? (baseHue < 260 ? 167 : 355) : baseHue;
     return { ...group, color: `hsl(${hue}, 72%, ${darkTheme ? 70 : 32}%)` };
   }) : [];
   const chartColors = new Map(chartGroups.map(({ name, color }) => [name.toLowerCase(), color]));
@@ -438,10 +439,10 @@ export function MuscleSplitScreen({ catalog, revision }: { catalog: Exercise[]; 
   );
 }
 
-const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
+const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.create({
   report: { gap: 8, borderRadius: 22, padding: 14, backgroundColor: colors.secondaryContainer, boxShadow: depth.compact },
   reportHeading: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  reportTitle: { color: colors.onSecondaryContainer, fontSize: 18, fontWeight: '800', flexShrink: 1 },
+  reportTitle: { color: colors.onSecondaryContainer, fontSize: 18, fontWeight: '800', flexShrink: 1, ...display },
   reportText: { color: colors.onSecondaryContainer, fontSize: 14, lineHeight: 20 },
   reportMeta: { color: colors.onSecondaryContainer, fontSize: 13, fontWeight: '700' },
   heading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
@@ -453,7 +454,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   muscleOption: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12 },
   muscleOptionSelected: { backgroundColor: colors.primaryContainer },
   muscleResults: { gap: 7 },
-  muscleTitle: { color: colors.onPrimaryContainer, fontSize: 17, fontWeight: '800' },
+  muscleTitle: { color: colors.onPrimaryContainer, fontSize: 17, fontWeight: '800', ...display },
   muscleMeta: { color: colors.onSurfaceVariant, fontSize: 13 },
   chartReveal: { marginVertical: 8 },
   donut: { width: '100%', maxWidth: 480, alignSelf: 'center', direction: 'ltr' },

@@ -5,13 +5,16 @@ import Svg, { Path } from 'react-native-svg';
 import { ReducedMotion, motion, nativeMotion } from '../motion';
 import { createThemedStyles, useTheme } from '../theme';
 import { muscleName, type MuscleGoalGain } from '../training-plan';
+import { useRecapSound } from '../recap-audio';
+import { hitPitch } from '../recap-rhythm';
+import { SectionTitle, coral } from './rhythm';
 import { revealScrollAnchor } from './scroll-view-anchor';
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 // Material 3 Expressive default and fast spatial springs, converted to damping coefficients.
 export const sweepSpring = { stiffness: 380, damping: 31.2, mass: 1 };
 const landingSpring = { stiffness: 800, damping: 33.9, mass: 1 };
-const ringStagger = 165;
+const ringStagger = 228;
 const ringFillDuration = 280;
 const recapScrollLeadIn = 320;
 
@@ -86,6 +89,8 @@ function GoalRing({ gain, index, active, last, fontScale, card, getScrollView, o
 }) {
   const styles = useStyles();
   const reduced = useContext(ReducedMotion);
+  const play = useRecapSound();
+  const { pop, colors } = useTheme();
   const [landed, setLanded] = useState(false);
   const sweep = useRef(new Animated.Value(0)).current;
   const pulse = useRef(new Animated.Value(0)).current;
@@ -99,6 +104,7 @@ function GoalRing({ gain, index, active, last, fontScale, card, getScrollView, o
     if (reduced || !active) return;
     let current = true;
     let fill: Animated.CompositeAnimation | undefined;
+    let soundTimer: ReturnType<typeof setTimeout> | undefined;
     let advanceTimer: ReturnType<typeof setTimeout> | undefined;
     const land = Animated.spring(pulse, {
       toValue: 1, ...landingSpring, restDisplacementThreshold: 0.005, restSpeedThreshold: 0.04,
@@ -106,12 +112,15 @@ function GoalRing({ gain, index, active, last, fontScale, card, getScrollView, o
     });
     const startFill = (scrolled: boolean) => {
       const delay = index === 0 ? (scrolled ? recapScrollLeadIn : 220) : scrolled ? 90 : 0;
+      soundTimer = setTimeout(() => play('glide', 0.9 + 0.05 * (index % 4)), delay);
       fill = Animated.timing(sweep, {
         toValue: 1, delay, duration: ringFillDuration, easing: motion.enter,
         useNativeDriver: false, isInteraction: false,
       });
       fill.start(({ finished }) => {
         if (!finished) return;
+        if (goalMet) play('goal');
+        else play('beat', hitPitch(index + 2), 0.67);
         setLanded(true);
         land.start(({ finished: settled }) => {
           if (settled && last) onAdvance(index + 1);
@@ -128,11 +137,12 @@ function GoalRing({ gain, index, active, last, fontScale, card, getScrollView, o
     } else startFill(false);
     return () => {
       current = false;
+      clearTimeout(soundTimer);
       clearTimeout(advanceTimer);
       fill?.stop();
       land.stop();
     };
-  }, [active, card, getScrollView, index, last, onAdvance, pulse, reduced, sweep]);
+  }, [active, card, getScrollView, goalMet, play, index, last, onAdvance, pulse, reduced, sweep]);
 
   const showGain = landed || reduced;
   const achieved = showGain && after >= target;
@@ -144,7 +154,9 @@ function GoalRing({ gain, index, active, last, fontScale, card, getScrollView, o
   });
 
   return (
-    <View ref={tile} collapsable={false} style={[styles.tile, { minWidth: Math.max(size + 12, 80 * fontScale) }]} accessible
+    <View ref={tile} collapsable={false} style={[styles.tile,
+        pop && { backgroundColor: [colors.tertiaryContainer, colors.primaryContainer, colors.secondaryContainer][index % 3] },
+        { minWidth: Math.max(size + 12, 80 * fontScale) }]} accessible
       accessibilityLabel={`${muscleName[muscle]}, ${showGain ? after : before} of ${target} days this week.${showGain
         ? ` ${delta} ${delta === 1 ? 'day' : 'days'} added${goalMet ? '. Goal met' : ''}.` : ''}`}>
       <Animated.View style={{ transform: [{ scale }] }}>
@@ -179,6 +191,7 @@ export function MuscleGoalReveal({ gains, ready, getScrollView, onComplete }: {
   onComplete: (complete: boolean) => void;
 }) {
   const styles = useStyles();
+  const { pop } = useTheme();
   const card = useRef<ComponentRef<typeof View>>(null);
   const [index, setIndex] = useState(0);
   const { fontScale } = useWindowDimensions();
@@ -189,7 +202,8 @@ export function MuscleGoalReveal({ gains, ready, getScrollView, onComplete }: {
 
   return (
     <View ref={card} collapsable={false} style={styles.card}>
-      <Text accessibilityRole="header" style={styles.title}>Weekly muscle goals</Text>
+      {pop ? <SectionTitle color={coral} icon="bullseye-arrow">Weekly muscle goals</SectionTitle>
+        : <Text accessibilityRole="header" style={styles.title}>Weekly muscle goals</Text>}
       <View style={styles.grid}>
         {gains.map((gain, position) => (
           <GoalRing key={gain.muscle} gain={gain} index={position} active={ready && position <= index}
@@ -201,17 +215,17 @@ export function MuscleGoalReveal({ gains, ready, getScrollView, onComplete }: {
   );
 }
 
-const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
-  card: { padding: 12, gap: 12, borderRadius: 28, backgroundColor: colors.surfaceHigh },
+const useStyles = createThemedStyles(({ pop, colors, display }) => StyleSheet.create({
+  card: { padding: pop ? 0 : 12, gap: 12, borderRadius: 28, backgroundColor: pop ? undefined : colors.surfaceHigh },
   title: { paddingHorizontal: 4, color: colors.onSurface, fontSize: 17, fontWeight: '800' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  tile: { flexBasis: '30%', alignItems: 'center', gap: 4, paddingVertical: 6, paddingHorizontal: 4, borderRadius: 20, backgroundColor: colors.surface },
+  tile: { flexBasis: '30%', flexGrow: pop ? 1 : 0, alignItems: 'center', gap: 4, paddingVertical: pop ? 13 : 6, paddingHorizontal: 4, borderRadius: pop ? 29 : 20, backgroundColor: colors.surface },
   ring: { alignItems: 'center', justifyContent: 'center' },
   count: { flexDirection: 'row', alignItems: 'center' },
   digit: { color: colors.onSurface, fontWeight: '900', fontVariant: ['tabular-nums'], includeFontPadding: false, textAlign: 'center' },
   target: { color: colors.onSurfaceVariant, fontWeight: '700' },
-  name: { color: colors.onSurface, fontSize: 13, fontWeight: '700', textAlign: 'center' },
-  pill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 100, backgroundColor: colors.primaryContainer },
+  name: { color: colors.onSurface, fontSize: 14, fontWeight: '700', ...display, textAlign: 'center' },
+  pill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 100, backgroundColor: pop ? colors.surface : colors.primaryContainer },
   pillMet: { backgroundColor: colors.secondaryContainer },
   gain: { color: colors.onPrimaryContainer, fontSize: 12, fontWeight: '800', textAlign: 'center' },
   gainMet: { color: colors.onSecondaryContainer },

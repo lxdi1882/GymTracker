@@ -3,6 +3,7 @@ import type { ComponentProps } from 'react';
 import { Image, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
+import { bold, Bounce, coral, ink, mango, medium, mint, SectionTitle, Wave } from './rhythm';
 import { MotionPressable } from '../motion';
 import { trainingDay } from '../history';
 import type { TrainingLevel } from '../ranking/ranking';
@@ -34,7 +35,7 @@ export function ProfileHero({ profile, training, topInset, onSettings, onLayout 
   onSettings: () => void;
   onLayout: (event: LayoutChangeEvent) => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, pop } = useTheme();
   const styles = useStyles();
   const showFade = colors.statusBar === 'light';
   const gradientColor = showFade ? colors.surface : '#080d11';
@@ -42,10 +43,11 @@ export function ProfileHero({ profile, training, topInset, onSettings, onLayout 
 
   return (
     <View onLayout={onLayout} style={[styles.cover, !showFade && styles.lightCover, {
-      minHeight: 176 + topInset, paddingTop: 8 + topInset, paddingBottom: showFade ? 28 : 16,
+      minHeight: (pop ? 209 : 176) + topInset, paddingTop: 8 + topInset, paddingBottom: pop ? 46 : showFade ? 28 : 16,
     }]}>
       <ProfileCover photo={profile?.coverPhoto} />
-      <View pointerEvents="none" aria-hidden style={[styles.coverFade, { height: showFade ? 54 : 72 }]}>
+      {pop && <Wave fill={colors.surface} height={40} />}
+      {!pop && <View pointerEvents="none" aria-hidden style={[styles.coverFade, { height: showFade ? 54 : 72 }]}>
         <Svg width="100%" height="100%">
           <Defs>
             <LinearGradient id="profileCoverFade" x1="0%" y1="0%" x2="0%" y2="100%">
@@ -57,7 +59,7 @@ export function ProfileHero({ profile, training, topInset, onSettings, onLayout 
           </Defs>
           <Rect width="100%" height="100%" fill="url(#profileCoverFade)" />
         </Svg>
-      </View>
+      </View>}
       <MotionPressable accessibilityRole="button" accessibilityLabel="Settings" onPress={onSettings} style={styles.settingsButton}>
         <View style={styles.settingsButtonFace}>
           <MaterialCommunityIcons name="cog-outline" size={19} color="#fff" accessible={false} aria-hidden />
@@ -129,9 +131,20 @@ function Stat({ icon, label, value, accessibilityLabel }: {
 }) {
   const { colors, pop } = useTheme();
   const styles = useStyles();
-  const tint = icon === 'dumbbell' ? colors.primaryContainer : icon === 'timer-outline' ? colors.tertiaryContainer : colors.secondaryContainer;
+  if (pop) {
+    const index = icon === 'dumbbell' ? 0 : icon === 'timer-outline' ? 1 : 2;
+    return (
+      <Bounce delay={60 * index} tilt={index === 1 ? 7 : -7} style={[styles.totals, { backgroundColor: [mint, coral, mango][index] }]}>
+        <View accessible accessibilityLabel={accessibilityLabel ?? `${label}, ${value}`} style={styles.totalCopy}>
+          <MaterialCommunityIcons name={icon} size={21} color={ink} aria-hidden />
+          <Text style={styles.bigValue}>{value}</Text>
+          <Text style={styles.totalLabel}>{label ?? (index === 1 ? 'Gym time' : 'Volume')}</Text>
+        </View>
+      </Bounce>
+    );
+  }
   return (
-    <View accessible accessibilityLabel={accessibilityLabel ?? `${label}, ${value}`} style={[styles.stat, pop && { backgroundColor: tint }]}>
+    <View accessible accessibilityLabel={accessibilityLabel ?? `${label}, ${value}`} style={styles.stat}>
       <MaterialCommunityIcons name={icon} size={17} color={colors.onSurface} aria-hidden />
       <Text style={styles.statValue}>{value}</Text>
       {label && <Text style={styles.statLabel}>{label}</Text>}
@@ -145,6 +158,7 @@ const monthLabel = new Intl.DateTimeFormat(undefined, { month: 'short' });
 
 export function ProfileActivity({ workoutsByDay, today }: { workoutsByDay: Summary['workoutsByDay']; today: Date }) {
   const styles = useStyles();
+  const { pop } = useTheme();
   const dayOfWeek = (today.getDay() + 6) % 7;
   const start = new Date(today);
   start.setDate(start.getDate() - dayOfWeek - (activityWeeks - 1) * 7);
@@ -157,7 +171,8 @@ export function ProfileActivity({ workoutsByDay, today }: { workoutsByDay: Summa
 
   return (
     <View style={styles.panel}>
-      <Text accessibilityRole="header" style={styles.title}>Training activity</Text>
+      {pop ? <SectionTitle icon="calendar-check" color={mint}>Training activity</SectionTitle>
+        : <Text accessibilityRole="header" style={styles.title}>Training activity</Text>}
       <View accessible accessibilityLabel={`${active} training ${active === 1 ? 'day' : 'days'} across the last 12 weeks`} style={styles.calendar}>
         <View style={styles.weekdayColumn} aria-hidden>
           {weekdays.map((label, index) => <Text key={index} style={styles.weekday}>{index % 2 === 0 ? label : ' '}</Text>)}
@@ -181,9 +196,13 @@ export function ProfileActivity({ workoutsByDay, today }: { workoutsByDay: Summa
   );
 }
 
-const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.create({
+const useStyles = createThemedStyles(({ display, colors, depth, pop }) => StyleSheet.create({
+  totals: { flexBasis: '27%', flexGrow: 1, borderRadius: 27, paddingVertical: 14, paddingHorizontal: 4 },
+  totalCopy: { alignItems: 'center', gap: 3 },
+  totalLabel: { ...medium, fontSize: 13, color: ink },
+  bigValue: { ...bold, fontSize: 20, color: ink, textAlign: 'center' },
   cover: { overflow: 'hidden', backgroundColor: '#182024', paddingHorizontal: 20, gap: 8 },
-  lightCover: { borderBottomLeftRadius: 18, borderBottomRightRadius: 18,
+  lightCover: pop ? {} : { borderBottomLeftRadius: 18, borderBottomRightRadius: 18,
     boxShadow: '0 3px 6px rgba(16, 24, 36, 0.16), 0 10px 22px rgba(16, 24, 36, 0.13)' },
   coverFade: { position: 'absolute', bottom: 0, left: 0, right: 0 },
   settingsButton: { width: 48, minHeight: 48, alignSelf: 'flex-end', alignItems: 'flex-end', justifyContent: 'center' },
@@ -198,7 +217,7 @@ const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.
     overflow: 'hidden', backgroundColor: colors.primaryContainer, alignItems: 'center', justifyContent: 'center' },
   avatarPhoto: { width: '100%', height: '100%' },
   initial: { color: colors.onPrimaryContainer, fontSize: 30, fontWeight: '800' },
-  name: { color: '#fff', fontSize: 20, lineHeight: 24, fontWeight: '900', ...display },
+  name: { color: '#fff', fontSize: pop ? 29 : 20, lineHeight: pop ? 34 : 24, fontWeight: '900', ...display },
   handle: { color: '#e3e7eb', fontSize: 14, lineHeight: 18 },
   bio: { color: '#f1f2f3', fontSize: 13, lineHeight: 18, marginTop: 3 },
   coverLevel: { flexDirection: 'row', alignItems: 'center', gap: 5,
@@ -210,8 +229,8 @@ const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.
     backgroundColor: colors.surfaceContainer, boxShadow: depth.compact },
   statValue: { color: colors.onSurface, flexShrink: 1, fontSize: 14, fontWeight: '900', fontVariant: ['tabular-nums'], ...display },
   statLabel: { color: colors.onSurfaceVariant, flexShrink: 1, fontSize: 13 },
-  panel: { gap: 12, padding: 14, borderRadius: 24, backgroundColor: colors.surfaceContainer, boxShadow: depth.compact,
-    borderWidth: 1, borderColor: colors.outlineVariant },
+  panel: { gap: 12, padding: pop ? 0 : 14, borderRadius: 24, backgroundColor: pop ? colors.surface : colors.surfaceContainer, boxShadow: depth.compact,
+    borderWidth: pop ? 0 : 1, borderColor: colors.outlineVariant },
   title: { color: colors.onSurface, fontSize: 18, fontWeight: '900', flexShrink: 1, ...display },
   body: { color: colors.onSurfaceVariant, fontSize: 13, lineHeight: 18 },
   calendar: { flexDirection: 'row', gap: 3, paddingTop: 21 },
@@ -220,7 +239,7 @@ const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.
   month: { position: 'absolute', top: -21, left: 0, width: 48, color: colors.onSurfaceVariant, fontSize: 10, lineHeight: 17 },
   lastMonth: { left: undefined, right: 0, textAlign: 'right' },
   weekday: { height: 13, fontSize: 9, lineHeight: 13, color: colors.onSurfaceVariant },
-  day: { height: 13, borderRadius: 3, backgroundColor: colors.surfaceHigh, borderWidth: 1, borderColor: colors.outlineVariant },
+  day: { height: 13, borderRadius: pop ? 8 : 3, backgroundColor: colors.surfaceHigh, borderWidth: 1, borderColor: colors.outlineVariant },
   activeDay: { backgroundColor: colors.primary, borderColor: colors.primary },
   multipleDay: { borderWidth: 2, borderColor: colors.onPrimary },
   futureDay: { opacity: 0 },

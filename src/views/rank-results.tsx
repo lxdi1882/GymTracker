@@ -21,18 +21,20 @@ import { ComicBurst, ComicHalftone } from './comic-art';
 import { MuscleGoalReveal } from './muscle-goal-reveal';
 import { MuscleHeatmapCard } from './muscle-heatmap-card';
 import { MedalBurst } from './pop-art';
-import { useAppSound } from '../app-sounds';
+import { RecapSound, useRecapAudio, useRecapSound } from '../recap-audio';
+import { bold, Bounce, coral, ink, mango, marine, medium, mint, paper, StarLifter, Wave } from './rhythm';
 import { WorkoutSetReplay, type ReplayVolume } from './workout-set-replay';
 
-const replayDelay = 330;
-const revealDelay = 1970;
+const replayDelay = 860;
 
-function LevelProgress({ training, newTrainingDay }: {
+function LevelProgress({ training, newTrainingDay, ready }: {
+  ready: boolean;
   training: TrainingLevel;
   newTrainingDay: boolean;
 }) {
   const styles = useStyles();
   const reduced = useContext(ReducedMotion);
+  const play = useRecapSound();
   const { level, days, daysToNext } = training;
   const rollover = newTrainingDay && days === 0 && level > 1;
   const finalFraction = days / 5;
@@ -46,15 +48,19 @@ function LevelProgress({ training, newTrainingDay }: {
       setPhase('after');
       return;
     }
+    if (!ready) return;
     setPhase(rollover ? 'before' : 'after');
     progress.setValue(beforeFraction);
     let reset: ReturnType<typeof setTimeout> | undefined;
-    const fill = Animated.spring(progress, {
-      toValue: rollover ? 1 : finalFraction, delay: revealDelay, ...motion.spatial,
-      overshootClamping: true, useNativeDriver: nativeMotion, isInteraction: false,
+    const charge = setTimeout(() => play('charge'), 215);
+    const fill = Animated.timing(progress, {
+      toValue: rollover ? 1 : finalFraction, delay: 215, duration: 420, easing: motion.enter,
+      useNativeDriver: nativeMotion, isInteraction: false,
     });
     fill.start(({ finished }) => {
-      if (!finished || !rollover) return;
+      if (!finished) return;
+      play(rollover ? 'level' : 'goal');
+      if (!rollover) return;
       setPhase('rollover');
       reset = setTimeout(() => {
         progress.setValue(finalFraction);
@@ -62,10 +68,11 @@ function LevelProgress({ training, newTrainingDay }: {
       }, 520);
     });
     return () => {
+      clearTimeout(charge);
       fill.stop();
       clearTimeout(reset);
     };
-  }, [beforeFraction, finalFraction, newTrainingDay, progress, reduced, rollover]);
+  }, [ready, play, beforeFraction, finalFraction, newTrainingDay, progress, reduced, rollover]);
 
   return (
     <View style={styles.level} accessible
@@ -79,12 +86,14 @@ function LevelProgress({ training, newTrainingDay }: {
       <View style={styles.track}>
         <Animated.View style={[styles.trackFill, { transform: [{ scaleX: progress }] }]} />
       </View>
-      <Text style={styles.meta}>{daysToNext} training {daysToNext === 1 ? 'day' : 'days'} to Level {level + 1}</Text>
+      <Text style={styles.meta}>{phase === 'before' ? `1 training day to Level ${level}`
+        : `${daysToNext} training ${daysToNext === 1 ? 'day' : 'days'} to Level ${level + 1}`}</Text>
     </View>
   );
 }
 
-function AfterVolume({ children }: { children: ReactNode }) {
+function AfterVolume({ children, ready }: { children: ReactNode; ready: boolean }) {
+  const play = useRecapSound();
   const styles = useStyles();
   const reduced = useContext(ReducedMotion);
   const progress = useRef(new Animated.Value(reduced ? 1 : 0)).current;
@@ -93,13 +102,15 @@ function AfterVolume({ children }: { children: ReactNode }) {
       progress.setValue(1);
       return;
     }
+    if (!ready) return;
+    play('shine');
     const reveal = Animated.spring(progress, {
-      toValue: 1, delay: revealDelay, ...motion.spatial,
+      toValue: 1, ...motion.spatial,
       overshootClamping: true, useNativeDriver: nativeMotion, isInteraction: false,
     });
     reveal.start();
     return () => reveal.stop();
-  }, [progress, reduced]);
+  }, [ready, play, progress, reduced]);
   return (
     <Animated.View style={[styles.winList, {
       opacity: progress,
@@ -145,7 +156,6 @@ function ResultMedal({ children, label, bigWin }: {
         { rotate: value.interpolate({ inputRange: [0, 1], outputRange: [bigWin ? '-12deg' : '-4deg', '0deg'] }) },
       ],
     }]} accessible accessibilityLabel={label}>
-      {pop && <MedalBurst />}
       {children}
     </Animated.View>
   );
@@ -161,6 +171,7 @@ function ResultVolume({ label, progress, total, style }: {
 }) {
   const unit = useWeightUnit();
   const reduced = useContext(ReducedMotion);
+  const play = useRecapSound();
   const animate = !reduced && Number.isFinite(total);
   const { target, duration } = progress;
   const [value, setValue] = useState(0);
@@ -185,7 +196,10 @@ function ResultVolume({ label, progress, total, style }: {
     animation.start(({ finished }) => {
       if (!finished) return;
       setValue(target);
-      if (target === total) land.start();
+      if (target === total) {
+        play('land');
+        land.start();
+      }
     });
     return () => {
       count.removeListener(subscription);
@@ -193,24 +207,32 @@ function ResultVolume({ label, progress, total, style }: {
       land.stop();
       scale.setValue(1);
     };
-  }, [animate, count, duration, scale, target, total]);
+  }, [play, animate, count, duration, scale, target, total]);
 
   return (
-    <Animated.Text accessible style={[style, { transform: [{ scale }] }]}
+    <Animated.Text accessible adjustsFontSizeToFit numberOfLines={1} style={[style, { transform: [{ scale }] }]}
       accessibilityLabel={`${label}, ${formatWeight(total, unit)}`}>
-      {formatWeight(animate ? value : total, unit)}
+      {formatWeight(animate && value !== total ? Math.floor(value) : total, unit)}
     </Animated.Text>
   );
 }
 
-export function SessionResults({ result, catalog, profileSex, workoutHeatmapFullColorSets, onClose, onHistory }: {
+type ResultProps = {
+  muted: boolean;
   result: SessionResult;
   catalog: Exercise[];
   profileSex?: Comparison['sex'];
   workoutHeatmapFullColorSets: WorkoutHeatmapFullColorSets;
   onClose: () => void;
   onHistory: () => void;
-}) {
+};
+
+export function SessionResults(props: ResultProps) {
+  const [run, setRun] = useState(0);
+  return <ScoreReveal key={run} {...props} replay={() => setRun(n => n + 1)} />;
+}
+
+function ScoreReveal({ result, catalog, profileSex, workoutHeatmapFullColorSets, muted, onClose, onHistory, replay }: ResultProps & { replay: () => void }) {
   const theme = useTheme();
   const { colors } = theme;
   const newspaper = theme === themes['training-times'];
@@ -227,14 +249,14 @@ export function SessionResults({ result, catalog, profileSex, workoutHeatmapFull
   const [volumeProgress, setVolumeProgress] = useState<ReplayVolume>({ target: 0, duration: 0 });
   const [goalsRevealed, setGoalsRevealed] = useState(!result.muscleGoalGains.length);
   const [setsRevealed, setSetsRevealed] = useState(() => result.workout.exercises.every(({ sets }) => !sets.length));
-  const [heroShown, setHeroShown] = useState(false);
+  const [followGoals, setFollowGoals] = useState(false);
   useLayoutEffect(() => {
     // Give even a one-set workout time to show the grade and volume before following goals.
-    if (settled || reduced || !result.muscleGoalGains.length) return;
-    const timer = setTimeout(() => setHeroShown(true), 2650);
+    if (settled || reduced || !setsRevealed || !result.muscleGoalGains.length) return;
+    const timer = setTimeout(() => setFollowGoals(true), result.newTrainingDay ? 1250 : 740);
     return () => clearTimeout(timer);
-  }, [reduced, settled, result.muscleGoalGains.length]);
-  const play = useAppSound();
+  }, [reduced, settled, setsRevealed, result.newTrainingDay, result.muscleGoalGains.length]);
+  const { play, stop } = useRecapAudio(muted);
   const [recordHit, setRecordHit] = useState(false);
   useLayoutEffect(() => {
     const cue = setTimeout(() => play('finish'), reduced ? 0 : 125);
@@ -245,7 +267,7 @@ export function SessionResults({ result, catalog, profileSex, workoutHeatmapFull
     const cue = setTimeout(() => {
       play('record');
       setRecordHit(true);
-    }, reduced ? 470 : 780);
+    }, reduced ? 470 : 540);
     return () => clearTimeout(cue);
   }, [play, reduced, result.recordCount, settled]);
   const canSkip = !reduced && !settled && (!summaryRevealed || !goalsRevealed || !setsRevealed);
@@ -254,9 +276,10 @@ export function SessionResults({ result, catalog, profileSex, workoutHeatmapFull
   }, [reduced]);
   useLayoutEffect(() => {
     if (reduced || settled) return;
-    const timer = setTimeout(() => setSummaryRevealed(true), 4100);
+    if (!setsRevealed) return;
+    const timer = setTimeout(() => setSummaryRevealed(true), 1550);
     return () => clearTimeout(timer);
-  }, [reduced, settled]);
+  }, [reduced, settled, setsRevealed]);
 
   const duration = result.workout.durationSeconds;
   const time = duration < 60 ? '<1 min' : formatSessionMinutes(duration * 1000);
@@ -301,126 +324,169 @@ export function SessionResults({ result, catalog, profileSex, workoutHeatmapFull
   );
 
   return (
-    <MotionSheet expanded onClose={onClose}>
+    <MotionSheet expanded onClose={onClose} fullScreen={theme.pop}>
       {(dismiss) => (
-        <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.sheet}>
-          <ReducedMotion.Provider value={reduced || settled}>
-            <ScrollView ref={scrollView} onScrollBeginDrag={() => { userScrolled.current = true; }}
-              showsVerticalScrollIndicator={false} contentContainerStyle={styles.resultBody}>
-              {comicRecord && (
-                <View style={styles.comicSplash}>
-                  <View style={styles.splashArt}>
-                    <ComicHalftone style={styles.splashDots} color={colors.primary} />
-                    <Reveal change="personal record" distance={8}>
-                      <ComicBurst style={styles.recordBurst}>
-                        <Text style={styles.kapow} maxFontSizeMultiplier={1.2}>KAPOW!</Text>
-                      </ComicBurst>
-                    </Reveal>
-                  </View>
-                  <Text accessibilityRole="header" style={styles.comicRecordTitle}>
-                    {result.recordCount === 1 ? 'New personal record' : `PRs on ${result.recordCount} lifts`}
-                  </Text>
-                  <Text style={styles.comicRecordDetail}>{describeHighlight(comicRecord, name, unit)}</Text>
-                </View>
-              )}
-              <View style={[styles.sessionHero, newspaper && styles.printHero, comic && styles.comicHero]}>
-                {newspaper && <Text style={styles.sportsDesk}>Workout recap</Text>}
-                <View style={styles.sessionHeading}>
-                  <View style={styles.sessionHeadingText}>
-                    <Text accessibilityRole="header" style={[styles.sessionTitle, newspaper && styles.printHeadline]}>
-                      {newspaper && featuredRecord ? `${name(featuredRecord.exerciseId)} sets a PR` : 'Workout complete'}
-                    </Text>
-                    {result.recordCount > 0 && !comicRecord && !(newspaper && featuredRecord && result.recordCount === 1) && (
-                      <Reveal change={Number(recordHit)} distance={4} popIn={recordHit} style={styles.recordLabel}>
-                        <Text style={[styles.sessionRecord, theme.pop && styles.popRecord, newspaper && styles.printRecord]}>
-                          {result.recordCount === 1 ? 'New PR' : `PRs on ${result.recordCount} lifts`}
-                        </Text>
+        <RecapSound.Provider value={play}>
+          <SafeAreaView edges={theme.pop ? ['top', 'bottom', 'left', 'right'] : ['bottom', 'left', 'right']} style={styles.sheet}>
+            <ReducedMotion.Provider value={reduced || settled}>
+              <ScrollView ref={scrollView} onScrollBeginDrag={() => { userScrolled.current = true; }}
+                showsVerticalScrollIndicator={false} contentContainerStyle={styles.resultBody}>
+                {comicRecord && (
+                  <View style={styles.comicSplash}>
+                    <View style={styles.splashArt}>
+                      <ComicHalftone style={styles.splashDots} color={colors.primary} />
+                      <Reveal change="personal record" distance={8}>
+                        <ComicBurst style={styles.recordBurst}>
+                          <Text style={styles.kapow} maxFontSizeMultiplier={1.2}>KAPOW!</Text>
+                        </ComicBurst>
                       </Reveal>
-                    )}
-                    {result.workout.lightDay && <Text style={styles.sessionRecord}>Light Day</Text>}
-                    <Text style={styles.sessionCaption}>{describeSessionGrade(result)}</Text>
-                  </View>
-                  {result.grade ? (
-                    <ResultMedal bigWin={bigWin} label={`Session grade ${result.grade}`}>
-                      <Text style={[styles.grade, bigWin && styles.gradeWin, theme.pop && styles.popGrade, newspaper && styles.printGrade]}>{result.grade}</Text>
-                    </ResultMedal>
-                  ) : theme.pop && (
-                    <ResultMedal bigWin={!!result.recordCount} label={result.recordCount ? 'Personal record' : 'Workout saved'}>
-                      <MaterialCommunityIcons name={result.recordCount ? 'trophy' : 'check-bold'} size={44} color="#542F15" accessible={false} />
-                    </ResultMedal>
-                  )}
-                </View>
-                {checkInMessage && (
-                  <Reveal change={result.workout.id} springFade style={styles.checkInMoment}>
-                    <CheckInEmblem icon={checkInIcon} />
-                    <Text style={styles.checkInMessage}>{checkInMessage}</Text>
-                  </Reveal>
-                )}
-                <View style={styles.volumeRow}>
-                  <View style={styles.resultText}>
-                    {featuredPin ? <>
-                      <Text style={styles.volumeLabel}>{name(featuredPin.exerciseId)}{featuredPin.set.isWarmup ? ' · Warm-up' : ''}</Text>
-                      <Text style={styles.volumeValue}>{describeWorkingSet(featuredPin.exerciseId, featuredPin.set, unit)}</Text>
-                    </> : <>
-                      <Text aria-hidden style={styles.volumeLabel}>{volumeLabel}</Text>
-                      <ResultVolume label={volumeLabel} total={volume} progress={volumeProgress} style={styles.volumeValue} />
-                    </>}
-                  </View>
-                  {!featuredPin && (
-                    <View style={styles.volumeIcon}>
-                      <MaterialCommunityIcons name="dumbbell" size={24} color={colors.chartInk} accessible={false} />
                     </View>
+                    <Text accessibilityRole="header" style={styles.comicRecordTitle}>
+                      {result.recordCount === 1 ? 'New personal record' : `PRs on ${result.recordCount} lifts`}
+                    </Text>
+                    <Text style={styles.comicRecordDetail}>{describeHighlight(comicRecord, name, unit)}</Text>
+                  </View>
+                )}
+                {theme.pop ? <>
+                  <View style={styles.banner}>
+                    <View style={styles.bannerCopy}>
+                      <Text accessibilityRole="header" style={styles.headline}>Workout complete!</Text>
+                      <Text style={styles.caption}>{describeSessionGrade(result)}</Text>
+                      {result.workout.lightDay && <Text style={styles.caption}>Light Day</Text>}
+                      {result.recordCount > 0 &&
+                        <Reveal change={Number(recordHit)} distance={5} popIn={recordHit} style={styles.recordLabel}>
+                          <Text style={styles.ribbon}>{result.recordCount === 1 ? 'New PR' : `PRs on ${result.recordCount} lifts`}</Text>
+                        </Reveal>}
+                    </View>
+                    <Bounce delay={125} tilt={12} style={styles.star}>
+                      <StarLifter victory />
+                      <MedalBurst />
+                    </Bounce>
+                    <Wave fill={marine} height={35} />
+                  </View>
+                  <View style={styles.score}>
+                    <View style={styles.scoreLine}>
+                      <View style={styles.resultText}>
+                        {featuredPin ? <>
+                          <Text style={styles.scoreLabel}>{name(featuredPin.exerciseId)}{featuredPin.set.isWarmup ? ' · Warm-up' : ''}</Text>
+                          <Text style={styles.pinValue}>{describeWorkingSet(featuredPin.exerciseId, featuredPin.set, unit)}</Text>
+                        </> : <>
+                          <Text aria-hidden style={styles.scoreLabel}>{volumeLabel}</Text>
+                          <ResultVolume label={volumeLabel} total={volume} progress={volumeProgress} style={styles.scoreValue} />
+                        </>}
+                      </View>
+                      <ResultMedal bigWin={bigWin || !!result.recordCount}
+                        label={result.grade ? 'Session grade ' + result.grade : result.recordCount ? 'Personal record' : 'Workout saved'}>
+                        {result.grade ? <Text style={styles.scoreGrade}>{result.grade}</Text> :
+                          <MaterialCommunityIcons name={result.recordCount ? 'trophy' : 'check-bold'} size={35} color={ink} />}
+                      </ResultMedal>
+                    </View>
+                    {boxScore}
+                  </View>
+                  {checkInMessage && <Bounce delay={365} tilt={0} onStart={() => play('shine')} style={styles.message}>
+                    <MaterialCommunityIcons name={checkInIcon} color={colors.primary} size={24} accessible={false} />
+                    <Text style={styles.messageCopy}>{checkInMessage}</Text>
+                  </Bounce>}
+                </> : <View style={[styles.sessionHero, newspaper && styles.printHero, comic && styles.comicHero]}>
+                  {newspaper && <Text style={styles.sportsDesk}>Workout recap</Text>}
+                  <View style={styles.sessionHeading}>
+                    <View style={styles.sessionHeadingText}>
+                      <Text accessibilityRole="header" style={[styles.sessionTitle, newspaper && styles.printHeadline]}>
+                        {newspaper && featuredRecord ? `${name(featuredRecord.exerciseId)} sets a PR` : 'Workout complete'}
+                      </Text>
+                      {result.recordCount > 0 && !comicRecord && !(newspaper && featuredRecord && result.recordCount === 1) && (
+                        <Reveal change={Number(recordHit)} distance={4} popIn={recordHit} style={styles.recordLabel}>
+                          <Text style={[styles.sessionRecord, newspaper && styles.printRecord]}>
+                            {result.recordCount === 1 ? 'New PR' : `PRs on ${result.recordCount} lifts`}
+                          </Text>
+                        </Reveal>
+                      )}
+                      {result.workout.lightDay && <Text style={styles.sessionRecord}>Light Day</Text>}
+                      <Text style={styles.sessionCaption}>{describeSessionGrade(result)}</Text>
+                    </View>
+                    {result.grade ? (
+                      <ResultMedal bigWin={bigWin} label={`Session grade ${result.grade}`}>
+                        <Text style={[styles.grade, bigWin && styles.gradeWin, newspaper && styles.printGrade]}>{result.grade}</Text>
+                      </ResultMedal>
+                    ) : null}
+                  </View>
+                  {checkInMessage && (
+                    <Reveal change={result.workout.id} springFade style={styles.checkInMoment}>
+                      <CheckInEmblem icon={checkInIcon} />
+                      <Text style={styles.checkInMessage}>{checkInMessage}</Text>
+                    </Reveal>
                   )}
+                  <View style={styles.volumeRow}>
+                    <View style={styles.resultText}>
+                      {featuredPin ? <>
+                        <Text style={styles.volumeLabel}>{name(featuredPin.exerciseId)}{featuredPin.set.isWarmup ? ' · Warm-up' : ''}</Text>
+                        <Text style={styles.volumeValue}>{describeWorkingSet(featuredPin.exerciseId, featuredPin.set, unit)}</Text>
+                      </> : <>
+                        <Text aria-hidden style={styles.volumeLabel}>{volumeLabel}</Text>
+                        <ResultVolume label={volumeLabel} total={volume} progress={volumeProgress} style={styles.volumeValue} />
+                      </>}
+                    </View>
+                    {!featuredPin && (
+                      <View style={styles.volumeIcon}>
+                        <MaterialCommunityIcons name="dumbbell" size={24} color={colors.chartInk} accessible={false} />
+                      </View>
+                    )}
+                  </View>
+                </View>}
+                {newspaper && boxScore}
+                <WorkoutSetReplay exercises={result.workout.exercises} catalog={catalog} pinKgPerLevel={recapPinKgPerLevel}
+                  delay={replayDelay} onComplete={setSetsRevealed} onVolumeChange={setVolumeProgress} />
+                {!newspaper && !theme.pop && boxScore}
+                {result.plannedSets > 0 && result.workingSets > result.completedSets && (
+                  <Text style={styles.meta}>{result.workingSets} working sets logged, including extras</Text>
+                )}
+                <View style={styles.levelCard}>
+                  <LevelProgress ready={setsRevealed} training={result.training} newTrainingDay={result.newTrainingDay} />
                 </View>
-              </View>
-              {newspaper && boxScore}
-              <WorkoutSetReplay exercises={result.workout.exercises} catalog={catalog} pinKgPerLevel={recapPinKgPerLevel}
-                delay={replayDelay} onComplete={setSetsRevealed} onVolumeChange={setVolumeProgress} />
-              {!newspaper && boxScore}
-              {result.plannedSets > 0 && result.workingSets > result.completedSets && (
-                <Text style={styles.meta}>{result.workingSets} working sets logged, including extras</Text>
+                {!!result.muscleGoalGains.length && (
+                  <MuscleGoalReveal gains={result.muscleGoalGains} ready={followGoals}
+                    getScrollView={autoScroll} onComplete={setGoalsRevealed} />
+                )}
+                <MuscleHeatmapCard title="Muscles worked" counts={heatmapCounts} catalog={catalog} getScrollView={getScrollView}
+                  profileSex={profileSex} fullColorSets={workoutHeatmapFullColorSets} empty="No working sets in this workout." />
+                {(supportingHeadline || supportingHighlights.length > 0 || result.baselines.length > 0) && <AfterVolume ready={setsRevealed}>
+                  {supportingHeadline && <Text accessibilityRole="header" style={styles.strong}>{supportingHeadline}</Text>}
+                  {featuredBadge && <Text style={styles.meta}>{name(featuredBadge.exerciseId)}
+                    {featuredBadge.set ? ` · ${describeWorkingSet(featuredBadge.exerciseId, featuredBadge.set, unit)}` : ''}
+                  </Text>}
+                  {badgeTarget && <Text style={styles.meta}>{badgeTarget}</Text>}
+                  {supportingHighlights.map((highlight) => (
+                    <Text key={`${highlight.exerciseId}:${highlight.kind}`} style={styles.meta}>{describeHighlight(highlight, name, unit)}</Text>
+                  ))}
+                  {result.badgeChanges.filter((badge) => badge !== featuredBadge).map((badge) => (
+                    <Text key={badge.exerciseId} style={styles.meta}>{name(badge.exerciseId)} · {badge.previous ? `${badge.previous} → ` : 'First placement · '}{badge.name}</Text>
+                  ))}
+                  {!!result.baselines.length && <Text style={styles.meta}>Baseline work · {result.baselines.map(name).join(', ')}</Text>}
+                </AfterVolume>}
+              </ScrollView>
+            </ReducedMotion.Provider>
+            <View style={styles.footer}>
+              {!reduced && (
+                <MotionPressable accessibilityRole="button" onPress={() => {
+                  stop();
+                  if (canSkip) setSettled(true);
+                  else replay();
+                }} style={styles.skipButton}>
+                  <MaterialCommunityIcons name={canSkip ? 'skip-forward' : 'replay'} size={17} color={colors.primary} accessible={false} />
+                  <Text style={styles.skipLabel}>{canSkip ? 'Skip reveal' : 'Replay'}</Text>
+                </MotionPressable>
               )}
-              {!!result.muscleGoalGains.length && (
-                <MuscleGoalReveal gains={result.muscleGoalGains} ready={setsRevealed && heroShown}
-                  getScrollView={autoScroll} onComplete={setGoalsRevealed} />
-              )}
-              <MuscleHeatmapCard title="Muscles worked" counts={heatmapCounts} catalog={catalog} getScrollView={getScrollView}
-                profileSex={profileSex} fullColorSets={workoutHeatmapFullColorSets} empty="No working sets in this workout." />
-              {(supportingHeadline || supportingHighlights.length > 0 || result.baselines.length > 0) && <AfterVolume>
-                {supportingHeadline && <Text accessibilityRole="header" style={styles.strong}>{supportingHeadline}</Text>}
-                {featuredBadge && <Text style={styles.meta}>{name(featuredBadge.exerciseId)}
-                  {featuredBadge.set ? ` · ${describeWorkingSet(featuredBadge.exerciseId, featuredBadge.set, unit)}` : ''}
-                </Text>}
-                {badgeTarget && <Text style={styles.meta}>{badgeTarget}</Text>}
-                {supportingHighlights.map((highlight) => (
-                  <Text key={`${highlight.exerciseId}:${highlight.kind}`} style={styles.meta}>{describeHighlight(highlight, name, unit)}</Text>
-                ))}
-                {result.badgeChanges.filter((badge) => badge !== featuredBadge).map((badge) => (
-                  <Text key={badge.exerciseId} style={styles.meta}>{name(badge.exerciseId)} · {badge.previous ? `${badge.previous} → ` : 'First placement · '}{badge.name}</Text>
-                ))}
-                {!!result.baselines.length && <Text style={styles.meta}>Baseline work · {result.baselines.map(name).join(', ')}</Text>}
-              </AfterVolume>}
-              <View style={styles.levelCard}>
-                <LevelProgress training={result.training} newTrainingDay={result.newTrainingDay} />
+              <View style={styles.footerActions}>
+                <MotionPressable accessibilityRole="button" onPress={() => { stop(); dismiss(onHistory); }} style={[styles.footerButton, styles.secondaryButton]}>
+                  <Text style={styles.secondaryLabel}>View workout</Text>
+                </MotionPressable>
+                <MotionPressable accessibilityRole="button" onPress={() => { stop(); dismiss(); }} style={[styles.footerButton, styles.primaryButton]}>
+                  <Text style={styles.primaryLabel}>Done</Text>
+                </MotionPressable>
               </View>
-            </ScrollView>
-          </ReducedMotion.Provider>
-          <View style={styles.footer}>
-            {canSkip && (
-              <MotionPressable accessibilityRole="button" onPress={() => setSettled(true)} style={styles.skipButton}>
-                <Text style={styles.skipLabel}>Skip reveal</Text>
-              </MotionPressable>
-            )}
-            <View style={styles.footerActions}>
-              <MotionPressable accessibilityRole="button" onPress={() => dismiss(onHistory)} style={[styles.footerButton, styles.secondaryButton]}>
-                <Text style={styles.secondaryLabel}>View workout</Text>
-              </MotionPressable>
-              <MotionPressable accessibilityRole="button" onPress={() => dismiss()} style={[styles.footerButton, styles.primaryButton]}>
-                <Text style={styles.primaryLabel}>Done</Text>
-              </MotionPressable>
             </View>
-          </View>
-        </SafeAreaView>
+          </SafeAreaView>
+        </RecapSound.Provider>
       )}
     </MotionSheet>
   );
@@ -430,20 +496,38 @@ function Stat({ label, value, tone }: {
   label: string; value: string; tone: 'primaryContainer' | 'secondaryContainer' | 'tertiaryContainer';
 }) {
   const theme = useTheme();
-  const { colors, pop } = theme;
+  const { pop } = theme;
   const styles = useStyles();
   const newspaper = theme === themes['training-times'];
   return (
-    <View style={[styles.stat, pop && { backgroundColor: colors[tone] }]}>
-      <Text style={[styles.statValue, newspaper && styles.boxScoreValue]}>{value}</Text>
+    <View style={styles.stat}>
+      <Text style={[styles.statValue, pop && { color: tone === 'primaryContainer' ? mint : tone === 'secondaryContainer' ? mango : coral }, newspaper && styles.boxScoreValue]}>{value}</Text>
       {label && <Text style={[styles.meta, styles.statLabel]}>{label}</Text>}
     </View>
   );
 }
 
-const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.create({
-  sheet: { flex: 1, paddingTop: 14, paddingHorizontal: 16 },
-  resultBody: { gap: 12, paddingBottom: 10 },
+const useStyles = createThemedStyles(({ pop, display, colors, depth }) => StyleSheet.create({
+  sheet: { flex: 1, alignSelf: 'center', width: '100%', maxWidth: 600, paddingTop: pop ? 0 : 14,
+    backgroundColor: pop ? colors.surface : colors.surfaceContainer },
+  banner: { marginHorizontal: -16, backgroundColor: mango, paddingHorizontal: 21, paddingTop: 16, paddingBottom: 38,
+    flexDirection: 'row', alignItems: 'center', minHeight: 205 },
+  bannerCopy: { flex: 1, gap: 6 },
+  headline: { ...bold, fontSize: 34, color: ink, letterSpacing: -1.3 },
+  caption: { ...medium, fontSize: 14, color: ink },
+  ribbon: { ...bold, fontSize: 15, color: paper, backgroundColor: ink, paddingHorizontal: 13, paddingVertical: 5, borderRadius: 20, overflow: 'hidden' },
+  star: { width: '43%', marginEnd: -10, aspectRatio: 240 / 226 },
+  score: { marginTop: -13, marginHorizontal: -16, backgroundColor: marine, borderBottomLeftRadius: 37, borderBottomRightRadius: 37,
+    paddingHorizontal: 21, paddingBottom: 9, paddingTop: 6, gap: 12 },
+  scoreLine: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  scoreLabel: { ...medium, fontSize: 15, color: '#C5EDDF' },
+  scoreValue: { ...bold, fontSize: 45, color: paper, letterSpacing: -1.5, transformOrigin: 'left center' },
+  pinValue: { ...bold, fontSize: 26, color: paper },
+  scoreGrade: { ...bold, color: ink, fontSize: 36 },
+  message: { flexDirection: 'row', gap: 10, alignItems: 'center', paddingHorizontal: 5, paddingVertical: 4 },
+  messageCopy: { ...medium, color: colors.onSurface, flex: 1, fontSize: 15 },
+
+  resultBody: { paddingHorizontal: 16, gap: 12, paddingBottom: 10 },
   sessionHero: { borderRadius: 32, backgroundColor: colors.chartSurface, padding: 17, gap: 12, boxShadow: depth.compact },
   printHero: { borderRadius: 0, borderTopWidth: 3, borderBottomWidth: 1, borderColor: colors.chartInk,
     backgroundColor: colors.surface, paddingHorizontal: 4, boxShadow: 'none' },
@@ -476,31 +560,29 @@ const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.
   winList: { paddingHorizontal: 6, paddingVertical: 3, gap: 10 },
   medal: { minWidth: 86, minHeight: 86, borderRadius: 100, borderWidth: 2, borderColor: colors.chartLine, backgroundColor: colors.primaryContainer, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
   medalWin: { backgroundColor: colors.tertiaryContainer },
-  popMedal: { backgroundColor: '#FFCE6E', borderWidth: 4, borderColor: '#FFF3BC', boxShadow: '0px 5px 0px #DF8540' },
-  popGrade: { color: '#542F15' },
+  popMedal: { minWidth: 72, minHeight: 72, backgroundColor: mango, borderWidth: 3, borderColor: paper, boxShadow: '0px 4px 0px #D68035' },
   recordLabel: { alignSelf: 'flex-start', maxWidth: '100%' },
-  popRecord: { alignSelf: 'flex-start', borderRadius: 14, paddingHorizontal: 11, paddingVertical: 4, backgroundColor: '#FF99A9', color: '#411E37' },
   printMedal: { borderRadius: 2, borderWidth: 3, backgroundColor: colors.surface },
   grade: { color: colors.onPrimaryContainer, fontSize: 50, fontWeight: '900', textAlign: 'center', ...display },
   gradeWin: { color: colors.onTertiaryContainer },
   printGrade: { color: colors.chartLine, fontFamily: newspaperSerif },
-  statGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  statGrid: { borderTopWidth: pop ? 1 : 0, borderTopColor: '#FFFFFF45', flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   boxScore: { borderTopWidth: 2, borderBottomWidth: 1, borderColor: colors.outline, backgroundColor: colors.surfaceContainer },
   boxScoreValue: { fontFamily: newspaperSerif, fontSize: 23 },
   stat: { borderRadius: 20, flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'flex-start', gap: 3, paddingVertical: 10, paddingHorizontal: 4 },
-  statLabel: { textAlign: 'center' },
-  statValue: { color: colors.onSurface, fontSize: 18, fontWeight: '800', fontVariant: ['tabular-nums'], ...display },
-  levelCard: { backgroundColor: colors.surfaceHigh, borderRadius: 16, padding: 13, gap: 5, boxShadow: depth.recessed },
+  statLabel: { textAlign: 'center', color: pop ? paper : colors.onSurfaceVariant },
+  statValue: { color: colors.onSurface, fontSize: pop ? 22 : 18, fontWeight: '800', fontVariant: ['tabular-nums'], ...display },
+  levelCard: { backgroundColor: pop ? colors.primaryContainer : colors.surfaceHigh, borderRadius: pop ? 26 : 16, padding: 16, gap: 5, boxShadow: depth.recessed },
   level: { gap: 5 },
-  track: { height: 6, borderRadius: 3, backgroundColor: colors.outlineVariant, overflow: 'hidden' },
-  trackFill: { height: 6, borderRadius: 3, backgroundColor: colors.primary, transformOrigin: I18nManager.isRTL ? 'right center' : 'left center' },
+  track: { height: pop ? 10 : 6, borderRadius: 6, backgroundColor: pop ? colors.surface : colors.outlineVariant, overflow: 'hidden' },
+  trackFill: { height: pop ? 10 : 6, borderRadius: 3, backgroundColor: colors.primary, transformOrigin: I18nManager.isRTL ? 'right center' : 'left center' },
   metaLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
   meta: { color: colors.onSurfaceVariant, fontSize: 13, lineHeight: 18 },
-  strong: { color: colors.onSurface, fontSize: 14, fontWeight: '700' },
-  positive: { color: colors.onSecondaryContainer, fontSize: 14, fontWeight: '800' },
-  footer: { gap: 2, paddingVertical: 8 },
+  strong: { color: colors.onSurface, fontSize: pop ? 17 : 14, fontWeight: '700', ...display },
+  positive: { color: pop ? colors.onPrimaryContainer : colors.onSecondaryContainer, fontSize: 14, fontWeight: '800' },
+  footer: { gap: 2, paddingHorizontal: 16, paddingBottom: 9, borderTopWidth: pop ? 1 : 0, borderColor: colors.outlineVariant },
   footerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  skipButton: { alignSelf: 'flex-end', minHeight: 48, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
+  skipButton: { flexDirection: 'row', gap: 6, alignSelf: 'center', minHeight: 44, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
   skipLabel: { color: colors.primary, fontSize: 14, fontWeight: '700' },
   footerButton: { flexGrow: 1, minHeight: 48, justifyContent: 'center', alignItems: 'center', borderRadius: 26, paddingVertical: 9, paddingHorizontal: 12 },
   primaryButton: { backgroundColor: colors.primary },

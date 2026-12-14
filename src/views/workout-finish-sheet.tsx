@@ -1,3 +1,5 @@
+import Icon from '@expo/vector-icons/MaterialCommunityIcons';
+import { Bounce, coral, ink, mango, mint, Stamp } from './rhythm';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -15,7 +17,7 @@ export function WorkoutFinishSheet({ busy, canUpdate, onSave, onClose }: {
   onSave: (options: WorkoutFinishOptions) => Promise<boolean | undefined> | undefined;
   onClose: () => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, pop } = useTheme();
   const styles = useStyles();
   const [sleepRating, setSleepRating] = useState<WorkoutRating>();
   const [energyRating, setEnergyRating] = useState<WorkoutRating>();
@@ -27,7 +29,8 @@ export function WorkoutFinishSheet({ busy, canUpdate, onSave, onClose }: {
       {(dismiss) => (
         <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.content}>
           <View style={styles.heading}>
-            <CheckInEmblem icon="weather-night-partly-cloudy" idle={!busy} />
+            {pop ? <Bounce><Stamp icon="flag-checkered" color={mango} size={50} turn={-10} /></Bounce>
+              : <CheckInEmblem icon="weather-night-partly-cloudy" idle={!busy} />}
             <View style={styles.headingText}>
               <Text accessibilityRole="header" style={styles.title}>Finish workout?</Text>
               <Text style={styles.optional}>Check-in is optional</Text>
@@ -78,9 +81,11 @@ function RatingGroup({ title, labels, value, onChange, busy }: {
 }) {
   const { colors, pop } = useTheme();
   const styles = useStyles();
+  const sleep = labels === sleepLabels;
   return (
-    <View style={[styles.ratingCard, pop && { backgroundColor: labels === sleepLabels ? colors.primaryContainer : colors.tertiaryContainer }]}>
+    <View style={styles.ratingCard}>
       <View style={styles.ratingHeading}>
+        {pop && <Stamp icon={sleep ? 'weather-night' : 'lightning-bolt'} size={30} color={sleep ? mint : coral} />}
         <Text style={styles.ratingTitle}>{title}</Text>
         <Reveal change={value ?? 0} distance={3} springFade>
           <Text accessibilityLiveRegion="polite" style={styles.optional}>{value ? labels[value - 1] : '1 low · 5 high'}</Text>
@@ -92,10 +97,16 @@ function RatingGroup({ title, labels, value, onChange, busy }: {
           return <MotionPressable key={rating} accessibilityRole="button"
             accessibilityLabel={`${title}, ${rating} of 5, ${labels[rating - 1]}`}
             accessibilityState={{ selected, disabled: busy }} disabled={busy}
-            pressCorners={[selected ? 24 : 12, 9]} style={[styles.rating, selected && styles.ratingSelected]}
+            pressCorners={[pop ? 30 : selected ? 24 : 12, 9]}
+            style={[styles.rating, selected && styles.ratingSelected, pop && selected && { backgroundColor: sleep ? mint : coral }]}
             onPress={() => onChange(selected ? undefined : rating)}>
             <Reveal change={Number(selected)} distance={3} popIn={selected}>
-              <Text style={[styles.ratingValue, selected && styles.saveText]}>{rating}</Text>
+              <View style={styles.face}>
+                {pop && <Icon name={(['emoticon-cry-outline', 'emoticon-sad-outline', 'emoticon-neutral-outline',
+                  'emoticon-happy-outline', 'emoticon-excited-outline'] as const)[rating - 1]}
+                  color={selected ? ink : colors.onSurface} size={25} accessible={false} />}
+                <Text style={[styles.ratingValue, selected && styles.saveText, pop && selected && { color: ink }]}>{rating}</Text>
+              </View>
             </Reveal>
           </MotionPressable>;
         })}
@@ -135,21 +146,22 @@ export function WorkoutDiscardSheet({ busy, onDiscard, onClose }: {
   );
 }
 
-const useStyles = createThemedStyles(({ display, colors }) => StyleSheet.create({
+const useStyles = createThemedStyles(({ display, colors, pop }) => StyleSheet.create({
   content: { paddingHorizontal: 16, paddingVertical: 12, gap: 9 },
   heading: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   headingText: { flex: 1 },
   optional: { color: colors.onSurfaceVariant, fontSize: 13 },
   formScroll: { flexGrow: 0, flexShrink: 1 },
   form: { gap: 9, paddingVertical: 2 },
-  ratingCard: { borderRadius: 20, backgroundColor: colors.surfaceHigh, padding: 8, gap: 6 },
-  ratingHeading: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'baseline', gap: 5 },
-  ratingTitle: { color: colors.onSurface, fontWeight: '800', fontSize: 14, ...display },
+  face: { alignItems: 'center', gap: 1 },
+  ratingCard: { borderRadius: 20, backgroundColor: pop ? undefined : colors.surfaceHigh, padding: pop ? 0 : 8, gap: 8 },
+  ratingHeading: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 5 },
+  ratingTitle: { flexGrow: 1, flexShrink: 1, color: colors.onSurface, fontWeight: '800', fontSize: 14, ...display },
   ratingRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
-  rating: { flexGrow: 1, flexBasis: 48, minWidth: 48, minHeight: 48, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.surfaceContainer },
+  rating: { flexGrow: 1, flexBasis: 48, minWidth: 48, minHeight: pop ? 64 : 48, justifyContent: 'center', alignItems: 'center', backgroundColor: pop ? colors.surfaceHigh : colors.surfaceContainer },
   ratingSelected: { backgroundColor: colors.primary },
   ratingValue: { color: colors.onSurface, fontSize: 16, fontWeight: '800' },
-  title: { color: colors.onSurface, fontWeight: '900', fontSize: 22, ...display },
+  title: { color: colors.onSurface, fontWeight: '900', fontSize: pop ? 26 : 22, ...display },
   description: { color: colors.onSurfaceVariant, fontSize: 15, lineHeight: 21 },
   label: { color: colors.primary, fontWeight: '700', fontSize: 14 },
   input: { borderRadius: 16, minHeight: 65, backgroundColor: colors.surfaceHigh, color: colors.onSurface, padding: 9, fontSize: 15, textAlignVertical: 'top' },

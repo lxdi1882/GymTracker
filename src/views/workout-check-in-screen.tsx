@@ -233,12 +233,12 @@ function WorkoutDetails({ title, workouts, onWorkout, onClose }: WorkoutDetailsD
   );
 }
 
-const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
+const useStyles = createThemedStyles(({ display, colors }) => StyleSheet.create({
   screen: { gap: 12 },
   card: { backgroundColor: colors.surfaceContainer, borderRadius: 28, padding: 15, gap: 14 },
   heading: { flexDirection: 'row', alignItems: 'flex-start', gap: 9 },
   headingCopy: { flex: 1, gap: 4 },
-  title: { color: colors.onSurface, fontSize: 21, fontWeight: '900' },
+  title: { color: colors.onSurface, fontSize: 21, fontWeight: '900', ...display },
   section: { color: colors.onSurface, fontSize: 19, fontWeight: '900' },
   strong: { color: colors.onSurface, fontSize: 14, fontWeight: '800' },
   body: { color: colors.onSurfaceVariant, fontSize: 13, lineHeight: 18 },
@@ -252,7 +252,7 @@ const useStyles = createThemedStyles(({ colors }) => StyleSheet.create({
   plotReveal: { position: 'absolute', top: 0, left: 0, overflow: 'hidden' },
   metric: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   metricName: { color: colors.onSurface, fontSize: 15, fontWeight: '800' },
-  resultValue: { color: colors.onSurface, fontSize: 29, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  resultValue: { color: colors.onSurface, fontSize: 29, fontWeight: '900', fontVariant: ['tabular-nums'], ...display },
   waiting: { color: colors.onSurfaceVariant, fontSize: 13, fontWeight: '700' },
   comparison: { color: colors.onSurface, fontSize: 13, fontWeight: '700' },
   selectionCopy: { flex: 1, gap: 2 },

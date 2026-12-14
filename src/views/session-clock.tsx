@@ -9,6 +9,7 @@ import { FocusInput, MotionPressable, ReducedMotion, Reveal, motion, nativeMotio
 import { MotionSheet } from '../motion-sheet';
 import { useWeightUnit } from '../weight-unit-context';
 import { formatWeight } from '../weight-units';
+import { ink, mango, marine, mint, paper } from './rhythm';
 import { createThemedStyles, useTheme } from '../theme';
 import { elapsedWorkoutMs, formatElapsed, formatSessionMinutes, loggedSetGaps, sessionVolume, type WorkoutDraft } from '../workout';
 
@@ -53,7 +54,7 @@ export function WorkoutTimers({ draft, totalSets, restSince, restDeadline, worki
   onOpen: () => void;
   onOpenRest: () => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, pop: rhythm } = useTheme();
   const styles = useStyles();
   const reduced = useContext(ReducedMotion);
   const resting = restSince !== null;
@@ -173,7 +174,7 @@ export function WorkoutTimers({ draft, totalSets, restSince, restDeadline, worki
                   },
                 ]} numberOfLines={1}>{outgoingTitle.name}</Animated.Text>}
               </View>
-              <MaterialCommunityIcons name="arrow-down" size={14} color={colors.chartLine} accessible={false} />
+              <MaterialCommunityIcons name="arrow-down" size={14} color={rhythm ? mint : colors.chartLine} accessible={false} />
             </View>
           )}
           <View style={styles.countLine}>
@@ -196,20 +197,20 @@ export function WorkoutTimers({ draft, totalSets, restSince, restDeadline, worki
             accessibilityHint="Opens rest timer controls" onPress={onOpenRest} pressCorners={[16, 12]}
             style={[styles.timerReadout, restDeadline !== null && styles.activeReadout]}>
             <View style={styles.timerText}>
-              <Text style={[styles.setCount, restDeadline !== null && styles.activeLabel]}>{timerLabel}</Text>
+              <Text style={[styles.setCount, restDeadline !== null && styles.activeLabel, rhythm && { color: ink }]}>{timerLabel}</Text>
               <View style={styles.timerDigits}>
                 <MaterialCommunityIcons name="timer-outline" size={15}
-                  color={restDeadline !== null ? colors.onPrimaryContainer : colors.chartInk} accessible={false} />
-                <Text style={[styles.timerValue, restDeadline !== null && styles.activeLabel]}>{timer}</Text>
+                  color={rhythm ? ink : restDeadline !== null ? colors.onPrimaryContainer : colors.chartInk} accessible={false} />
+                <Text style={[styles.timerValue, restDeadline !== null && styles.activeLabel, rhythm && { color: ink }]}>{timer}</Text>
               </View>
             </View>
             <MaterialCommunityIcons name="chevron-down" size={15}
-              color={restDeadline !== null ? colors.onPrimaryContainer : colors.chartInk} accessible={false} />
+              color={rhythm ? ink : restDeadline !== null ? colors.onPrimaryContainer : colors.chartInk} accessible={false} />
           </MotionPressable>
         </Animated.View>
         <MotionPressable accessibilityRole="button" accessibilityLabel={`Open session log, ${totalSets} ${totalSets === 1 ? 'set' : 'sets'}, session time ${session}`}
           onPress={onOpen} style={styles.logButton}>
-          <MaterialCommunityIcons name="playlist-check" size={22} color={colors.chartInk} accessible={false} />
+          <MaterialCommunityIcons name="playlist-check" size={24} color={rhythm ? paper : colors.chartInk} accessible={false} />
         </MotionPressable>
       </View>
       <View accessibilityRole={planned ? 'progressbar' : undefined}
@@ -445,27 +446,27 @@ export function SessionLogSheet({ draft, catalog, restSince, onRemove, onClose, 
   );
 }
 
-const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.create({
-  timerCard: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: 20, backgroundColor: colors.chartSurface },
+const useStyles = createThemedStyles(({ pop, display, colors, depth }) => StyleSheet.create({
+  timerCard: { paddingHorizontal: pop ? 6 : 12, paddingVertical: 5, borderRadius: 20, backgroundColor: pop ? marine : colors.chartSurface },
   timerLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   exerciseButton: { flex: 1, minHeight: 48, minWidth: 0, justifyContent: 'center', paddingStart: 2 },
   exerciseTitleClip: { flex: 1, minWidth: 0, overflow: 'hidden' },
   exerciseName: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   outgoingTitle: { position: 'absolute', top: 0, start: 0, end: 0 },
-  timerLabel: { color: colors.chartInk, fontSize: 14, fontWeight: '800', ...display },
-  setCount: { color: colors.chartLine, fontSize: 12, fontWeight: '700', flexShrink: 1 },
+  timerLabel: { color: pop ? paper : colors.chartInk, fontSize: 14, fontWeight: '800', ...display },
+  setCount: { color: pop ? mint : colors.chartLine, fontSize: 12, fontWeight: '700', flexShrink: 1 },
   countLine: { minHeight: 18, justifyContent: 'center' },
   timerSlot: { flexShrink: 1, maxWidth: '50%' },
   timerReadout: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 7, minHeight: 48,
-    borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.chartGrid },
-  activeReadout: { backgroundColor: colors.primaryContainer, borderColor: colors.primaryContainer, boxShadow: depth.recessed },
+    backgroundColor: pop ? mint : undefined, borderRadius: 16, borderWidth: pop ? 0 : StyleSheet.hairlineWidth, borderColor: colors.chartGrid },
+  activeReadout: { backgroundColor: pop ? mango : colors.primaryContainer, borderColor: colors.primaryContainer, boxShadow: depth.recessed },
   timerText: { flexShrink: 1 },
   timerDigits: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   timerValue: { color: colors.chartAccent, fontSize: 22, fontWeight: '900', fontVariant: ['tabular-nums'], ...display },
   activeLabel: { color: colors.onPrimaryContainer },
   logButton: { minWidth: 48, maxWidth: '25%', minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 12 },
-  track: { height: 5, borderRadius: 3, overflow: 'hidden', backgroundColor: colors.chartGrid, marginBottom: 3 },
-  fill: { height: '100%', backgroundColor: colors.chartAccent, borderRadius: 3 },
+  track: { height: 5, borderRadius: 3, overflow: 'hidden', backgroundColor: pop ? '#FFFFFF40' : colors.chartGrid, marginBottom: 3, marginTop: pop ? 6 : 0 },
+  fill: { height: '100%', backgroundColor: pop ? mango : colors.chartAccent, borderRadius: 3 },
   flash: { backgroundColor: colors.chartAccent },
   pop: { position: 'absolute', start: 0, maxWidth: '100%', borderRadius: 12, paddingHorizontal: 6,
     backgroundColor: colors.primaryContainer },

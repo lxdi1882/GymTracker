@@ -19,6 +19,7 @@ import { formatElapsed, formatSetLoad, lastTimedSet, type WorkoutExercise, type 
 import { type MachineLoadPreferences } from './machine-load-choice';
 import { ExerciseDetails, ExerciseInfoButton } from './exercise-details';
 import { WorkoutExerciseMenu, type ExerciseMenuAnchor } from './workout-exercise-menu';
+import { bold, coral, ink, mango, medium, mint, paper } from './rhythm';
 import { WorkoutSwipeRow } from './workout-swipe-row';
 
 type LogSet = (exerciseId: string, slot: number, set: WorkoutSet) => Promise<boolean>;
@@ -231,7 +232,7 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
           </MotionPressable>}
         </View>
       )}
-      {active.routine.lifts.map(({ exerciseId, setCount }) => {
+      {active.routine.lifts.map(({ exerciseId, setCount }, liftIndex) => {
         const exercise = catalog.find(({ id }) => id === exerciseId);
         const name = exercise?.name ?? exerciseId;
         const logged = completedRoutineSlots(active, exerciseId, draft);
@@ -268,7 +269,7 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
                   <MotionPressable accessibilityRole="button" accessibilityLabel={`Actions for ${warmupName} warm-up`}
                     accessibilityState={{ expanded: swiped === warmupKey }} disabled={busy}
                     onPress={() => setSwiped(swiped === warmupKey ? undefined : warmupKey)} style={styles.check}>
-                    <MaterialCommunityIcons name="dots-horizontal" size={20} color={colors.primary} accessible={false} />
+                    <MaterialCommunityIcons name="dots-horizontal" size={20} color={pop ? ink : colors.primary} accessible={false} />
                   </MotionPressable>
                 </View>
               </WorkoutSwipeRow>
@@ -282,15 +283,30 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
         });
         let inheritedCount = 0;
         const restSeconds = restTimerForExercise(restTimerPreferences, exerciseId);
+        const loadType = exerciseLoad(exerciseId);
+        const usePin = machineLoad.pinIds.includes(exerciseId);
+        // Mixed machines, swapped exercises and optional bodyweight loads need per-row units.
+        const table = pop && setCount > 0 && ids.size === 1 && loadType !== 'bodyweight-plus-added'
+          && !currentSets.some(set => !set.isWarmup && (set.pinLevel !== undefined) !== usePin);
+        const addSet = (
+          <MotionPressable accessibilityRole="button" accessibilityLabel={`Add set for ${name}`}
+            onPress={() => { onExercise(exerciseId); setSwiped(undefined); onAddSet(exerciseId); }} disabled={busy || (!active.unplanned && setCount >= 30)} style={styles.action}>
+            <Text style={styles.accent}>+ Add set</Text>
+          </MotionPressable>
+        );
         const restDuration = restSeconds ? formatElapsed(restSeconds * 1000) : 'Off';
         return (
           <View key={exerciseId} onLayout={({ nativeEvent }) => {
             positions.current[exerciseId] = nativeEvent.layout.y;
             onLocate(exerciseId, () => contentOffset.current + positions.current[exerciseId]);
           }} style={styles.lift}>
-            <View style={styles.header}>
+            <View style={[styles.header, pop && styles.liftBanner,
+              pop && { backgroundColor: [mint, mango, coral][liftIndex % 3] }]}>
               {exercise && <ExerciseInfoButton exercise={exercise} onOpen={setDetails} />}
-              <Text accessibilityRole="header" style={styles.liftTitle}>{name}</Text>
+              <View style={styles.grow}>
+                {pop && <Text style={styles.liftCount}>{logged.size}/{setCount} sets</Text>}
+                <Text accessibilityRole="header" style={styles.liftTitle}>{name}</Text>
+              </View>
               {hasOptions && (
                 <View collapsable={false} ref={(view) => {
                   if (view) menuButtons.current.set(exerciseId, view);
@@ -306,18 +322,27 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
                         setExerciseMenu({ id: exerciseId, anchor: { x, y, width, height } });
                       });
                     }}>
-                    <MaterialCommunityIcons name="dots-vertical" size={22} color={colors.primary} accessible={false} />
+                    <MaterialCommunityIcons name="dots-vertical" size={22} color={pop ? ink : colors.primary} accessible={false} />
                   </MotionPressable>
                 </View>
               )}
             </View>
-            <MotionPressable accessibilityRole="button" accessibilityLabel={`Rest timer for ${name}, ${restDuration}`}
-              disabled={busy} onPress={() => { setSwiped(undefined); onRestTimer(exerciseId); }}
-              style={styles.restTimerButton}>
-              <MaterialCommunityIcons name="timer-outline" size={16} color={colors.primary} accessible={false} />
-              <Text style={styles.restTimerLabel}>Rest timer · {restDuration}</Text>
-              <MaterialCommunityIcons name="chevron-down" size={16} color={colors.primary} accessible={false} />
-            </MotionPressable>
+            <View style={styles.tools}>
+              <MotionPressable accessibilityRole="button" accessibilityLabel={`Rest timer for ${name}, ${restDuration}`}
+                disabled={busy} onPress={() => { setSwiped(undefined); onRestTimer(exerciseId); }}
+                style={styles.restTimerButton}>
+                <MaterialCommunityIcons name="timer-outline" size={16} color={colors.primary} accessible={false} />
+                <Text style={styles.restTimerLabel}>Rest timer · {restDuration}</Text>
+                <MaterialCommunityIcons name="chevron-down" size={16} color={colors.primary} accessible={false} />
+              </MotionPressable>
+              {pop && addSet}
+            </View>
+            {table && <View style={styles.columns} aria-hidden>
+              <Text style={styles.endColumn}>Set</Text>
+              {loadType !== 'reps-only' && <Text style={styles.column}>{usePin ? 'Pin level' : loadType === 'per-hand' ? `${unit} each` : `Weight (${unit})`}</Text>}
+              <Text style={styles.column}>Reps</Text>
+              <Text style={styles.endColumn}>Log</Text>
+            </View>}
             {setCount === 0 && renderWarmups(0)}
             {Array.from({ length: setCount + Number(removedRow?.exerciseId === exerciseId && removedRow.remaining === setCount) }, (_, position) => {
               const collapsing = removedRow?.exerciseId === exerciseId && removedRow.remaining === setCount ? removedRow.slot : undefined;
@@ -395,7 +420,7 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
                             onLongPress={() => revealDelete(true)}
                             onPress={toggleWarmup}
                             style={[styles.slotButton, input.warmup && styles.warmupChip]}>
-                            <Text style={input.warmup ? styles.warmupText : styles.slotText}>{input.warmup ? 'Warm-up' : `Set ${slot + 1}`}</Text>
+                            <Text style={input.warmup ? styles.warmupText : styles.slotText}>{input.warmup ? 'Warm-up' : table ? slot + 1 : `Set ${slot + 1}`}</Text>
                           </MotionPressable>
                         )}
                         {fields.map((field) => {
@@ -415,7 +440,7 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
                                 } else openField(target, field);
                               }}
                               style={[styles.valueBox, saved && styles.savedBox, selected && styles.focusedBox]}>
-                              <Text style={styles.fieldLabel}>{label}</Text>
+                              {!table && <Text style={styles.fieldLabel}>{label}</Text>}
                               <Text style={[styles.valuesText, (isSuggested || showTry) && styles.previewValue, showTry && styles.tryValue]}>{showTry ? 'Try 8 reps' : amount === '' ? '—' : amount}</Text>
                             </MotionPressable>
                           );
@@ -428,7 +453,7 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
                             else void complete(target, input);
                           }} style={[styles.check, saved && styles.checkDone]}>
                           <Reveal change={saved ? 'logged' : 'planned'} distance={3} popIn={!!saved}>
-                            <MaterialCommunityIcons name="check" size={21} color={saved ? colors.onPrimary : colors.primary} accessible={false} />
+                            <MaterialCommunityIcons name={pop && saved ? "check-bold" : "check"} size={21} color={pop ? saved ? paper : ink : saved ? colors.onPrimary : colors.primary} accessible={false} />
                           </Reveal>
                         </MotionPressable>
                       </View>
@@ -446,10 +471,7 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
                 </View>
               );
             })}
-            <MotionPressable accessibilityRole="button" accessibilityLabel={`Add set for ${name}`}
-              onPress={() => { onExercise(exerciseId); setSwiped(undefined); onAddSet(exerciseId); }} disabled={busy || (!active.unplanned && setCount >= 30)} style={styles.action}>
-              <Text style={styles.accent}>+ Add set</Text>
-            </MotionPressable>
+            {!pop && addSet}
           </View>
         );
       })}
@@ -486,6 +508,7 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
 
 export function RoutineKeypad({ editor, busy }: { editor: Editor; busy: boolean }) {
   const styles = useStyles();
+  const { pop } = useTheme();
   const unit = useWeightUnit();
   const { width, height } = useWindowDimensions();
   const shortLandscape = width > height && height < 480;
@@ -520,7 +543,8 @@ export function RoutineKeypad({ editor, busy }: { editor: Editor; busy: boolean 
           {keys.map((key) => (
             <MotionPressable key={key} accessibilityRole="button"
               accessibilityLabel={key === 'delete' ? 'Backspace' : key === '+' ? 'Increase value' : key === '−' ? 'Decrease value' : key}
-              disabled={busy || (key === '.' && (field === 'reps' || (field === 'weight' && slot.pinMode)))} onPress={() => editor.keypress(key)} style={[styles.digit, shortLandscape && styles.landscapeDigit]}>
+              disabled={busy || (key === '.' && (field === 'reps' || (field === 'weight' && slot.pinMode)))} onPress={() => editor.keypress(key)} style={[styles.digit,
+                pop && (key === '+' || key === '−') && styles.stepKey, pop && key === 'delete' && styles.eraseKey, shortLandscape && styles.landscapeDigit]}>
               <Text style={styles.valuesText}>{key === 'delete' ? '⌫' : key}</Text>
             </MotionPressable>
           ))}
@@ -534,46 +558,54 @@ export function RoutineKeypad({ editor, busy }: { editor: Editor; busy: boolean 
 }
 
 const useStyles = createThemedStyles(({ display, pop, colors, depth }) => StyleSheet.create({
-  list: { gap: 9 },
+  list: { gap: pop ? 15 : 9 },
+  liftBanner: { paddingStart: 13, paddingEnd: 6, marginHorizontal: -8, paddingVertical: 9, borderRadius: 25 },
+  liftCount: { ...medium, color: ink, fontSize: 13 },
+  tools: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' },
+  columns: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 4, paddingBottom: 4 },
+  endColumn: { ...medium, color: colors.onSurfaceVariant, fontSize: 13, width: 48, textAlign: 'center' },
+  column: { ...medium, color: colors.onSurfaceVariant, fontSize: 13, flex: 1, textAlign: 'center' },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   grow: { flex: 1, gap: 3 },
   title: { flexShrink: 1, color: colors.onSurface, fontSize: 19, fontWeight: '800', ...display },
   meta: { color: colors.onSurfaceVariant, fontSize: 13 },
-  lift: { backgroundColor: colors.surfaceContainer, boxShadow: depth.compact, borderRadius: 22, paddingHorizontal: 8, paddingTop: 4, gap: 3 },
+  lift: { backgroundColor: colors.surfaceContainer, boxShadow: depth.compact, borderRadius: pop ? 28 : 22, paddingHorizontal: 8, paddingTop: pop ? 0 : 4, paddingBottom: pop ? 9 : 0, gap: 3 },
   exerciseOptions: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 16 },
-  liftTitle: { flex: 1, color: colors.onSurface, fontWeight: '800', fontSize: 18, ...display },
+  liftTitle: { color: pop ? ink : colors.onSurface, fontWeight: '800', fontSize: pop ? 20 : 18, ...display },
   restTimerButton: { minHeight: 48, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6,
     paddingHorizontal: 8, borderRadius: 16, flexShrink: 1 },
   restTimerLabel: { color: colors.primary, fontSize: 13, fontWeight: '700', flexShrink: 1 },
   setRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 4, borderRadius: 12, backgroundColor: colors.surfaceHigh },
-  logged: { backgroundColor: colors.secondaryContainer },
-  slotButton: { minWidth: 48, minHeight: 48, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 3 },
-  slotText: { color: colors.onSurfaceVariant, fontSize: 13, fontWeight: '800' },
-  savedSlot: { width: 48, textAlign: 'center', color: colors.onSecondaryContainer, fontSize: 13, fontWeight: '800' },
-  warmupChip: { backgroundColor: colors.primaryContainer, borderRadius: 10, maxWidth: '28%' },
+  logged: { backgroundColor: pop ? colors.primaryContainer : colors.secondaryContainer },
+  slotButton: { minWidth: 48, width: pop ? 48 : undefined, minHeight: 48, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 3 },
+  slotText: { ...display, color: colors.onSurfaceVariant, fontSize: pop ? 16 : 13, fontWeight: '800' },
+  savedSlot: { width: 48, textAlign: 'center', color: pop ? colors.onPrimaryContainer : colors.onSecondaryContainer, fontSize: pop ? 16 : 13, fontWeight: '800', ...display },
+  warmupChip: { backgroundColor: pop ? colors.secondaryContainer : colors.primaryContainer, borderRadius: 10, maxWidth: '28%' },
   warmupText: { color: colors.onSurface, fontSize: 12, fontWeight: '800', paddingHorizontal: 3 },
   warmupLoad: { flex: 1, color: colors.onSurface, fontSize: 14, fontWeight: '700' },
   tryValue: { fontSize: 13 },
   setBlock: { gap: 2 },
   valueBox: { flex: 1, minWidth: 0, minHeight: 48, justifyContent: 'center', gap: 0, paddingHorizontal: 6, paddingVertical: 2,
-    borderRadius: 11, borderWidth: 1, borderColor: colors.outlineVariant, backgroundColor: colors.surfaceContainer },
+    alignItems: pop ? 'center' : undefined, borderRadius: 14, borderWidth: 1, borderColor: colors.outlineVariant, backgroundColor: colors.surfaceContainer },
   focusedBox: { borderColor: colors.primary, backgroundColor: colors.primaryContainer },
-  savedBox: { borderColor: colors.secondaryContainer, backgroundColor: colors.secondaryContainer },
+  savedBox: { borderColor: pop ? 'transparent' : colors.secondaryContainer, backgroundColor: pop ? 'transparent' : colors.secondaryContainer },
   fieldLabel: { color: colors.onSurfaceVariant, fontSize: 11, fontWeight: '600' },
   previewValue: { color: colors.onSurfaceVariant, opacity: 0.8 },
-  feedback: { marginStart: 27, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 14, backgroundColor: colors.primaryContainer },
+  feedback: { marginStart: pop ? 0 : 27, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 14, backgroundColor: colors.primaryContainer },
   feedbackCopy: { gap: 3 },
   feedbackTitle: { color: colors.onPrimaryContainer, fontSize: 14, fontWeight: '800' },
-  valuesText: { color: colors.onSurface, fontWeight: '800', fontSize: 17, fontVariant: ['tabular-nums'], ...display },
-  check: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 22, backgroundColor: colors.primaryContainer },
-  checkDone: { backgroundColor: colors.primary },
+  valuesText: { color: colors.onSurface, fontWeight: '800', fontSize: pop ? 20 : 17, fontVariant: ['tabular-nums'], ...display },
+  check: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 22, backgroundColor: pop ? mango : colors.primaryContainer },
+  checkDone: { backgroundColor: pop ? '#08665B' : colors.primary },
   action: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start', paddingHorizontal: 6 },
-  accent: { color: colors.primary, fontSize: 14, fontWeight: '800' },
+  accent: { color: colors.primary, fontSize: 14, fontWeight: '800', ...display },
   secondary: { minHeight: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryContainer },
   padSurface: { backgroundColor: colors.surfaceContainer, borderTopLeftRadius: 23, borderTopRightRadius: 23, boxShadow: depth.compact },
-  pad: { width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: 12, paddingBottom: 7 },
+  pad: { paddingTop: pop ? 9 : 0, width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: 12, paddingBottom: 7 },
   keys: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
   digit: { flexBasis: '23%', flexGrow: 1, minHeight: 44, borderRadius: pop ? 22 : 13, backgroundColor: colors.surfaceHigh, justifyContent: 'center', alignItems: 'center' },
+  stepKey: { backgroundColor: colors.primaryContainer },
+  eraseKey: { backgroundColor: colors.tertiaryContainer },
   landscapeDigit: { flexBasis: '11.5%' },
   landscapeDone: { flexBasis: '23%' },
   done: { flexBasis: '48%', flexGrow: 1, minHeight: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary },

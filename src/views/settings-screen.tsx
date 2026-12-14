@@ -14,6 +14,7 @@ import type { useAppPreferences } from '../view-models/use-app-preferences';
 import { requestWorkoutNotificationPermission, supportsWorkoutNotifications } from '../workout-notifications';
 import { maxWeeklyWorkoutGoal, type WeeklyWorkouts } from '../weekly-workouts';
 import { muscleMapLicense } from './muscle-heatmap-anatomy';
+import { coral, mango, mint, SectionTitle } from './rhythm';
 import { EditProfile } from './profile-screen';
 import { MuscleGoalSettings } from './training-plan-ui';
 
@@ -378,7 +379,7 @@ export function SettingsScreen({ app, profile, onProfileChange, onRetryProfile, 
   onRetryWeeklyWorkouts: () => void;
   onWeeklyWorkoutGoal: (goal: number) => Promise<void>;
 }) {
-  const { colors } = useTheme();
+  const { colors, pop } = useTheme();
   const styles = useStyles();
   const [editingProfile, setEditingProfile] = useState(false);
   const [savingHaptics, setSavingHaptics] = useState(false);
@@ -423,7 +424,8 @@ export function SettingsScreen({ app, profile, onProfileChange, onRetryProfile, 
         <EditProfile profile={profile} onChange={onProfileChange} onDone={() => setEditingProfile(false)} />
       ) : (
         <View style={styles.card}>
-          <Text accessibilityRole="header" aria-level={2} style={styles.heading}>Profile</Text>
+          {pop ? <SectionTitle icon="account" color={mint}>Profile</SectionTitle>
+          : <Text accessibilityRole="header" aria-level={2} style={styles.heading}>Profile</Text>}
           <MotionPressable accessibilityRole="button" onPress={profile ? () => setEditingProfile(true) : onRetryProfile} style={styles.option}>
             <Text style={[styles.label, styles.copy]}>{profile ? 'Edit profile' : 'Reload profile'}</Text>
             {profile && <MaterialCommunityIcons name="chevron-right" size={20} color={colors.onSurfaceVariant} accessible={false} aria-hidden />}
@@ -439,7 +441,8 @@ export function SettingsScreen({ app, profile, onProfileChange, onRetryProfile, 
       )}
       {ready && (
         <View style={styles.card}>
-          <Text accessibilityRole="header" aria-level={2} style={styles.heading}>Appearance</Text>
+          {pop ? <SectionTitle icon="palette" color={coral}>Appearance</SectionTitle>
+          : <Text accessibilityRole="header" aria-level={2} style={styles.heading}>Appearance</Text>}
           <ThemeDropdown value={preferences.theme} disabled={disabled}
             onChange={(theme) => void change({ theme })} />
           <PreferenceSwitch label="App sounds" description="Play sounds for navigation, logged sets and workout results."
@@ -452,7 +455,8 @@ export function SettingsScreen({ app, profile, onProfileChange, onRetryProfile, 
       )}
 
       <View style={styles.card}>
-        <Text accessibilityRole="header" aria-level={2} style={styles.heading}>Workout</Text>
+        {pop ? <SectionTitle icon="dumbbell" color={mango}>Workout</SectionTitle>
+          : <Text accessibilityRole="header" aria-level={2} style={styles.heading}>Workout</Text>}
         {ready && (
           <View style={styles.field}>
             <Text style={styles.label}>Weight units</Text>
@@ -494,7 +498,8 @@ export function SettingsScreen({ app, profile, onProfileChange, onRetryProfile, 
       </View>
 
       <View style={styles.card}>
-        <Text accessibilityRole="header" aria-level={2} style={styles.heading}>Training goals</Text>
+        {pop ? <SectionTitle icon="target" color={mint}>Training goals</SectionTitle>
+          : <Text accessibilityRole="header" aria-level={2} style={styles.heading}>Training goals</Text>}
         <WeeklyWorkoutGoal summary={weeklyWorkouts} failed={weeklyWorkoutsFailed} onRetry={onRetryWeeklyWorkouts} onChange={onWeeklyWorkoutGoal} />
         <View style={styles.dividedField}>
           <MuscleGoalSettings plan={trainingPlan} failed={trainingPlanFailed} onRetry={onRetryTrainingPlan} onGoal={onGoal} />
@@ -506,17 +511,17 @@ export function SettingsScreen({ app, profile, onProfileChange, onRetryProfile, 
   );
 }
 
-const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.create({
+const useStyles = createThemedStyles(({ display, colors, depth, pop }) => StyleSheet.create({
   card: {
     padding: 16, gap: 12, borderRadius: 24, backgroundColor: colors.surface, boxShadow: depth.compact,
-    ...(depth.compact === 'none' && {
+    ...(pop ? { padding: 0, paddingVertical: 9 } : depth.compact === 'none' && {
       backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: colors.outlineVariant,
     }),
   },
   heading: { color: colors.onSurface, fontSize: 18, fontWeight: '800', ...display },
   field: { gap: 8 },
   dividedField: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.outlineVariant, paddingTop: 12 },
-  label: { color: colors.onSurface, fontSize: 15, fontWeight: '700', flexShrink: 1 },
+  label: { color: colors.onSurface, fontSize: 16, fontWeight: '700', flexShrink: 1, ...display },
   description: { color: colors.onSurfaceVariant, fontSize: 14, lineHeight: 20 },
   aboutLink: { color: colors.primary, textDecorationLine: 'underline' },
   options: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

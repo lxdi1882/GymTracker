@@ -460,7 +460,7 @@ function TrendPanel({ exerciseId, supportsPins, metric, range, focusId, revision
   );
 }
 
-const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
+const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.create({
   machineGroup: { gap: 8 },
   machineToggle: { minHeight: 48, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8,
     paddingHorizontal: 14, borderRadius: 24, backgroundColor: colors.surfaceContainer, boxShadow: depth.compact },
@@ -469,12 +469,12 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   milestoneTarget: { color: colors.primary, fontSize: 16, fontWeight: '800' },
   picker: { minHeight: 56, paddingHorizontal: 15, paddingVertical: 9, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, borderRadius: 18, backgroundColor: colors.primaryContainer, boxShadow: depth.compact },
   titleGroup: { flexShrink: 1, gap: 2 },
-  exercise: { color: colors.onPrimaryContainer, fontSize: 20, fontWeight: '800' },
+  exercise: { color: colors.onPrimaryContainer, fontSize: 20, fontWeight: '800', ...display },
   disabled: { opacity: 0.4 },
   chartCard: { borderRadius: 24, padding: 14, gap: 6, backgroundColor: colors.chartSurface, boxShadow: depth.raised },
   chartHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 7 },
   chartLabel: { color: colors.chartInk, fontSize: 14, flexShrink: 1 },
-  value: { color: colors.chartInk, fontSize: 35, fontWeight: '800', letterSpacing: -1, fontVariant: ['tabular-nums'] },
+  value: { color: colors.chartInk, fontSize: 35, fontWeight: '800', letterSpacing: -1, fontVariant: ['tabular-nums'], ...display },
   trendBadge: { borderRadius: 18, backgroundColor: colors.secondaryContainer, paddingHorizontal: 8, paddingVertical: 5 },
   trendText: { color: colors.onSecondaryContainer, fontSize: 13, fontWeight: '800', fontVariant: ['tabular-nums'] },
   downBadge: { backgroundColor: colors.tertiaryContainer },
@@ -499,11 +499,11 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   record: { flex: 1, minWidth: 120, gap: 3, borderRadius: 17, padding: 13, backgroundColor: colors.surfaceHigh, boxShadow: depth.recessed },
   bestRecord: { backgroundColor: colors.tertiaryContainer, boxShadow: depth.compact },
   recordLabel: { color: colors.onSurfaceVariant, fontSize: 13 },
-  recordValue: { color: colors.onSurface, fontSize: 21, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  recordValue: { color: colors.onSurface, fontSize: 21, fontWeight: '800', fontVariant: ['tabular-nums'], ...display },
   bestText: { color: colors.onTertiaryContainer },
   muted: { color: colors.onSurfaceVariant, fontSize: 13, lineHeight: 18 },
   recent: { gap: 6 },
-  recentTitle: { color: colors.onSurface, fontSize: 17, fontWeight: '800' },
+  recentTitle: { color: colors.onSurface, fontSize: 17, fontWeight: '800', ...display },
   recentRow: { minHeight: 48, paddingHorizontal: 10, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 6, borderRadius: 12 },
   recentSelected: { backgroundColor: colors.surfaceHigh },
   set: { color: colors.onSurface, fontSize: 15, fontWeight: '700' },

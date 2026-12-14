@@ -2,6 +2,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { I18nManager, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, G, Line, Path, Text as SvgText } from 'react-native-svg';
 
+import { Bounce, bold, coral, ink, mango, mint, paper, Stamp } from './rhythm';
 import { dateForDay } from '../history';
 import { MotionPressable } from '../motion';
 import { createThemedStyles, useTheme } from '../theme';
@@ -21,13 +22,29 @@ export function GraphsScreen({ onExercises, onBodyweight, onCheckIn }: { onExerc
     { label: 'Sleep & Energy', icon: 'weather-night-partly-cloudy', onPress: onCheckIn },
   ] as const;
 
-  return (
+  if (pop) return (
     <View style={styles.choices}>
       {choices.map(({ label, icon, onPress }, i) => (
+        <Bounce key={label} delay={70 * i} tilt={i % 2 ? 3 : -3}>
+          <MotionPressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
+            style={[styles.graphRoute, { backgroundColor: [mint, mango, coral][i] }]}>
+            <View style={styles.graphCopy}>
+              <Stamp icon={icon} color={paper} size={46} turn={i === 0 ? -26 : 0} />
+              <Text style={styles.graphTitle}>{label}</Text>
+            </View>
+            <MaterialCommunityIcons name="arrow-top-right" size={28} color={ink} accessible={false} />
+          </MotionPressable>
+        </Bounce>
+      ))}
+    </View>
+  );
+
+  return (
+    <View style={styles.choices}>
+      {choices.map(({ label, icon, onPress }) => (
         <MotionPressable key={label} accessibilityRole="button" accessibilityLabel={label}
-          onPress={onPress} pressCorners={pop ? [28, 18] : [20, 14]}
-          style={[styles.choice, pop && { minHeight: 86, backgroundColor: [colors.primaryContainer, colors.tertiaryContainer, colors.secondaryContainer][i] }]}>
-          <MaterialCommunityIcons name={icon} size={pop ? 29 : 22} color={pop ? colors.onSurface : colors.primary} accessible={false} />
+          onPress={onPress} pressCorners={[20, 14]} style={styles.choice}>
+          <MaterialCommunityIcons name={icon} size={22} color={colors.primary} accessible={false} />
           <Text style={styles.choiceLabel}>{label}</Text>
           <MaterialCommunityIcons name={I18nManager.isRTL ? 'chevron-left' : 'chevron-right'} size={21}
             color={colors.onSurfaceVariant} accessible={false} />
@@ -123,7 +140,10 @@ function BodyweightHistory({ weighIns }: Pick<Profile, 'weighIns'>) {
 }
 
 const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.create({
-  choices: { gap: 8 },
+  choices: { gap: 10 },
+  graphRoute: { backgroundColor: mint, padding: 22, borderRadius: 31, flexDirection: 'row', justifyContent: 'space-between' },
+  graphCopy: { flex: 1, alignItems: 'flex-start', gap: 22 },
+  graphTitle: { ...bold, color: ink, fontSize: 27, letterSpacing: -1 },
   choice: { flexDirection: 'row', alignItems: 'center', minHeight: 56, gap: 12, paddingHorizontal: 16,
     paddingVertical: 8, borderRadius: 18, backgroundColor: colors.surfaceContainer, boxShadow: depth.compact },
   choiceLabel: { flex: 1, color: colors.onSurface, fontSize: 16, fontWeight: '700', ...display },

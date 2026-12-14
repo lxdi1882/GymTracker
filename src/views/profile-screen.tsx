@@ -12,6 +12,7 @@ import { createThemedStyles, useTheme } from '../theme';
 import { ageBands, checkInWeek, profileBioLimit, profileContext, type Comparison, type Profile, type ProfileAction } from '../training-profile';
 import { describeBadgeTarget, describeWorkingSet, hasGymBenchmark, rankedLifts } from '../ranking/workout-results';
 import type { loadTrainingProfile } from '../workout-storage';
+import { coral, ink, mango, mint, SectionTitle } from './rhythm';
 import { ProfileActivity, ProfileStats } from './profile-showcase';
 
 function parseBodyweight(value: string, unit: WeightUnit, originalKg?: number) {
@@ -207,7 +208,7 @@ export function ProfileScreen({ profile, progress, catalog, onProgress, onRetry 
   onProgress: (id: string) => void;
   onRetry: () => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, pop } = useTheme();
   const styles = useStyles();
   const unit = useWeightUnit();
   const [open, setOpen] = useState<(typeof rankedLifts)[number]>();
@@ -225,11 +226,12 @@ export function ProfileScreen({ profile, progress, catalog, onProgress, onRetry 
     <View style={styles.sections}>
       <ProfileStats summary={progress?.summary} />
       {progress && <ProfileActivity workoutsByDay={progress.summary.workoutsByDay} today={new Date()} />}
-      <View style={styles.card}>
-        <Text accessibilityRole="header" style={styles.title}>Strength ranks</Text>
+      <View style={pop ? styles.rankSection : styles.card}>
+        {pop ? <SectionTitle icon="podium" color={mango}>Strength ranks</SectionTitle>
+          : <Text accessibilityRole="header" style={styles.title}>Strength ranks</Text>}
         <Text style={styles.body}>Gold IV starts at the median. Diamond and above are strength milestones.</Text>
         <View style={styles.ranks}>
-          {rankedLifts.map((id) => {
+          {rankedLifts.map((id, index) => {
             const name = exerciseName(id, catalog);
             const badge = progress?.badges.find(({ exerciseId }) => exerciseId === id);
             const history = progress?.lifts.find(({ exerciseId }) => exerciseId === id);
@@ -245,8 +247,8 @@ export function ProfileScreen({ profile, progress, catalog, onProgress, onRetry 
                 <MotionPressable accessibilityRole="button" accessibilityLabel={`${name}, ${rank}`}
                   accessibilityState={{ expanded }} pressCorners={[20, 12]}
                   onPress={() => setOpen(expanded ? undefined : id)} style={styles.rankButton}>
-                  <View style={styles.rankIcon} aria-hidden>
-                    <MaterialCommunityIcons name="dumbbell" color={colors.primary} size={20} accessible={false} />
+                  <View style={[styles.rankIcon, pop && { backgroundColor: [coral, mango, mint][index % 3], borderRadius: 24 }]} aria-hidden>
+                    <MaterialCommunityIcons name={pop && badge ? 'medal' : 'dumbbell'} color={pop ? ink : colors.primary} size={20} accessible={false} />
                   </View>
                   <View style={styles.copy}>
                     <Text style={styles.rankTitle}>{name}</Text>
@@ -282,7 +284,8 @@ export function ProfileScreen({ profile, progress, catalog, onProgress, onRetry 
 }
 
 const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.create({
-  sections: { gap: 16, paddingVertical: 4 },
+  rankSection: { gap: 10 },
+  sections: { gap: 19, paddingVertical: 4 },
   card: { borderRadius: 28, backgroundColor: colors.surfaceContainer, boxShadow: depth.compact, padding: 16, gap: 8 },
   title: { color: colors.onSurface, fontSize: 20, fontWeight: '800', ...display },
   body: { color: colors.onSurfaceVariant, fontSize: 14, lineHeight: 20, flexShrink: 1 },
@@ -308,7 +311,7 @@ const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.
   rankIcon: { width: 40, height: 40, borderRadius: 14, backgroundColor: colors.surfaceContainer,
     boxShadow: depth.recessed, alignItems: 'center', justifyContent: 'center' },
   copy: { flex: 1, minWidth: 0, gap: 2 },
-  rankTitle: { color: colors.onSurface, fontSize: 16, fontWeight: '800' },
+  rankTitle: { color: colors.onSurface, fontSize: 16, fontWeight: '800', ...display },
   earnedRank: { color: colors.primary, fontWeight: '800' },
   rankDetails: { paddingHorizontal: 12, paddingBottom: 12, gap: 8 },
   historyLift: { minHeight: 48, justifyContent: 'center', paddingVertical: 8, paddingHorizontal: 12, gap: 4,

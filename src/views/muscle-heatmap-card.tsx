@@ -288,14 +288,14 @@ export function MuscleHeatmapCard({ title, counts, catalog, profileSex, compact 
   );
 }
 
-const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
+const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.create({
   card: { borderRadius: 24, paddingHorizontal: 14, paddingVertical: 6, backgroundColor: colors.surfaceContainer, boxShadow: depth.compact },
   cardContent: { gap: 7, paddingBottom: 8 },
   cardToggle: { flexGrow: 1, flexShrink: 1, minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 7 },
   comicPanel: { borderRadius: 2, borderWidth: 2, borderColor: colors.onSurface, boxShadow: 'none' },
   comicTitle: { fontStyle: 'italic', fontWeight: '900', textTransform: 'uppercase' },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', columnGap: 8 },
-  title: { color: colors.onSurface, fontSize: 18, fontWeight: '800', flexShrink: 1 },
+  title: { color: colors.onSurface, fontSize: 18, fontWeight: '800', flexShrink: 1, ...display },
   caption: { color: colors.onSurfaceVariant, fontSize: 13, fontWeight: '600' },
   toggle: { flexDirection: 'row', maxWidth: '100%' },
   toggleTrack: { position: 'absolute', top: 9, bottom: 9, start: 0, end: 0,

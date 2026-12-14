@@ -49,6 +49,7 @@ import { RoutineKeypad, RoutineWorkout, useRoutineSetInput } from './routine-wor
 import { WorkoutDiscardSheet, WorkoutFinishSheet } from './workout-finish-sheet';
 import { RestTimerSheet, SessionLogSheet, WorkoutTimers } from './session-clock';
 import { AppSounds, useAppSound } from '../app-sounds';
+import { bold, ink, mango, mint, marine, paper } from './rhythm';
 import { SessionResults } from './rank-results';
 import { completedRoutineSlots, plannedExerciseIds } from '../routines';
 import { createThemedStyles, newspaperSerif, resolveTheme, ThemeContext, themes, useTheme } from '../theme';
@@ -405,26 +406,26 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                   const y = exerciseOffsets.current.get(id)?.();
                   if (y !== undefined) scrollViews.current.get(route.key)?.scrollTo({ y: Math.max(0, y - 4), animated: !reduceMotion });
                 }
-                const heading = route.tab !== 'home' && route.tab !== 'profile' && (
+                const heading = !(theme.pop && route.tab === 'history' && !parentTab) && route.tab !== 'home' && route.tab !== 'profile' && (
                   <View style={[styles.topBar, workoutRoute && compactHeader && styles.compactTopBar]}>
                     {parentTab && (
                       <MotionPressable accessibilityRole="button" accessibilityLabel={`Back to ${titles[parentTab]}`}
                         onPress={closeRoute} style={styles.headerButton}>
-                        <View style={styles.headerButtonFace}>
+                        <View style={[styles.headerButtonFace, theme.pop && workoutRoute && { backgroundColor: mint }]}>
                           <MaterialCommunityIcons name={I18nManager.isRTL ? 'arrow-right' : 'arrow-left'} size={19}
-                            color={colors.primary} accessible={false} aria-hidden />
+                            color={theme.pop && workoutRoute ? ink : colors.primary} accessible={false} aria-hidden />
                         </View>
                       </MotionPressable>
                     )}
                     <Text accessibilityRole="header" style={[styles.appTitle, (isPaper || isNewspaper) && styles.serifTitle,
-                      workoutRoute && styles.compactTitle]}>
+                      workoutRoute && styles.compactTitle, theme.pop && workoutRoute && { color: paper }]}>
                       {titles[route.tab]}
                     </Text>
                     {workoutRoute && totalSets > 0 && (
                       <MotionPressable accessibilityRole="button" accessibilityLabel="Finish workout" disabled={busy}
                         onPress={() => { editor.close(); setWorkoutExit('save'); }} style={styles.finishWorkout}>
-                        <MaterialCommunityIcons name="check" size={18} color={colors.primary} accessible={false} />
-                        <Text style={styles.accent}>{compactHeader ? 'Finish' : 'Finish workout'}</Text>
+                        <MaterialCommunityIcons name="check" size={18} color={theme.pop ? ink : colors.primary} accessible={false} />
+                        <Text style={[styles.accent, theme.pop && { ...bold, color: ink }]}>{compactHeader ? 'Finish' : 'Finish workout'}</Text>
                       </MotionPressable>
                     )}
                   </View>
@@ -590,7 +591,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                             }} />
                         )
                       ) : route.tab === 'history' ? (
-                        <HistoryScreen catalog={catalog} initialDay={route.day}
+                        <HistoryScreen nested={!!parentTab} catalog={catalog} initialDay={route.day}
                           initialWorkoutId={route.workoutId} onProgress={openProgress}
                           firstTrainingWeek={weeklyWorkouts?.firstWeek} currentWeek={currentWeek}
                           revision={historyRevision} onChanged={onHistoryChanged}
@@ -686,7 +687,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
           />
         )}
         {sessionResult && (
-          <SessionResults result={sessionResult} catalog={catalog} profileSex={profile?.comparison?.sex}
+          <SessionResults muted={!!app.preferences.muteSounds} result={sessionResult} catalog={catalog} profileSex={profile?.comparison?.sex}
             workoutHeatmapFullColorSets={workoutHeatmapFullColorSets}
             onClose={() => closeSessionResult(false)} onHistory={() => closeSessionResult(true)} />
         )}
@@ -695,11 +696,11 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
   );
 }
 
-const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.create({
+const useStyles = createThemedStyles(({ pop, display, colors, depth }) => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.surface },
   layout: { flex: 1 },
   shell: { flex: 1, width: '100%', maxWidth: shellMaxWidth, alignSelf: 'center' },
-  finishWorkout: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 48, maxWidth: '52%', marginStart: 'auto', paddingHorizontal: 12, borderRadius: 16, backgroundColor: colors.primaryContainer },
+  finishWorkout: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 48, maxWidth: '52%', marginStart: 'auto', paddingHorizontal: 12, borderRadius: pop ? 28 : 16, backgroundColor: pop ? mango : colors.primaryContainer },
   topBar: {
     minHeight: 48,
     flexDirection: 'row',
@@ -707,14 +708,15 @@ const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.
     gap: 8,
   },
   headerButton: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
-  headerButtonFace: { width: 36, minHeight: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center',
+  headerButtonFace: { width: 36, minHeight: 36, borderRadius: pop ? 20 : 12, alignItems: 'center', justifyContent: 'center',
     backgroundColor: colors.surfaceHigh, boxShadow: depth.recessed },
   compactTopBar: { gap: 4 },
   compactTitle: { fontSize: 20 },
-  appTitle: { minWidth: 0, flexShrink: 1, color: colors.onSurface, fontSize: 22, fontWeight: '700', ...display },
+  appTitle: { minWidth: 0, flexShrink: 1, color: colors.onSurface, fontSize: pop ? 30 : 22, letterSpacing: pop ? -0.9 : 0, fontWeight: '700', ...display },
   serifTitle: { fontFamily: newspaperSerif },
   content: { gap: 16, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 24 },
-  workoutHeader: { paddingHorizontal: 12, paddingBottom: 8, gap: 3, backgroundColor: colors.surface,
+  workoutHeader: { paddingHorizontal: 12, paddingTop: pop ? 6 : 0, paddingBottom: 8, gap: 3, backgroundColor: pop ? marine : colors.surface,
+    borderBottomLeftRadius: pop ? 28 : 0, borderBottomRightRadius: pop ? 28 : 0,
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.surfaceHigh },
   workoutContent: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 22 },
   workoutRestoreInset: { paddingBottom: 80 },

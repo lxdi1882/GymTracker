@@ -2,11 +2,14 @@ import { useContext, useLayoutEffect, useMemo, useRef, useState, type ComponentR
 import { Animated, I18nManager, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { exerciseName, type Exercise } from '../exercises';
+import { useRecapSound } from '../recap-audio';
+import { hitPitch, replayInterval, replayVolumes } from '../recap-rhythm';
 import { motion, nativeMotion, ReducedMotion } from '../motion';
-import { createThemedStyles } from '../theme';
+import { bold, coral, ink, mango, mint, SectionTitle } from './rhythm';
+import { createThemedStyles, useTheme } from '../theme';
 import { useWeightUnit } from '../weight-unit-context';
 import { describeWorkingSet } from '../ranking/workout-results';
-import { setVolume, type WorkoutExercise, type WorkoutSet } from '../workout';
+import type { WorkoutExercise, WorkoutSet } from '../workout';
 
 const entranceDuration = 360;
 
@@ -17,6 +20,7 @@ function SetRow({ exercise, number, set, exerciseId, latest }: {
   exerciseId: string;
   latest: boolean;
 }) {
+  const { pop } = useTheme();
   const styles = useStyles();
   const unit = useWeightUnit();
   const reduced = useContext(ReducedMotion);
@@ -54,7 +58,12 @@ function SetRow({ exercise, number, set, exerciseId, latest }: {
         ],
       },
     ]}>
-      <Text style={[styles.caption, latest && styles.latestText]}>{caption}</Text>
+      {pop ? <>
+        <View style={[styles.index, { backgroundColor: set.isWarmup ? coral : latest ? mango : mint }]}>
+          <Text style={styles.indexText}>{number}</Text>
+        </View>
+        <Text style={styles.rowName}>{exercise}{set.isWarmup ? ' · Warm-up' : ''}</Text>
+      </> : <Text style={[styles.caption, latest && styles.latestText]}>{caption}</Text>}
       <Text style={[styles.performance, latest && styles.latestText]}>{performance}</Text>
     </Animated.View>
   );
@@ -70,6 +79,7 @@ export function WorkoutSetReplay({ exercises, catalog, delay, pinKgPerLevel, onC
   onComplete: (complete: boolean) => void;
   onVolumeChange: (volume: ReplayVolume) => void;
 }) {
+  const { pop } = useTheme();
   const styles = useStyles();
   const reduced = useContext(ReducedMotion);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -78,17 +88,19 @@ export function WorkoutSetReplay({ exercises, catalog, delay, pinKgPerLevel, onC
   const [revealed, setRevealed] = useState(0);
   const [landed, setLanded] = useState(false);
   const { groups, volumes } = useMemo(() => {
-    const volumes = [0];
+    const volumes = replayVolumes(exercises, pinKgPerLevel);
+    let offset = 0;
     const groups = exercises.filter(({ sets }) => sets.length > 0).map(({ exerciseId, sets }) => {
-      const start = volumes.length - 1;
-      for (const set of sets) volumes.push(volumes[volumes.length - 1] + setVolume(exerciseId, set, pinKgPerLevel));
+      const start = offset;
+      offset += sets.length;
       return { exerciseId, sets, start, name: exerciseName(exerciseId, catalog) };
     });
     return { groups, volumes };
   }, [catalog, exercises, pinKgPerLevel]);
   const total = volumes.length - 1;
   const count = reduced ? total : revealed;
-  const stagger = Math.min(195, Math.max(35, 3100 / Math.max(1, total - 1)));
+  const play = useRecapSound();
+  const stagger = replayInterval(total);
 
   useLayoutEffect(() => {
     if (reduced || total === 0 || landed) return;
@@ -98,14 +110,16 @@ export function WorkoutSetReplay({ exercises, catalog, delay, pinKgPerLevel, onC
         onComplete(true);
       } else {
         const next = revealed + 1;
+        play('beat', hitPitch(revealed), stagger < 110 ? 0.62 : 0.86);
         setRevealed(next);
         if (volumes[next] !== volumes[revealed]) {
+          play('ticks', Math.max(1, 135 / stagger), 0.75);
           onVolumeChange({ target: volumes[next], duration: Math.min(145, stagger) });
         }
       }
     }, revealed === total ? entranceDuration : revealed === 0 ? delay : stagger);
     return () => clearTimeout(timeout);
-  }, [delay, landed, onComplete, onVolumeChange, reduced, revealed, stagger, total, volumes]);
+  }, [delay, landed, play, onComplete, onVolumeChange, reduced, revealed, stagger, total, volumes]);
 
   if (total === 0) return null;
 
@@ -115,14 +129,15 @@ export function WorkoutSetReplay({ exercises, catalog, delay, pinKgPerLevel, onC
   return (
     <View style={styles.card}>
       <View style={styles.heading}>
-        <Text accessibilityRole="header" style={styles.title}>Logged sets</Text>
+        {pop ? <SectionTitle icon="playlist-check" color={mint}>Logged sets</SectionTitle>
+          : <Text accessibilityRole="header" style={styles.title}>Logged sets</Text>}
         <Text style={styles.counter} accessibilityLabel={`${total} logged ${total === 1 ? 'set' : 'sets'}`}>
           {count === total ? total : `${count} / ${total}`}
         </Text>
       </View>
-      <ScrollView ref={scroll} nestedScrollEnabled showsVerticalScrollIndicator
+      <ScrollView ref={scroll} nestedScrollEnabled showsVerticalScrollIndicator={!pop}
         style={styles.stack} contentContainerStyle={styles.rows} scrollEventThrottle={16}
-        stickyHeaderIndices={stickyHeaders}
+        stickyHeaderIndices={pop ? undefined : stickyHeaders}
         onScrollBeginDrag={() => { follow.current = false; }}
         onScroll={({ nativeEvent: { contentOffset: { y } } }) => {
           if (y + 1 < offset.current) follow.current = false;
@@ -132,7 +147,7 @@ export function WorkoutSetReplay({ exercises, catalog, delay, pinKgPerLevel, onC
           if (!reduced && follow.current && count > 0) scroll.current?.scrollToEnd({ animated: true });
         }}>
         {visibleGroups.flatMap(({ exerciseId, sets, start, name }) => [
-          <View key={exerciseId} style={styles.groupHeading}>
+          !pop && <View key={exerciseId} style={styles.groupHeading}>
             <Text accessibilityRole="header" style={styles.exercise}>{name}</Text>
           </View>,
           ...sets.slice(0, count - start).map((set, index) => (
@@ -145,15 +160,18 @@ export function WorkoutSetReplay({ exercises, catalog, delay, pinKgPerLevel, onC
   );
 }
 
-const useStyles = createThemedStyles(({ display, colors }) => StyleSheet.create({
-  card: { padding: 10, gap: 8, borderRadius: 24, backgroundColor: colors.surfaceHigh },
-  heading: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', justifyContent: 'space-between', gap: 6, paddingHorizontal: 4 },
+const useStyles = createThemedStyles(({ pop, display, colors }) => StyleSheet.create({
+  card: { padding: pop ? 0 : 10, gap: 8, borderRadius: 24, backgroundColor: pop ? undefined : colors.surfaceHigh },
+  index: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  indexText: { ...bold, fontSize: 14, color: ink },
+  rowName: { ...bold, flexGrow: 1, flexBasis: '40%', color: colors.onSurface, fontSize: 15 },
+  heading: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between', gap: 6, paddingHorizontal: 4 },
   title: { color: colors.onSurface, fontSize: 17, fontWeight: '800', ...display },
-  counter: { color: colors.onSurfaceVariant, fontSize: 14, fontWeight: '800', fontVariant: ['tabular-nums'] },
-  stack: { maxHeight: 206, flexGrow: 0 },
+  counter: { color: colors.onSurfaceVariant, fontSize: pop ? 18 : 14, fontWeight: '800', ...display, fontVariant: ['tabular-nums'] },
+  stack: { maxHeight: pop ? 178 : 206, flexGrow: 0 },
   rows: { gap: 5 },
   groupHeading: { paddingHorizontal: 10, paddingTop: 8, paddingBottom: 5, backgroundColor: colors.surfaceHigh },
-  row: { minHeight: 39, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 10, rowGap: 3, paddingVertical: 6, paddingHorizontal: 12, borderRadius: 13, backgroundColor: colors.surface },
+  row: { minHeight: 39, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 10, rowGap: 3, paddingVertical: 6, paddingHorizontal: 12, borderRadius: 16, backgroundColor: pop ? colors.surfaceContainer : colors.surface },
   latest: { backgroundColor: colors.primaryContainer },
   exercise: { color: colors.onSurface, fontSize: 14, fontWeight: '800' },
   caption: { color: colors.onSurfaceVariant, fontSize: 12, fontWeight: '600' },

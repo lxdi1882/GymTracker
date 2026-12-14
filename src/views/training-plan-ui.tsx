@@ -335,7 +335,7 @@ function IconButton({ label, icon, disabled, onPress }: {
   );
 }
 
-const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
+const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.create({
   sheet: { flex: 1, gap: 10, paddingHorizontal: 16, paddingTop: 10 },
   sheetScroll: { gap: 10, padding: 4, paddingBottom: 16 },
   splitGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
@@ -345,7 +345,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   mint: { backgroundColor: colors.secondaryContainer },
   amber: { backgroundColor: colors.tertiaryContainer },
   recessed: { backgroundColor: colors.surfaceHigh, boxShadow: depth.recessed },
-  title: { flex: 1, fontSize: 22, fontWeight: '800', color: colors.onSurface },
+  title: { flex: 1, fontSize: 22, fontWeight: '800', color: colors.onSurface, ...display },
   strong: { color: colors.onSurface, fontSize: 16, fontWeight: '800' },
   muted: { color: colors.onSurfaceVariant, fontSize: 13 },
   error: { color: colors.error, fontWeight: '700' },
@@ -360,7 +360,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
     paddingVertical: 8, gap: 12, borderRadius: 24 },
   goalAreaOpen: { backgroundColor: colors.primaryContainer },
   ringWell: { backgroundColor: colors.surfaceHigh, borderRadius: 100, boxShadow: depth.recessed },
-  groupName: { color: colors.onSurface, fontSize: 20, fontWeight: '800' },
+  groupName: { color: colors.onSurface, fontSize: 20, fontWeight: '800', ...display },
   goalDetails: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16, gap: 12 },
   goalLine: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' },
   subTargetLine: { paddingStart: 10 },

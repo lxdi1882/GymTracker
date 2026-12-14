@@ -16,6 +16,7 @@ import { useHistoryViewModel } from '../view-models/use-history-view-model';
 import { splitName } from '../training-plan';
 import { formatElapsed, formatSessionMinutes, loggedSetGaps, sessionVolume } from '../workout';
 import { MuscleSplitCard } from './muscle-split-screen';
+import { bold, Bounce, ink, mango, marine, medium, mint, paper, Wave } from './rhythm';
 import { WorkoutActions } from './workout-actions';
 
 const monthFormat = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
@@ -41,11 +42,26 @@ function MonthTotals({ month }: { month: HistoryMonth }) {
   const unit = useWeightUnit();
   const duration = month.durationSeconds > 0 && month.durationSeconds < 60
     ? '<1 min' : formatSessionMinutes(month.durationSeconds * 1000);
+  const { pop } = useTheme();
   const workouts = workoutLabel(month.workouts);
   const sets = countFormat.format(month.workingSets);
   const weight = formatWeight(month.volumeKg, unit, compactVolumeFormat);
   const volume = month.estimatedVolume ? `≈${weight}` : weight;
   const volumeLabel = month.estimatedVolume ? 'estimated working volume' : 'working volume';
+
+  if (pop) return (
+    <View style={styles.monthStats}>
+      {[
+        ['Workouts', month.workouts.toLocaleString()], ['Volume', volume], ['Time', duration], ['Sets', sets],
+      ].map(([label, value], i) => (
+        <Bounce delay={55 * i} key={label} style={styles.stat}>
+          <Text style={styles.monthValue} adjustsFontSizeToFit numberOfLines={1}
+            accessibilityLabel={i === 1 ? volumeLabel + ' ' + formatWeight(month.volumeKg, unit) : undefined}>{value}</Text>
+          <Text style={styles.monthCaption}>{label}</Text>
+        </Bounce>
+      ))}
+    </View>
+  );
 
   return (
     <Text style={styles.monthTotals}
@@ -235,8 +251,9 @@ function WorkoutDetails({ detail, catalog, onProgress }: {
   );
 }
 
-export function HistoryScreen({ catalog, initialDay, initialWorkoutId, firstTrainingWeek, currentWeek, revision, onChanged, onProgress, onWorkoutJump }: {
+export function HistoryScreen({ nested, catalog, initialDay, initialWorkoutId, firstTrainingWeek, currentWeek, revision, onChanged, onProgress, onWorkoutJump }: {
   catalog: Exercise[];
+  nested?: boolean;
   initialDay?: string;
   initialWorkoutId?: string;
   firstTrainingWeek?: string;
@@ -246,7 +263,7 @@ export function HistoryScreen({ catalog, initialDay, initialWorkoutId, firstTrai
   revision: number;
   onChanged: () => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, pop } = useTheme();
   const styles = useStyles();
   const jumpedToWorkout = useRef(false);
   const dayOffset = useRef(0);
@@ -262,6 +279,14 @@ export function HistoryScreen({ catalog, initialDay, initialWorkoutId, firstTrai
 
   return (
     <>
+      {pop && <View style={styles.historyBanner}>
+        {!nested && <View style={styles.historyHeading}>
+          <Text accessibilityRole="header" style={styles.historyTitle}>History</Text>
+          <MaterialCommunityIcons name="calendar-month" size={34} color={mango} accessible={false} />
+        </View>}
+        {history.monthResult.data && <MonthTotals key={history.month} month={history.monthResult.data} />}
+        <Wave fill={colors.surface} />
+      </View>}
       <View style={styles.calendar}>
         <View style={styles.monthHeader}>
           <MotionPressable
@@ -352,7 +377,7 @@ export function HistoryScreen({ catalog, initialDay, initialWorkoutId, firstTrai
               </MotionPressable>
             )}
           </View>
-          {history.monthResult.data ? <MonthTotals month={history.monthResult.data} />
+          {history.monthResult.data ? !pop && <MonthTotals month={history.monthResult.data} />
             : <HistoryStatus loading="Loading month…" error={history.monthResult.error} onRetry={history.monthResult.retry} />}
         </Reveal>
       </View>
@@ -417,10 +442,17 @@ export function HistoryScreen({ catalog, initialDay, initialWorkoutId, firstTrai
 }
 
 const useStyles = createThemedStyles(({ display, pop, colors, depth }) => StyleSheet.create({
-  calendar: { backgroundColor: colors.surfaceContainer, boxShadow: depth.raised, borderRadius: 24, paddingHorizontal: 7, paddingTop: 9, paddingBottom: 6, gap: 3 },
+  historyBanner: { marginHorizontal: -20, marginTop: -8, backgroundColor: marine, paddingTop: 19, paddingHorizontal: 22, paddingBottom: 44, gap: 20 },
+  historyHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  historyTitle: { ...bold, fontSize: 37, letterSpacing: -1.5, color: paper },
+  monthStats: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  stat: { flexGrow: 1, flexBasis: '20%', minWidth: 64, gap: 3 },
+  monthValue: { ...bold, fontSize: 22, letterSpacing: -0.65, color: paper },
+  monthCaption: { ...medium, fontSize: 13, color: mint },
+  calendar: { marginHorizontal: pop ? -10 : 0, marginTop: pop ? -16 : 0, backgroundColor: pop ? colors.surface : colors.surfaceContainer, boxShadow: depth.raised, borderRadius: 24, paddingHorizontal: 7, paddingTop: 9, paddingBottom: 6, gap: 3 },
   monthHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 5, paddingHorizontal: 3 },
   monthArrow: { width: 48, height: 48, justifyContent: 'center', alignItems: 'center', borderRadius: 18 },
-  monthArrowIcon: { width: 34, height: 34, justifyContent: 'center', alignItems: 'center', borderRadius: 12,
+  monthArrowIcon: { width: 39, height: 39, justifyContent: 'center', alignItems: 'center', borderRadius: 12,
     backgroundColor: colors.surfaceHigh, boxShadow: depth.recessed },
   disabled: { opacity: 0.36 },
   monthTitle: { flexShrink: 1 },
@@ -428,15 +460,15 @@ const useStyles = createThemedStyles(({ display, pop, colors, depth }) => StyleS
   week: { flexDirection: 'row', alignItems: 'stretch' },
   weekday: { flex: 1, color: colors.onSurfaceVariant, fontSize: 11, fontWeight: '600', textAlign: 'center', paddingVertical: 6 },
   dayCell: { flex: 1, minWidth: 0, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
-  day: { width: '94%', minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 13, borderWidth: 1, borderColor: 'transparent' },
+  day: { width: '94%', minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: pop ? 23 : 13, borderWidth: 1, borderColor: 'transparent' },
   dayContent: { width: '100%', minHeight: 36, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 2, gap: 1 },
   dayTop: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  workoutDay: { backgroundColor: pop ? colors.secondaryContainer : colors.surfaceHigh },
+  workoutDay: { backgroundColor: pop ? colors.primaryContainer : colors.surfaceHigh },
   routineLabel: { color: colors.onSurfaceVariant, fontSize: 10, fontWeight: '700', textAlign: 'center', maxWidth: '100%' },
   today: { borderColor: colors.outline },
-  selected: { backgroundColor: colors.primaryContainer, boxShadow: depth.recessed },
-  dayNumber: { color: colors.onSurface, fontSize: 14, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  selectedNumber: { color: colors.onPrimaryContainer, fontWeight: '800' },
+  selected: { backgroundColor: pop ? mango : colors.primaryContainer, boxShadow: depth.recessed },
+  dayNumber: { color: colors.onSurface, fontSize: pop ? 16 : 14, fontWeight: '600', ...display, fontVariant: ['tabular-nums'] },
+  selectedNumber: { color: pop ? ink : colors.onPrimaryContainer, fontWeight: '800' },
   marker: { backgroundColor: 'transparent', width: 5, height: 5, borderRadius: 3 },
   trained: { backgroundColor: colors.primary },
   recordMarker: { backgroundColor: colors.onTertiaryContainer, borderRadius: 1, transform: [{ rotate: '45deg' }] },
@@ -459,8 +491,8 @@ const useStyles = createThemedStyles(({ display, pop, colors, depth }) => StyleS
   summary: { flex: 1, gap: 8, padding: 3, minHeight: 48 },
   sessionHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   sessionHeading: { flex: 1, gap: 3 },
-  sessionTime: { color: colors.onSurface, fontSize: 16, fontWeight: '800' },
-  grade: { minWidth: 49, minHeight: 47, borderRadius: 15, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 6, flexShrink: 1 },
+  sessionTime: { color: colors.onSurface, fontSize: 17, fontWeight: '800', ...display },
+  grade: { minWidth: 49, minHeight: 47, borderRadius: pop ? 25 : 15, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 6, flexShrink: 1 },
   ungraded: { backgroundColor: colors.primaryContainer, boxShadow: depth.recessed },
   rankedGrade: { backgroundColor: colors.chartSurface },
   gradeText: { fontSize: 21, fontWeight: '900', ...display },

@@ -1,8 +1,9 @@
 import { SafeAreaView } from 'react-native-safe-area-context';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useEffect, useRef, useState } from 'react';
-import { Animated, I18nManager, StyleSheet, View } from 'react-native';
+import { Animated, I18nManager, StyleSheet, Text, View } from 'react-native';
 
+import { bold, ink, mango, paper } from './rhythm';
 import { MotionPressable, motion, nativeMotion } from '../motion';
 import { createThemedStyles, useTheme } from '../theme';
 import type { NavigationTab } from '../view-models/use-gym-tracker-view-model';
@@ -54,7 +55,7 @@ export function BottomNavigation({ current, disabled, reduceMotion, onSelect }: 
           <Animated.View
             pointerEvents="none"
             style={[
-              styles.indicatorSlot, pop && { top: 5 },
+              styles.indicatorSlot, pop && { top: 6 },
               { width: itemWidth, transform: [{ translateX: Animated.multiply(position, travel) }] },
             ]}
           >
@@ -74,17 +75,20 @@ export function BottomNavigation({ current, disabled, reduceMotion, onSelect }: 
               style={[styles.tab]}
             >
               <Animated.View style={[styles.icon, pop && !reduceMotion && {
-                transform: [{ scale: position.interpolate({
+                transform: [{ translateY: position.interpolate({ inputRange: [i - 1, i - 0.3, i, i + 0.3, i + 1],
+                  outputRange: [0, -4, 0, -4, 0], extrapolate: 'clamp' }) },
+                  { scale: position.interpolate({
                   inputRange: [i - 1, i - 0.24, i, i + 0.24, i + 1],
                   outputRange: [1, 1.19, 1.07, 1.19, 1], extrapolate: 'clamp',
                 }) }],
               }]}>
                 <MaterialCommunityIcons
                   name={selected ? activeIcon : icon}
-                  size={24}
-                  color={pop ? '#FFF9F2' : selected ? colors.onPrimaryContainer : colors.onSurfaceVariant}
+                  size={pop ? 21 : 24}
+                  color={pop ? selected ? ink : paper : selected ? colors.onPrimaryContainer : colors.onSurfaceVariant}
                   accessible={false}
                 />
+                {pop && <Text maxFontSizeMultiplier={1.3} style={[styles.label, { color: selected ? ink : paper }]}>{label}</Text>}
               </Animated.View>
             </MotionPressable>
           );
@@ -96,8 +100,9 @@ export function BottomNavigation({ current, disabled, reduceMotion, onSelect }: 
 
 const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   popBar: { backgroundColor: colors.surface, paddingHorizontal: 20, paddingVertical: 6 },
-  dock: { borderRadius: 36, backgroundColor: colors.navigationSurface, maxWidth: 440, minHeight: 56 },
-  bubble: { borderRadius: 25, width: 64, height: 46, backgroundColor: '#6754BD' },
+  dock: { borderRadius: 36, backgroundColor: colors.navigationSurface, maxWidth: 440, minHeight: 62 },
+  label: { ...bold, fontSize: 12 },
+  bubble: { borderRadius: 26, width: '90%', maxWidth: 128, height: 50, backgroundColor: mango },
   bar: {
     backgroundColor: colors.navigationSurface,
     borderTopColor: colors.outlineVariant,
@@ -112,5 +117,5 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   indicatorSlot: { position: 'absolute', top: 7, start: 0, alignItems: 'center' },
   indicator: { width: 57, height: 34, borderRadius: 17, backgroundColor: colors.primaryContainer, boxShadow: depth.recessed },
   tab: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 48 },
-  icon: { height: 32, justifyContent: 'center' },
+  icon: { alignItems: 'center', height: 32, justifyContent: 'center' },
 }));

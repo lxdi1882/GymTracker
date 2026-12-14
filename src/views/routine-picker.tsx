@@ -13,6 +13,7 @@ import { checkRoutine, lightenRoutine, setTargetLoad, type Routine } from '../ro
 import { goalAreaNames, recommendRoutine, routineGoalMuscles, type PlanContext } from '../training-plan';
 import { useWeightUnit } from '../weight-unit-context';
 import { parseWeightInput, weightInput } from '../weight-units';
+import { coral, ink, mango, mint, paper, Stamp } from './rhythm';
 import { createThemedStyles, useTheme } from '../theme';
 import type { Comparison } from '../training-profile';
 import { loadWorkingSetCounts } from '../workout-storage';
@@ -259,7 +260,7 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
   }
 
   return (
-    <MotionSheet expanded maxHeight={pop && !fullScreen && routines.length === 0 ? 284 : undefined} fullScreen={fullScreen} busy={busy} onClose={onClose}
+    <MotionSheet expanded maxHeight={pop && !fullScreen ? 272 + routines.length * 148 : undefined} fullScreen={fullScreen} busy={busy} onClose={onClose}
       onBack={fullScreen ? goBack : undefined}>
       {(dismiss) => swapping ? (
         <ExercisePickerContent fullScreen key={swapping.id} catalog={catalog} excluded={used} swapping={swapping}
@@ -459,7 +460,10 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
                       <View style={styles.row}>
                         <MotionPressable accessibilityRole="button" accessibilityLabel={`Start ${routine.name}`} disabled={busy}
                           onPress={async () => { if (await onStart(routine) === false) setError('Couldn’t start the routine.'); }} style={styles.start}>
-                          <Text style={styles.lift}>{routine.name}</Text>
+                          <View style={[styles.row, { justifyContent: 'flex-start' }]}>
+                            {pop && <Stamp icon="play" size={33} color={mango} />}
+                            <Text style={styles.lift}>{routine.name}</Text>
+                          </View>
                           <Text style={styles.label}>{areas ? `Helps with ${areas.join(' · ')}`
                             : `${routine.lifts.length} ${routine.lifts.length === 1 ? 'exercise' : 'exercises'}`}</Text>
                         </MotionPressable>
@@ -482,23 +486,25 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
                     </View>
                   );
                 })}
-                <MotionPressable accessibilityRole="button" style={[styles.secondary, pop && styles.create]}
-                  disabled={busy} onPress={() => {
-                    setSelectedMuscles(new Set());
-                    setBodySide('Front');
-                    setMode('standard');
-                    setHistory(undefined);
-                    setChoosingMuscles(true);
-                    setError('');
-                  }}>
-                  {pop && <MaterialCommunityIcons name="playlist-plus" color={colors.onSurface} size={26} accessible={false} />}
-                  <Text style={styles.lift}>New routine</Text>
-                </MotionPressable>
-                <MotionPressable accessibilityRole="button" disabled={busy} onPress={() => dismiss(onEmpty)}
-                  style={[styles.secondary, pop && styles.empty]}>
-                  {pop && <MaterialCommunityIcons name="dumbbell" color={colors.onSurface} size={26} accessible={false} />}
-                  <Text style={pop ? styles.lift : styles.label}>Start empty workout</Text>
-                </MotionPressable>
+                <View style={styles.launchOptions}>
+                  <MotionPressable accessibilityRole="button" style={[styles.secondary, pop && styles.create]}
+                    disabled={busy} onPress={() => {
+                      setSelectedMuscles(new Set());
+                      setBodySide('Front');
+                      setMode('standard');
+                      setHistory(undefined);
+                      setChoosingMuscles(true);
+                      setError('');
+                    }}>
+                    {pop && <Stamp icon="playlist-plus" color={paper} size={44} turn={-8} />}
+                    <Text style={[styles.lift, pop && styles.launchTitle]}>New routine</Text>
+                  </MotionPressable>
+                  <MotionPressable accessibilityRole="button" disabled={busy} onPress={() => dismiss(onEmpty)}
+                    style={[styles.secondary, pop && styles.empty]}>
+                    {pop && <Stamp icon="dumbbell" color={paper} size={44} turn={-24} />}
+                    <Text style={pop ? styles.launchTitle : styles.label}>Start empty workout</Text>
+                  </MotionPressable>
+                </View>
               </>
             )}
             </Reveal>} />
@@ -553,7 +559,7 @@ export function RoutinePicker({ machinePicker, machineLoad, routines, catalog, g
   );
 }
 
-const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.create({
+const useStyles = createThemedStyles(({ display, colors, depth, pop }) => StyleSheet.create({
   sheet: { flex: 1, paddingHorizontal: 16, paddingVertical: 10, gap: 10 },
   fullPage: { width: '100%', maxWidth: 680, alignSelf: 'center' },
   pageHeading: { flexDirection: 'row-reverse', justifyContent: 'flex-end' },
@@ -565,12 +571,14 @@ const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.
   targetsToggle: { minHeight: 48, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   targetList: { gap: 8, paddingBottom: 8 },
   targetField: { flex: 1, gap: 3 },
-  title: { color: colors.onSurface, fontSize: 25, fontWeight: '900', flexShrink: 1, ...display },
+  title: { color: colors.onSurface, fontSize: pop ? 29 : 25, fontWeight: '900', flexShrink: 1, ...display },
   icon: { width: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 20 },
   deleteIcon: { width: 48, minHeight: 48 },
   list: { gap: 8, paddingBottom: 12 },
-  create: { flexDirection: 'row', minHeight: 72, gap: 10, backgroundColor: colors.primaryContainer },
-  empty: { flexDirection: 'row', minHeight: 72, gap: 10, backgroundColor: colors.secondaryContainer },
+  launchOptions: { flexDirection: pop ? 'row' : 'column', gap: 9 },
+  launchTitle: { ...display, color: ink, fontSize: 19, letterSpacing: -0.45, flexShrink: 1 },
+  create: { alignItems: 'flex-start', justifyContent: 'space-between', flex: 1, minHeight: 138, padding: 15, gap: 12, backgroundColor: coral },
+  empty: { alignItems: 'flex-start', justifyContent: 'space-between', flex: 1, minHeight: 138, padding: 15, gap: 12, backgroundColor: mint },
   listHeader: { gap: 8 },
   lightSheet: { paddingHorizontal: 16, paddingVertical: 10, gap: 10 },
   lightScroll: { flexGrow: 0, flexShrink: 1 },

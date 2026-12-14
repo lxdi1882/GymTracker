@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { FlatList, Keyboard, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { mint, Stamp } from './rhythm';
 import { FocusInput, MotionPressable, Reveal } from '../motion';
 import { MotionSheet } from '../motion-sheet';
 import { baseExerciseId, groupExerciseMachines, machineLabel, matchesExerciseSearch, supportsPinLevel, type Exercise } from '../exercises';
@@ -39,7 +40,7 @@ export function ExercisePicker({ onSelect, onClose, ...props }: ExercisePickerPr
 
 export function ExercisePickerContent({ selected, catalog, excluded, swapping, machinePicker, onSelect, onClose, fullScreen = false }:
   ExercisePickerProps & { fullScreen?: boolean }) {
-  const { colors } = useTheme();
+  const { colors, pop } = useTheme();
   const styles = useStyles();
   const [query, setQuery] = useState('');
   const [showAll, setShowAll] = useState(false);
@@ -123,7 +124,8 @@ export function ExercisePickerContent({ selected, catalog, excluded, swapping, m
                         <Text style={styles.optionText}>{exercise.name}</Text>
                         {(recent || exercise.subTarget) && <Text style={styles.context}>{recent ? machineLabel(recent) : exerciseTargetLabel(exercise)}</Text>}
                       </View>
-                      {(canChooseMachine || current) && (
+                      {pop ? <Stamp icon={canChooseMachine ? 'chevron-right' : current ? 'check' : 'plus'} size={32} color={mint} />
+                        : (canChooseMachine || current) && (
                         <MaterialCommunityIcons name={canChooseMachine ? 'chevron-right' : 'check'} size={22} color={colors.primary} accessible={false} />
                       )}
                     </MotionPressable>
@@ -146,23 +148,23 @@ export function ExercisePickerContent({ selected, catalog, excluded, swapping, m
   );
 }
 
-const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.create({
+const useStyles = createThemedStyles(({ display, colors, depth, pop }) => StyleSheet.create({
   content: { flex: 1, gap: 12, paddingHorizontal: 20, paddingTop: 12 },
   fullPage: { width: '100%', maxWidth: 680, alignSelf: 'center', paddingHorizontal: 16, paddingVertical: 10 },
   heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   pageHeading: { flexDirection: 'row-reverse', justifyContent: 'flex-end' },
-  title: { color: colors.onSurface, fontSize: 24, fontWeight: '700', flexShrink: 1, ...display },
+  title: { color: colors.onSurface, fontSize: pop ? 28 : 24, fontWeight: '700', flexShrink: 1, ...display },
   close: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 24, backgroundColor: colors.surfaceContainer, boxShadow: depth.compact },
   search: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, backgroundColor: colors.surfaceHigh, borderRadius: 26, boxShadow: depth.recessed, borderWidth: 1, borderColor: colors.outline },
   searchInput: { flex: 1, paddingVertical: 10, color: colors.onSurface, fontSize: 16 },
   results: { flex: 1 },
   option: { overflow: 'hidden', minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 16 },
-  optionRow: { flexDirection: 'row', alignItems: 'center', minHeight: 56, borderRadius: 16 },
+  optionRow: { marginVertical: pop ? 3 : 0, backgroundColor: pop ? colors.surface : undefined, paddingStart: pop ? 7 : 0, flexDirection: 'row', alignItems: 'center', minHeight: 56, borderRadius: 16 },
   selectExercise: { flex: 1, alignSelf: 'stretch', paddingStart: 8 },
   selected: { backgroundColor: colors.primaryContainer },
   optionCopy: { flex: 1, gap: 2 },
   context: { color: colors.onSurfaceVariant, fontSize: 14 },
   browse: { color: colors.primary, fontSize: 16, fontWeight: '700' },
-  optionText: { color: colors.onSurface, fontSize: 16, flexShrink: 1 },
+  optionText: { color: colors.onSurface, fontSize: 16, flexShrink: 1, ...display },
   empty: { color: colors.onSurfaceVariant, fontSize: 16, padding: 14 },
 }));

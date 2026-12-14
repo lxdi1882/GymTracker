@@ -9,7 +9,7 @@ The shell has three tabs: Home, History, and Profile. Workout, Muscle Split, Gra
 | Task | Where to start |
 | --- | --- |
 | Entry point, tabs, and screen routing | [App.tsx](../App.tsx) → [gym-tracker-screen.tsx](../src/views/gym-tracker-screen.tsx), [bottom-navigation.tsx](../src/views/bottom-navigation.tsx), [main view model](../src/view-models/use-gym-tracker-view-model.ts) |
-| Home, weekly workout and muscle goals, heatmap | [home-screen.tsx](../src/views/home-screen.tsx), [weekly-workouts.ts](../src/weekly-workouts.ts), [training-plan.ts](../src/training-plan.ts), [muscle-heatmap.ts](../src/muscle-heatmap.ts) |
+| Home, weekly workout and muscle goals, heatmap | [home-screen.tsx](../src/views/home-screen.tsx), [training-home.tsx](../src/views/training-home.tsx), [weekly-workouts.ts](../src/weekly-workouts.ts), [training-plan.ts](../src/training-plan.ts), [muscle-heatmap.ts](../src/muscle-heatmap.ts) |
 | Routine builder, exercise priorities, and targets | [routine-picker.tsx](../src/views/routine-picker.tsx), [routine-generator.ts](../src/routine-generator.ts), [routines.ts](../src/routines.ts) |
 | In-workout logging, keypad, resume, and finish | [routine-workout.tsx](../src/views/routine-workout.tsx), [main view model](../src/view-models/use-gym-tracker-view-model.ts), [workout-resume.ts](../src/workout-resume.ts), [workout-finish-sheet.tsx](../src/views/workout-finish-sheet.tsx) |
 | Android workout notification, set actions, and rest sound | [workout-notifications.ts](../src/workout-notifications.ts), [workout-set-input.ts](../src/workout-set-input.ts), [Android module](../modules/workout-notification/), [Android testing guide](android-testing.md) |
@@ -22,9 +22,11 @@ The shell has three tabs: Home, History, and Profile. Workout, Muscle Split, Gra
 
 ## Appearance and feedback
 
-Fresh installs use **Pop · System**, which follows the device’s light or dark mode. Select **Pop · Light** or **Pop · Dark** in **Profile → Settings → Appearance** to pin a mode. Existing explicit theme selections are preserved. [Theme styles](../src/theme.ts) supply the palette and display type. [Home and medal artwork](../src/views/pop-art.tsx) follows Reduce motion.
+Fresh installs use **Pop · System**, which follows the device’s light or dark mode. Select **Pop · Light** or **Pop · Dark** in **Profile → Settings → Appearance** to pin a mode. Existing explicit theme selections are preserved. [Theme styles](../src/theme.ts) supply the palette and display type. [Shared illustrations and motion](../src/views/rhythm.tsx) give Home, the workout screens and the recap their visual identity.
 
-**App sounds** in Appearance controls four local [sound effects](../src/app-sounds.tsx) for navigation, confirmed set saves, completion and personal records. Rest timer sound is separate. Native development builds made before the addition of Expo Audio need a rebuild. The recap lets the grade and volume appear before following muscle goals. Skip reveal shows the final values immediately.
+**App sounds** in Appearance controls [navigation and set confirmation](../src/app-sounds.tsx) and [recap cues](../src/recap-audio.ts). All sounds are bundled locally. Rest timer sound is separate. Native development builds made before the addition of Expo Audio need a rebuild.
+
+The [set replay](../src/views/workout-set-replay.tsx) uses [pitched hits and cumulative volume](../src/recap-rhythm.ts) for each saved set. The level bar and [weekly muscle goals](../src/views/muscle-goal-reveal.tsx) follow the count. **Skip reveal** stops the cues and shows final values immediately. **Replay** repeats the presentation without saving again. **Reduce motion** shows final values directly and retains completion and record sounds when enabled.
 
 ## Details that affect changes
 
