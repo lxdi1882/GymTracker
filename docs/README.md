@@ -22,7 +22,7 @@ The shell has three tabs: Home, History, and Profile. Workout, Muscle Split, Gra
 
 ## Appearance and feedback
 
-Fresh installs use **Pop · System**, which follows the device’s light or dark mode. Select **Pop · Light** or **Pop · Dark** in **Profile → Settings → Appearance** to pin a mode. Existing explicit theme selections are preserved. [Theme styles](../src/theme.ts) supply the palette and display type. [Shared illustrations and motion](../src/views/rhythm.tsx) give Home, the workout screens and the recap their visual identity.
+Fresh installs use **Pop · System**, which follows the device’s light or dark mode. Select **Pop · Light** or **Pop · Dark** in **Profile → Settings → Appearance** to pin a mode. Existing explicit theme selections are preserved. [Theme styles](../src/theme.ts) supply the palette and display type. [The gym cat](../src/views/gym-cat.tsx) and [shared motion and illustration components](../src/views/rhythm.tsx) give Home, the workout screens and the recap their visual identity.
 
 **App sounds** in Appearance controls [navigation and set confirmation](../src/app-sounds.tsx) and [recap cues](../src/recap-audio.ts). All sounds are bundled locally. Rest timer sound is separate. Native development builds made before the addition of Expo Audio need a rebuild.
 

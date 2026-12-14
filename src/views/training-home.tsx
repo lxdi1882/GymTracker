@@ -13,7 +13,8 @@ import type { HomeProps } from './home-screen';
 import { WeeklyCheckIn } from './profile-screen';
 import { HeatmapToggle, MuscleHeatmapCard } from './muscle-heatmap-card';
 import { trainingCoverageStatus } from './training-plan-ui';
-import { bold, Bounce, coral, ink, mango, marine, medium, mint, paper, Stamp, StarLifter, Wave } from './rhythm';
+import { GymCat } from './gym-cat';
+import { bold, Bounce, coral, ink, mango, marine, medium, mint, paper, Stamp, Wave } from './rhythm';
 
 const weekday = new Intl.DateTimeFormat(undefined, { weekday: 'narrow' });
 const date = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
@@ -85,7 +86,7 @@ export function TrainingHome({ visible, today, profile, trainingLevel, weeklyWor
               </View>
             </Reveal>
           </View>
-          <Bounce active={visible} style={s.lifter} tilt={13} delay={80}><StarLifter /></Bounce>
+          <Bounce active={visible} style={s.lifter} tilt={13} delay={80}><GymCat /></Bounce>
         </MotionPressable>
       </View>
 

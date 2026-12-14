@@ -22,7 +22,8 @@ import { MuscleGoalReveal } from './muscle-goal-reveal';
 import { MuscleHeatmapCard } from './muscle-heatmap-card';
 import { MedalBurst } from './pop-art';
 import { RecapSound, useRecapAudio, useRecapSound } from '../recap-audio';
-import { bold, Bounce, coral, ink, mango, marine, medium, mint, paper, StarLifter, Wave } from './rhythm';
+import { GymCat } from './gym-cat';
+import { bold, Bounce, coral, ink, mango, marine, medium, mint, paper, Wave } from './rhythm';
 import { WorkoutSetReplay, type ReplayVolume } from './workout-set-replay';
 
 const replayDelay = 860;
@@ -358,8 +359,8 @@ function ScoreReveal({ result, catalog, profileSex, workoutHeatmapFullColorSets,
                           <Text style={styles.ribbon}>{result.recordCount === 1 ? 'New PR' : `PRs on ${result.recordCount} lifts`}</Text>
                         </Reveal>}
                     </View>
-                    <Bounce delay={125} tilt={12} style={styles.star}>
-                      <StarLifter victory />
+                    <Bounce delay={125} tilt={12} style={styles.cat}>
+                      <GymCat victory />
                       <MedalBurst />
                     </Bounce>
                     <Wave fill={marine} height={35} />
@@ -516,7 +517,7 @@ const useStyles = createThemedStyles(({ pop, display, colors, depth }) => StyleS
   headline: { ...bold, fontSize: 34, color: ink, letterSpacing: -1.3 },
   caption: { ...medium, fontSize: 14, color: ink },
   ribbon: { ...bold, fontSize: 15, color: paper, backgroundColor: ink, paddingHorizontal: 13, paddingVertical: 5, borderRadius: 20, overflow: 'hidden' },
-  star: { width: '43%', marginEnd: -10, aspectRatio: 240 / 226 },
+  cat: { width: '43%', marginEnd: -10, aspectRatio: 240 / 226 },
   score: { marginTop: -13, marginHorizontal: -16, backgroundColor: marine, borderBottomLeftRadius: 37, borderBottomRightRadius: 37,
     paddingHorizontal: 21, paddingBottom: 9, paddingTop: 6, gap: 12 },
   scoreLine: { flexDirection: 'row', alignItems: 'center', gap: 12 },
