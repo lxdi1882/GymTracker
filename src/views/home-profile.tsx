@@ -7,7 +7,6 @@ import { MotionPressable, ReducedMotion, Reveal, motion } from '../motion';
 import { type TrainingLevel } from '../ranking/ranking';
 import { createThemedStyles, useTheme } from '../theme';
 import type { Profile } from '../training-profile';
-import { ProfileCover } from './profile-showcase';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 const radius = 39;
@@ -72,7 +71,6 @@ export function HomeProfile({ profile, training, streak, onOpen, actionLabel, co
   const profileLabel = actionLabel ?? `Open profile for ${profile.name}`;
   return (
     <Reveal change="profile" distance={9} style={compact ? styles.compactCard : styles.card}>
-      {compact && <ProfileCover photo={profile.coverPhoto} />}
       <View style={[styles.header, compact && styles.compactHeader]}>
         <MotionPressable accessibilityRole="button" accessibilityLabel={streakLabel ? `${profileLabel}. ${streakLabel}` : profileLabel}
           onPress={onOpen} pressCorners={compact ? undefined : [24, 16]} style={compact ? styles.compactProfile : styles.profile}>

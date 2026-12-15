@@ -2,18 +2,20 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { launchImageLibraryAsync } from 'expo-image-picker';
 import { useRef, useState } from 'react';
-import { Image, Linking, StyleSheet, Text, View } from 'react-native';
+import { Image, Linking, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 
 import { type Exercise, exerciseName } from '../exercises';
-import { Disclosure, FocusInput, MotionPressable, Reveal } from '../motion';
+import { FocusInput, MotionPressable, Reveal } from '../motion';
 import { useWeightUnit } from '../weight-unit-context';
 import { formatWeight, parseWeightInput, weightInput, type WeightUnit } from '../weight-units';
 import { createThemedStyles, useTheme } from '../theme';
 import { ageBands, checkInWeek, profileBioLimit, profileContext, type Comparison, type Profile, type ProfileAction } from '../training-profile';
-import { describeBadgeTarget, describeWorkingSet, hasGymBenchmark, rankedLifts } from '../ranking/workout-results';
+import { describeWorkingSet, hasGymBenchmark, rankedLifts } from '../ranking/workout-results';
 import type { loadTrainingProfile } from '../workout-storage';
-import { coral, ink, mango, mint, SectionTitle } from './rhythm';
-import { ProfileActivity, ProfileStats } from './profile-showcase';
+import { Bounce, bold, medium, mint, paper } from './rhythm';
+import { RankCrest } from './rank-crest';
+import { useAppSound } from '../app-sounds';
+import { ProfileActivity, ProfileHero } from './profile-showcase';
 
 function parseBodyweight(value: string, unit: WeightUnit, originalKg?: number) {
   const kg = parseWeightInput(value, unit, originalKg);
@@ -201,91 +203,94 @@ export function EditProfile({ profile, onChange, onDone }: {
   );
 }
 
-export function ProfileScreen({ profile, progress, catalog, onProgress, onRetry }: {
+export function ProfileScreen({ profile, profileFailed, progress, catalog, onProgress, onRetry, onActivity, today, topInset, onSettings, onLayout }: {
+  topInset: number; onSettings: () => void; onLayout: (event: LayoutChangeEvent) => void;
+  onActivity: () => void;
+  today: string;
   profile?: Profile;
+  profileFailed: boolean;
   progress?: Awaited<ReturnType<typeof loadTrainingProfile>> | null;
   catalog: Exercise[];
   onProgress: (id: string) => void;
   onRetry: () => void;
 }) {
-  const { colors, pop } = useTheme();
+  const play = useAppSound();
+  const { colors } = useTheme();
   const styles = useStyles();
   const unit = useWeightUnit();
-  const [open, setOpen] = useState<(typeof rankedLifts)[number]>();
-  if (!profile || progress === null) return (
-    <View style={styles.card}>
-      <Text accessibilityRole={progress === null ? 'alert' : undefined} style={styles.body}>
-        {progress === null ? 'Couldn’t load your training profile.' : 'Opening your profile…'}
+  const [selected, setSelected] = useState<(typeof rankedLifts)[number]>();
+  if (!profile) return (
+    <View style={[styles.card, { marginTop: topInset + 16, marginHorizontal: 16 }]}>
+      <Text accessibilityRole={profileFailed ? 'alert' : undefined} style={styles.body}>
+        {profileFailed ? 'Couldn’t load your profile.' : 'Opening your profile…'}
       </Text>
-      <Option label="Retry profile" onPress={onRetry} />
+      {profileFailed && <Option label="Retry profile" onPress={onRetry} />}
+      <Option label="Settings" onPress={onSettings} />
     </View>
   );
   const context = profileContext(profile);
-
+  const strongest = progress?.badges.reduce<typeof progress.badges[number] | undefined>((best, badge) =>
+    !best || badge.index > best.index ? badge : best, undefined);
+  const id = selected ?? strongest?.exerciseId ?? rankedLifts[0];
+  const badge = progress?.badges.find(item => item.exerciseId === id);
+  const history = progress?.lifts.find(item => item.exerciseId === id);
+  const cue = !progress ? 'Loading strength ranks…'
+    : !context ? 'Add your bodyweight and comparison group in Edit profile to unlock ranks.'
+      : !hasGymBenchmark(id, context) ? 'No benchmark for this comparison group.'
+        : 'Log a weighted working set of 1–10 reps to earn a rank.';
   return (
-    <View style={styles.sections}>
-      <ProfileStats summary={progress?.summary} />
-      {progress && <ProfileActivity workoutsByDay={progress.summary.workoutsByDay} today={new Date()} />}
-      <View style={pop ? styles.rankSection : styles.card}>
-        {pop ? <SectionTitle icon="podium" color={mango}>Strength ranks</SectionTitle>
-          : <Text accessibilityRole="header" style={styles.title}>Strength ranks</Text>}
-        <Text style={styles.body}>Gold IV starts at the median. Diamond and above are strength milestones.</Text>
-        <View style={styles.ranks}>
-          {rankedLifts.map((id, index) => {
-            const name = exerciseName(id, catalog);
-            const badge = progress?.badges.find(({ exerciseId }) => exerciseId === id);
-            const history = progress?.lifts.find(({ exerciseId }) => exerciseId === id);
-            const expanded = open === id;
-            const rank = badge?.name ?? 'Unranked';
-            const next = badge && describeBadgeTarget(badge, unit);
-            const cue = !progress ? 'Loading strength ranks…'
-              : !context ? 'Add bodyweight and a comparison group to earn a rank.'
-                : !hasGymBenchmark(id, context) ? 'No published benchmark for your comparison group.'
-                  : 'Log a weighted working set of 1–10 reps to earn a rank.';
-            return (
-              <View key={id} style={[styles.rank, expanded && styles.rankOpen]}>
-                <MotionPressable accessibilityRole="button" accessibilityLabel={`${name}, ${rank}`}
-                  accessibilityState={{ expanded }} pressCorners={[20, 12]}
-                  onPress={() => setOpen(expanded ? undefined : id)} style={styles.rankButton}>
-                  <View style={[styles.rankIcon, pop && { backgroundColor: [coral, mango, mint][index % 3], borderRadius: 24 }]} aria-hidden>
-                    <MaterialCommunityIcons name={pop && badge ? 'medal' : 'dumbbell'} color={pop ? ink : colors.primary} size={20} accessible={false} />
-                  </View>
-                  <View style={styles.copy}>
-                    <Text style={styles.rankTitle}>{name}</Text>
-                    <Text style={[styles.body, badge && styles.earnedRank]}>{rank}</Text>
-                  </View>
-                  <MaterialCommunityIcons name={expanded ? 'chevron-up' : 'chevron-down'}
-                    color={colors.onSurfaceVariant} size={20} accessible={false} aria-hidden />
-                </MotionPressable>
-                <Disclosure open={expanded} spring>
-                  <View style={styles.rankDetails}>
-                    {badge?.set && <Text style={styles.body}>Ranked set · {describeWorkingSet(id, badge.set, unit)}</Text>}
-                    {next && <Text style={styles.linkText}>{next}</Text>}
-                    {!badge && <Text style={styles.body}>{cue}</Text>}
-                    {history && (
-                      <MotionPressable accessibilityRole="button" accessibilityLabel={`View ${name} history`}
-                        onPress={() => onProgress(id)} pressCorners={[16, 10]} style={styles.historyLift}>
-                        <Text style={styles.linkText}>View lift history</Text>
-                        <Text style={styles.body}>{history.sessions} {history.sessions === 1 ? 'session' : 'sessions'}
-                          {' · Best load '}{describeWorkingSet(id, history, unit)}{' · Most reps '}{history.bestReps}</Text>
-                      </MotionPressable>
-                    )}
-                  </View>
-                </Disclosure>
-              </View>
-            );
+    <>
+      <ProfileHero profile={profile} summary={progress?.summary} training={progress?.training}
+        topInset={topInset} onLayout={onLayout} onSettings={onSettings}
+        spotlight={<Reveal change={id} style={styles.showcase}>
+          <Bounce key={id + badge?.name} tilt={-9} style={styles.crest}><RankCrest index={badge?.index} /></Bounce>
+          <Text style={styles.rankTitle} accessibilityLiveRegion="polite">{badge?.name ?? 'Unranked'}</Text>
+          <Text style={styles.rankCopy}>{exerciseName(id, catalog)}{badge?.set ? ' · ' + describeWorkingSet(id, badge.set, unit) : ''}</Text>
+        </Reveal>}
+        switcher={
+        <View style={styles.ranks} accessibilityRole="tablist" accessibilityLabel="Ranked lifts">
+          {rankedLifts.map((lift, i) => {
+            const active = id === lift;
+            const placement = progress?.badges.find(item => item.exerciseId === lift);
+            const rank = placement?.name ?? 'Unranked';
+            return <MotionPressable key={lift} accessibilityRole="tab" accessibilityState={{ selected: active }}
+              accessibilityLabel={exerciseName(lift, catalog) + ', ' + rank}
+              onPress={() => { if (!active) { play('step'); setSelected(lift); } }}
+              pressCorners={[18, 12]} style={[styles.rankButton, active && styles.selectedLift]}>
+              <Text style={[styles.liftName, active && styles.activeText]}>{['Deadlift', 'Bench', 'Squat'][i]}</Text>
+              <View style={styles.miniCrest}><RankCrest index={placement?.index} /></View>
+              <Text style={[styles.division, active && styles.activeText]}>{rank}</Text>
+            </MotionPressable>;
           })}
-        </View>
+        </View>} />
+      <View style={styles.sections}>
+        {progress === null ? <View style={styles.card}>
+          <Text accessibilityRole="alert" style={styles.body}>Couldn’t load your training history.</Text>
+          <Option label="Retry profile" onPress={onRetry} />
+        </View> : <View style={styles.target}>
+          <View style={styles.copy}>
+            <Text style={styles.title}>{badge?.next ? 'Next rank · ' + badge.next.name : badge ? 'Top division' : 'First rank · ' + exerciseName(id, catalog)}</Text>
+            <Text style={styles.body}>{badge?.next ? describeWorkingSet(id, badge.next, unit) : badge ? 'Highest division reached' : cue}</Text>
+          </View>
+          {history && <MotionPressable accessibilityRole="button" accessibilityLabel={'View ' + exerciseName(id, catalog) + ' graph'}
+            style={styles.historyLift} onPress={() => onProgress(id)}>
+            <Text style={styles.linkText}>View graph</Text>
+            <MaterialCommunityIcons name="arrow-top-right" color={colors.primary} size={17} />
+          </MotionPressable>}
+        </View>}
+      {progress && <ProfileActivity workoutsByDay={progress.summary.workoutsByDay} today={today} onOpen={onActivity} />}
+      <View>
+        <Text style={styles.body}>Gold IV starts at the median. Diamond and above are strength milestones.</Text>
         <MotionPressable accessibilityRole="link" onPress={() => void Linking.openURL('https://www.gymstreak.com/research/strength-standards')}
           style={styles.source}><Text style={styles.linkText}>GymStreak benchmark tables · CC BY 4.0</Text></MotionPressable>
       </View>
     </View>
+    </>
   );
 }
 
 const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.create({
-  rankSection: { gap: 10 },
-  sections: { gap: 19, paddingVertical: 4 },
+  sections: { gap: 16, paddingHorizontal: 20 },
   card: { borderRadius: 28, backgroundColor: colors.surfaceContainer, boxShadow: depth.compact, padding: 16, gap: 8 },
   title: { color: colors.onSurface, fontSize: 20, fontWeight: '800', ...display },
   body: { color: colors.onSurfaceVariant, fontSize: 14, lineHeight: 20, flexShrink: 1 },
@@ -304,18 +309,20 @@ const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.
   error: { color: colors.error, fontSize: 14 },
   photo: { width: 68, height: 68, borderRadius: 34 },
   coverPreview: { width: '100%', aspectRatio: 3, borderRadius: 16 },
-  ranks: { gap: 8, paddingTop: 4 },
-  rank: { borderRadius: 20, backgroundColor: colors.surfaceHigh, boxShadow: depth.compact },
-  rankOpen: { boxShadow: depth.recessed },
-  rankButton: { minHeight: 64, paddingVertical: 8, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  rankIcon: { width: 40, height: 40, borderRadius: 14, backgroundColor: colors.surfaceContainer,
-    boxShadow: depth.recessed, alignItems: 'center', justifyContent: 'center' },
-  copy: { flex: 1, minWidth: 0, gap: 2 },
-  rankTitle: { color: colors.onSurface, fontSize: 16, fontWeight: '800', ...display },
-  earnedRank: { color: colors.primary, fontWeight: '800' },
-  rankDetails: { paddingHorizontal: 12, paddingBottom: 12, gap: 8 },
-  historyLift: { minHeight: 48, justifyContent: 'center', paddingVertical: 8, paddingHorizontal: 12, gap: 4,
-    backgroundColor: colors.surfaceContainer },
+  target: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  copy: { flexGrow: 1, flexBasis: 160, gap: 4 },
+  historyLift: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 4 },
+  showcase: { alignItems: 'center', gap: 2 },
+  crest: { width: '100%', maxWidth: 248 },
+  rankTitle: { ...bold, color: paper, fontSize: 30, letterSpacing: -1, textAlign: 'center' },
+  rankCopy: { ...medium, fontSize: 14, color: paper, textAlign: 'center' },
+  ranks: { flexDirection: 'row', gap: 5, flexWrap: 'wrap' },
+  rankButton: { flex: 1, minWidth: 78, alignItems: 'center', justifyContent: 'center', gap: 2, paddingVertical: 6, borderBottomWidth: 3, borderBottomColor: 'transparent' },
+  miniCrest: { width: 62 },
+  selectedLift: { borderBottomColor: mint },
+  liftName: { ...bold, fontSize: 15, color: paper, textAlign: 'center' },
+  division: { ...medium, fontSize: 13, color: paper, textAlign: 'center' },
+  activeText: { color: mint },
   source: { minHeight: 48, paddingHorizontal: 4, justifyContent: 'center' },
   linkText: { color: colors.primary, fontSize: 14, fontWeight: '700' },
 }));

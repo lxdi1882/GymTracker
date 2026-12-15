@@ -34,6 +34,10 @@ Open [Records](../src/views/records-screen.tsx) from Home or an exercise graph. 
 
 History opens on the calendar with monthly totals and the selected day’s workouts. Expand a workout for the logged sets and **Replay recap**. **More detail** shows grade and target context. Exercises appear in order of their last logged set. Untimed lifts follow in saved order. [Replay](../src/workout-replay.ts) reads the original session without saving or earning progress. New assessments store weekly muscle goal gains. Older or reassessed sessions omit unavailable gains and ungraded logs stay ungraded.
 
+## Profile and promotions
+
+[Profile](../src/views/profile-screen.tsx) opens on the highest division earned across Deadlift, Bench and Squat. Tap another crest to see its set, next target and graph. The gear opens Settings, including Edit profile. [Training activity](../src/views/profile-showcase.tsx) opens a full year and each month links to History. [Promotions](../src/views/rank-up.tsx) play before the recap, including when replaying saved placements. Skip to recap bypasses the remaining promotions. Reduce motion skips the sequence and App sounds controls the cue.
+
 ## Appearance and feedback
 
 Fresh installs use **Pop · System**, which follows the device’s light or dark mode. Select **Pop · Light** or **Pop · Dark** in **Profile → Settings → Appearance** to pin a mode. Existing explicit theme selections are preserved. [Theme styles](../src/theme.ts) supply the palette and display type. [The gym cat](../src/views/gym-cat.tsx) and [shared motion and illustration components](../src/views/rhythm.tsx) give Home, the workout screens and the recap their visual identity. The cat lifts on Home and dances during the recap. These animations are silent and pause when the app goes into the background. **Reduce motion** keeps both poses still.

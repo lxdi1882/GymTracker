@@ -112,9 +112,11 @@ function PerformanceChart({ points, selected, metric, onSelect }: {
           {dots.map(({ id, x }, index) => {
             const start = index === 0 ? left - 6 : (dots[index - 1].x + x) / 2;
             const end = index === dots.length - 1 ? right + 6 : (x + dots[index + 1].x) / 2;
-            return <Rect key={id} x={start} y={0} width={Math.max(1, end - start)} height={viewBoxHeight}
-              fill="transparent" onPress={() => onSelect(id)}
-              {...(Platform.OS !== 'web' && { onPressIn: () => setPressedId(id), onPressOut: () => setPressedId(undefined) })} />;
+            const area = { x: start, y: 0, width: Math.max(1, end - start), height: viewBoxHeight, fill: 'transparent' };
+            // The SVG web adapter forwards native responder events to the DOM.
+            if (Platform.OS === 'web') return <rect key={id} {...area} onClick={() => onSelect(id)} />;
+            return <Rect key={id} {...area} onPress={() => onSelect(id)}
+              onPressIn={() => setPressedId(id)} onPressOut={() => setPressedId(undefined)} />;
           })}
         </Svg>
         {width > 0 && chosen && (

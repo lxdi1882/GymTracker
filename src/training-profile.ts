@@ -1,5 +1,5 @@
 import { trainingDay } from './history.ts';
-import { workingVolume } from './workout.ts';
+import { recapPinKgPerLevel, workingVolume } from './workout.ts';
 import type { AssessmentWorkout } from './ranking/workout-results.ts';
 
 export const ageBands = ['12–17', '18–35', '36–59', '60–79', '80+'] as const;
@@ -29,14 +29,16 @@ export const profileBioLimit = 80;
 export function summarizeProfileWorkouts(history: AssessmentWorkout[]) {
   let durationSeconds = 0;
   let volumeKg = 0;
+  let estimatedVolume = false;
   const workoutsByDay: Record<string, number> = {};
   for (const workout of history) {
     const day = workout.localTrainingDay ?? trainingDay(new Date(workout.completedAt));
     workoutsByDay[day] = (workoutsByDay[day] ?? 0) + 1;
     durationSeconds += workout.durationSeconds;
-    volumeKg += workingVolume(workout.exercises);
+    volumeKg += workingVolume(workout.exercises, recapPinKgPerLevel);
+    estimatedVolume ||= workout.exercises.some(lift => lift.sets.some(set => !set.isWarmup && set.pinLevel !== undefined));
   }
-  return { workouts: history.length, durationSeconds, volumeKg, workoutsByDay };
+  return { workouts: history.length, durationSeconds, volumeKg, ...(estimatedVolume && { estimatedVolume }), workoutsByDay };
 }
 
 export function checkInWeek(now: Date) {

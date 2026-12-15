@@ -40,7 +40,7 @@ import { RecordsScreen } from './records-screen';
 import { HistoryScreen } from './history-screen';
 import { MuscleSplitScreen } from './muscle-split-screen';
 import { ProfileScreen } from './profile-screen';
-import { ProfileHero } from './profile-showcase';
+import { ActivityScreen } from './profile-showcase';
 import { SettingsScreen } from './settings-screen';
 import { WeeklyMuscleGoalsScreen } from './training-plan-ui';
 import { ProgressScreen } from './progress-screen';
@@ -62,7 +62,7 @@ import { parseWorkoutNotificationTarget, supportsWorkoutNotifications, syncWorko
 
 const tabs = ['home', 'history', 'profile'];
 const titles = { home: 'Home', workout: 'Workout', 'muscle-split': 'Muscle split', 'muscle-goals': 'Weekly muscle goals',
-  history: 'History', records: 'Personal records', graphs: 'Graphs', 'graph-exercises': 'Exercises', 'graph-bodyweight': 'Bodyweight', 'graph-check-in': 'Sleep & Energy',
+  history: 'History', records: 'Personal records', activity: 'Training activity', graphs: 'Graphs', 'graph-exercises': 'Exercises', 'graph-bodyweight': 'Bodyweight', 'graph-check-in': 'Sleep & Energy',
   progress: 'Exercise graph', profile: 'Profile', settings: 'Settings' };
 const hiddenScene = Platform.OS === 'web' ? { opacity: 0, visibility: 'hidden' as const } : { opacity: 0 };
 const paperGrain = require('../../assets/paper-grain.png');
@@ -121,7 +121,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
     loaded, busy, error, progressFailed, trainingPlan, trainingPlanFailed, routineGoals, retryTrainingPlan, changeGoal,
     profile, profileFailed, trainingProfile, saveProfile, sessionResult, closeSessionResult,
     currentDay, currentWeek, weeklyWorkouts, weeklyWorkoutsFailed, retryWeeklyWorkouts, changeWeeklyWorkoutGoal,
-    showReplay, openRecords, selectTab, openSettings, openWorkout, openHistory, openProgress, openGraphs, openGraphExercises, openBodyweightGraph, openCheckInGraph, openMuscleSplit, openMuscleGoals, removeSet, finishWorkout,
+    showReplay, openRecords, openActivity, selectTab, openSettings, openWorkout, openHistory, openProgress, openGraphs, openGraphExercises, openBodyweightGraph, openCheckInGraph, openMuscleSplit, openMuscleGoals, removeSet, finishWorkout,
     retryWorkoutLog, retryProgress,
     weeklyRoutine, scheduledRoutine, planningWeek, planWeek, saveWeek, closeWeek,
     routines, activeRoutine, workoutResume, routinePicker, beginRoutine, saveRoutineTemplate, addRoutineLift, swapRoutineLift, addNamedMachine, addRoutineSlot, removeRoutineSlot, logRoutineSlot, discardWorkout, setFeedback, canUndoRemove, undoRemoveSet,
@@ -507,16 +507,9 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                           onRetryWeeklyWorkouts={retryWeeklyWorkouts} onWeeklyWorkoutGoal={changeWeeklyWorkoutGoal}
                           onRetryTrainingPlan={retryTrainingPlan} onGoal={changeGoal} />
                       ) : route.tab === 'profile' ? (
-                        <>
-                          <ProfileHero profile={profile} training={trainingProfile?.training} topInset={profileTopInset}
-                            onSettings={openSettings} onLayout={({ nativeEvent }) => {
-                              profileCoverHeight.current = nativeEvent.layout.height;
-                            }} />
-                          <View style={styles.profileBody}>
-                            <ProfileScreen profile={profile} progress={trainingProfile} catalog={catalog}
-                              onProgress={openProgress} onRetry={retryProgress} />
-                          </View>
-                        </>
+                        <ProfileScreen profile={profile} profileFailed={profileFailed} progress={trainingProfile} catalog={catalog} topInset={profileTopInset}
+                          onActivity={openActivity} today={currentDay} onSettings={openSettings} onProgress={openProgress}
+                          onRetry={retryProgress} onLayout={({ nativeEvent }) => { profileCoverHeight.current = nativeEvent.layout.height; }} />
                       ) : !loaded || (app.loading && !app.ready) ? (
                         error ? (
                           <MotionPressable accessibilityRole="button" onPress={retryWorkoutLog} disabled={busy}
@@ -597,6 +590,8 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                               }
                             }} />
                         )
+                      ) : route.tab === 'activity' ? (
+                        <ActivityScreen workoutsByDay={trainingProfile?.summary.workoutsByDay ?? {}} today={currentDay} onHistory={openHistory} />
                       ) : route.tab === 'records' ? (
                         <RecordsScreen catalog={catalog} exerciseId={route.exerciseId} lifts={trainingProfile && trainingProfile.lifts}
                           onChoose={openRecords} onRetry={retryProgress} revision={historyRevision} onHistory={openHistory} onGraph={openProgress} />
@@ -638,7 +633,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
           {keypadOpen && <RoutineKeypad editor={editor} busy={busy} />}
           {!keyboardOpen && !keypadOpen && tab !== 'settings' && (
             <BottomNavigation
-              current={tab === 'records' || tab === 'progress' || tab === 'graphs' || tab === 'graph-exercises' || tab === 'graph-bodyweight' || tab === 'graph-check-in'
+              current={tab === 'records' || tab === 'activity' || tab === 'progress' || tab === 'graphs' || tab === 'graph-exercises' || tab === 'graph-bodyweight' || tab === 'graph-check-in'
                 || tab === 'workout' || tab === 'muscle-split' || tab === 'muscle-goals'
                 ? routes[0].tab === 'history' ? 'history' : routes[0].tab === 'profile' ? 'profile' : 'home'
                 : tab}
@@ -739,7 +734,6 @@ const useStyles = createThemedStyles(({ pop, display, colors, depth }) => StyleS
   workoutRestoreButton: { minHeight: 48, paddingHorizontal: 12, justifyContent: 'center' },
   workoutRestoreLabel: { color: colors.chartAccent, fontWeight: '800' },
   profileContent: { paddingHorizontal: 0, paddingTop: 0 },
-  profileBody: { paddingHorizontal: 20 },
   profileStatusBar: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: colors.surface },
   body: { color: colors.onSurface, fontSize: 16 },
   accent: { color: colors.primary, fontSize: 14, fontWeight: '700', flexShrink: 1 },

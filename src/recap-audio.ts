@@ -5,6 +5,7 @@ import { AppState } from 'react-native';
 // Independent voices let a short hit sound over a ringing chord. Alternate hits
 // so fast sets don't seek the previous voice while it's still playing.
 const samples = {
+  promotion: require('../assets/sounds/promotion.wav'),
   finish: require('../assets/sounds/finish.wav'),
   record: require('../assets/sounds/record.wav'),
   beat: require('../assets/sounds/beat.wav'),
@@ -22,7 +23,7 @@ type Play = (cue: Cue, pitch?: number, volume?: number) => void;
 export const RecapSound = createContext<Play>(() => {});
 export const useRecapSound = () => useContext(RecapSound);
 
-export function useRecapAudio(muted: boolean) {
+export function useRecapAudio(muted: boolean, promotion = false) {
   const bank = useRef(new Map<Cue, AudioPlayer[]>());
   const stopped = useRef(false);
 
@@ -38,6 +39,7 @@ export function useRecapAudio(muted: boolean) {
     stopped.current = false;
     const players = bank.current;
     for (const key of Object.keys(samples) as Cue[]) {
+      if ((key === 'promotion') !== promotion) continue;
       const voices: AudioPlayer[] = [];
       players.set(key, voices);
       try {
@@ -61,7 +63,7 @@ export function useRecapAudio(muted: boolean) {
       }
       players.clear();
     };
-  }, [muted, stop]);
+  }, [muted, promotion, stop]);
 
   const play = useCallback<Play>((cue, pitch = 1, volume = 1) => {
     const voices = bank.current.get(cue);

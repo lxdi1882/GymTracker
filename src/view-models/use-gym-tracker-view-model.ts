@@ -32,6 +32,7 @@ type Destination =
   | { tab: 'muscle-split' }
   | { tab: 'graphs' }
   | { tab: 'records'; exerciseId?: string }
+  | { tab: 'activity' }
   | { tab: 'graph-bodyweight' }
   | { tab: 'graph-check-in' }
   | { tab: 'graph-exercises'; selected?: string }
@@ -494,6 +495,7 @@ export function useGymTrackerViewModel(restTimerPreferences: RestTimerPreference
     openMuscleGoals: () => followLink({ tab: 'muscle-goals' }),
     showReplay: (detail: HistoryWorkout) => setSessionResult(replayWorkout(detail)),
     openRecords: (exerciseId?: string) => followLink({ tab: 'records', exerciseId }),
+    openActivity: () => followLink({ tab: 'activity' }),
     openGraphs: () => followLink({ tab: 'graphs' }),
     openCheckInGraph: () => followLink({ tab: 'graph-check-in' }),
     openBodyweightGraph: () => followLink({ tab: 'graph-bodyweight' }),

@@ -26,6 +26,7 @@ import { GymCat } from './gym-cat';
 import { bold, Bounce, coral, ink, mango, marine, medium, mint, paper, Wave } from './rhythm';
 import { WorkoutSetReplay, type ReplayVolume } from './workout-set-replay';
 
+import { RankUp } from './rank-up';
 import { orderRecap, type Recap } from '../workout-replay';
 
 const replayDelay = 860;
@@ -233,7 +234,20 @@ type ResultProps = {
 export function SessionResults(props: ResultProps) {
   const [run, setRun] = useState(0);
   const result = useMemo(() => orderRecap(props.result), [props.result]);
-  return <ScoreReveal key={run} {...props} result={result} replay={() => setRun(n => n + 1)} />;
+  return <RecapSequence key={run} {...props} result={result} replay={() => setRun(n => n + 1)} />;
+}
+
+function RecapSequence(props: ResultProps & { replay: () => void }) {
+  const reduced = useContext(ReducedMotion);
+  const [index, setIndex] = useState(0);
+  const advance = useCallback(() => setIndex(current => current + 1), []);
+  const changes = props.result.badgeChanges;
+  const badge = changes[index];
+  if (badge && !reduced) return <MotionSheet fullScreen fade onClose={props.onClose}>
+    {() => <RankUp key={badge.exerciseId} badge={badge} catalog={props.catalog} muted={props.muted}
+      onFinish={advance} onSkip={() => setIndex(changes.length)} />}
+  </MotionSheet>;
+  return <ScoreReveal {...props} />;
 }
 
 function ScoreReveal({ result, catalog, profileSex, workoutHeatmapFullColorSets, muted, onClose, onHistory, replay }: ResultProps & { replay: () => void }) {

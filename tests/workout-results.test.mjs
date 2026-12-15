@@ -322,3 +322,13 @@ test('session volume labels pin estimates and counts warm-ups consistently', () 
   assert.deepEqual(sessionVolume([exercise(pulldown, pins)]), { label: 'Estimated total volume', kg: 250 });
   assert.deepEqual(sessionVolume([exercise(bench, [{ ...set(30, 8), isWarmup: true }])]), { label: 'Total volume', kg: 240 });
 });
+
+test('profile volume uses the same working pin estimates as History and excludes warmups', async () => {
+  const { summarizeProfileWorkouts } = await import('../src/training-profile.ts');
+  const summary = summarizeProfileWorkouts([{ localTrainingDay: '2026-11-22', durationSeconds: 180,
+    exercises: [{ exerciseId: 'lat-pulldown-machine', sets: [
+      { weightKg: 0, reps: 10, pinLevel: 5 }, { weightKg: 0, reps: 10, pinLevel: 2, isWarmup: true },
+    ] }] }]);
+  assert.equal(summary.volumeKg, 250);
+  assert.equal(summary.estimatedVolume, true);
+});
