@@ -1,6 +1,6 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Animated, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, Path, Polyline } from 'react-native-svg';
 
 import type { Exercise } from '../exercises';
@@ -457,7 +457,7 @@ const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.
   muscleTitle: { color: colors.onPrimaryContainer, fontSize: 17, fontWeight: '800', ...display },
   muscleMeta: { color: colors.onSurfaceVariant, fontSize: 13 },
   chartReveal: { marginVertical: 8 },
-  donut: { width: '100%', maxWidth: 480, alignSelf: 'center', direction: 'ltr' },
+  donut: { width: '100%', maxWidth: 480, alignSelf: 'center', ...(Platform.OS !== 'web' && { direction: 'ltr' as const }) },
   donutCenter: { position: 'absolute', justifyContent: 'center', alignItems: 'center', gap: 2 },
   donutValue: { color: colors.onPrimaryContainer, fontWeight: '900', fontVariant: ['tabular-nums'] },
   donutLabel: { color: colors.onPrimaryContainer, fontSize: 13, fontWeight: '800', textAlign: 'center' },

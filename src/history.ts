@@ -7,6 +7,8 @@ import type { SessionAssessment } from './ranking/workout-results.ts';
 
 export type HomeTrainingHistory = {
   weekStart: string;
+  durationSeconds?: number;
+  estimatedVolume?: true;
   trainingDays: string[];
   workingSets: number;
   volumeKg: number;

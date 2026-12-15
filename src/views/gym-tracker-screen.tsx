@@ -121,7 +121,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
     loaded, busy, error, progressFailed, trainingPlan, trainingPlanFailed, routineGoals, retryTrainingPlan, changeGoal,
     profile, profileFailed, trainingProfile, saveProfile, sessionResult, closeSessionResult,
     currentDay, currentWeek, weeklyWorkouts, weeklyWorkoutsFailed, retryWeeklyWorkouts, changeWeeklyWorkoutGoal,
-    openRecords, selectTab, openSettings, openWorkout, openHistory, openProgress, openGraphs, openGraphExercises, openBodyweightGraph, openCheckInGraph, openMuscleSplit, openMuscleGoals, removeSet, finishWorkout,
+    showReplay, openRecords, selectTab, openSettings, openWorkout, openHistory, openProgress, openGraphs, openGraphExercises, openBodyweightGraph, openCheckInGraph, openMuscleSplit, openMuscleGoals, removeSet, finishWorkout,
     retryWorkoutLog, retryProgress,
     weeklyRoutine, scheduledRoutine, planningWeek, planWeek, saveWeek, closeWeek,
     routines, activeRoutine, workoutResume, routinePicker, beginRoutine, saveRoutineTemplate, addRoutineLift, swapRoutineLift, addNamedMachine, addRoutineSlot, removeRoutineSlot, logRoutineSlot, discardWorkout, setFeedback, canUndoRemove, undoRemoveSet,
@@ -409,7 +409,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                   const y = exerciseOffsets.current.get(id)?.();
                   if (y !== undefined) scrollViews.current.get(route.key)?.scrollTo({ y: Math.max(0, y - 4), animated: !reduceMotion });
                 }
-                const heading = !(theme.pop && route.tab === 'history' && !parentTab) && route.tab !== 'home' && route.tab !== 'profile' && (
+                const heading = !(route.tab === 'history' && !parentTab) && route.tab !== 'home' && route.tab !== 'profile' && (
                   <View style={[styles.topBar, workoutRoute && compactHeader && styles.compactTopBar]}>
                     {parentTab && (
                       <MotionPressable accessibilityRole="button" accessibilityLabel={`Back to ${titles[parentTab]}`}
@@ -602,7 +602,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                           onChoose={openRecords} onRetry={retryProgress} revision={historyRevision} onHistory={openHistory} onGraph={openProgress} />
                       ) : route.tab === 'history' ? (
                         <HistoryScreen nested={!!parentTab} catalog={catalog} initialDay={route.day}
-                          initialWorkoutId={route.workoutId} onProgress={openProgress}
+                          initialWorkoutId={route.workoutId} onProgress={openProgress} onReplay={showReplay} onRecords={() => openRecords()}
                           firstTrainingWeek={weeklyWorkouts?.firstWeek} currentWeek={currentWeek}
                           revision={historyRevision} onChanged={onHistoryChanged}
                           onWorkoutJump={(y) => scrollViews.current.get(route.key)?.scrollTo({ y, animated: !reduceMotion })} />
@@ -702,7 +702,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
         {sessionResult && (
           <SessionResults muted={!!app.preferences.muteSounds} result={sessionResult} catalog={catalog} profileSex={profile?.comparison?.sex}
             workoutHeatmapFullColorSets={workoutHeatmapFullColorSets}
-            onClose={() => closeSessionResult(false)} onHistory={() => closeSessionResult(true)} />
+            onClose={() => closeSessionResult(false)} onHistory={sessionResult.historical ? undefined : () => closeSessionResult(true)} />
         )}
       </ReducedMotion.Provider>
     </SafeAreaView>

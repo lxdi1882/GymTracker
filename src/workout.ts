@@ -132,6 +132,18 @@ export function lastTimedSet(exercises: WorkoutExercise[]) {
   return latest;
 }
 
+// Sort a display copy. Routine slots and the editor's optimistic save check depend on stored order.
+export function inCompletionOrder(exercises: readonly WorkoutExercise[]) {
+  const lastLog = (lift: WorkoutExercise) => lift.sets.reduce(
+    (latest, set) => Math.max(latest, set.loggedAtMs ?? -1), -1);
+  const times = new Map(exercises.map(lift => [lift, lastLog(lift)]));
+  return [...exercises].sort((a, b) => {
+    const left = times.get(a)!;
+    const right = times.get(b)!;
+    return (left < 0 ? Infinity : left) - (right < 0 ? Infinity : right);
+  });
+}
+
 export function loggedSetGaps(exercises: WorkoutExercise[]) {
   const timed = exercises.flatMap(({ sets }) => sets.flatMap((set) =>
     set.loggedAtMs === undefined ? [] : [{ set, at: set.loggedAtMs }]));

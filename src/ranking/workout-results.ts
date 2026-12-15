@@ -115,6 +115,7 @@ export type SessionGrade = 'D' | 'C' | 'B' | 'A' | 'S' | 'SS';
 export type Highlight = { kind: 'reps' | 'estimate' | 'weight' | 'pin'; exerciseId: string; before: number; after: number; loadKg?: number; pinLevel?: number };
 export type BadgeChange = Badge & { previous?: string };
 export type SessionAssessment = {
+  muscleGoalGains?: MuscleGoalGain[];
   version: 1;
   benchmarkVersion: string;
   plan: PlannedSet[];

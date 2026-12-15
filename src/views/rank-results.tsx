@@ -11,7 +11,7 @@ import { workoutHeatmapCounts } from '../muscle-heatmap';
 import type { TrainingLevel } from '../ranking/ranking';
 import { workoutCheckInRecap } from '../workout-check-in';
 import { CheckInEmblem } from './check-in-motion';
-import { describeBadgeTarget, describeHighlight, describeSessionGrade, describeWorkingSet, type SessionResult } from '../ranking/workout-results';
+import { describeBadgeTarget, describeHighlight, describeSessionGrade, describeWorkingSet } from '../ranking/workout-results';
 import { useWeightUnit } from '../weight-unit-context';
 import { formatWeight } from '../weight-units';
 import { createThemedStyles, newspaperSerif, themes, useTheme } from '../theme';
@@ -25,6 +25,8 @@ import { RecapSound, useRecapAudio, useRecapSound } from '../recap-audio';
 import { GymCat } from './gym-cat';
 import { bold, Bounce, coral, ink, mango, marine, medium, mint, paper, Wave } from './rhythm';
 import { WorkoutSetReplay, type ReplayVolume } from './workout-set-replay';
+
+import { orderRecap, type Recap } from '../workout-replay';
 
 const replayDelay = 860;
 
@@ -220,17 +222,18 @@ function ResultVolume({ label, progress, total, style }: {
 
 type ResultProps = {
   muted: boolean;
-  result: SessionResult;
+  result: Recap;
   catalog: Exercise[];
   profileSex?: Comparison['sex'];
   workoutHeatmapFullColorSets: WorkoutHeatmapFullColorSets;
   onClose: () => void;
-  onHistory: () => void;
+  onHistory?: () => void;
 };
 
 export function SessionResults(props: ResultProps) {
   const [run, setRun] = useState(0);
-  return <ScoreReveal key={run} {...props} replay={() => setRun(n => n + 1)} />;
+  const result = useMemo(() => orderRecap(props.result), [props.result]);
+  return <ScoreReveal key={run} {...props} result={result} replay={() => setRun(n => n + 1)} />;
 }
 
 function ScoreReveal({ result, catalog, profileSex, workoutHeatmapFullColorSets, muted, onClose, onHistory, replay }: ResultProps & { replay: () => void }) {
@@ -290,10 +293,12 @@ function ScoreReveal({ result, catalog, profileSex, workoutHeatmapFullColorSets,
     .map((set) => ({ exerciseId, set })));
   const featuredPin = volume === 0 ? pinSets.find(({ set }) => !set.isWarmup) ?? pinSets[0] : undefined;
   const heatmapCounts = useMemo(() => workoutHeatmapCounts(result.workout.exercises), [result.workout.exercises]);
+  const grade = result.legacyGrade ?? result.grade;
+  const caption = result.missingAssessment ? result.legacyGrade ? 'Legacy workout' : 'Logged sets' : describeSessionGrade(result);
   const bigWin = result.grade === 'S' || result.grade === 'SS';
   const featuredBadge = result.badgeChanges.find(({ previous }) => previous) ?? result.badgeChanges[0];
   const badgeTarget = featuredBadge && describeBadgeTarget(featuredBadge, unit);
-  const highlights = [...result.highlights].sort((a, b) => Number(a.kind === 'weight') - Number(b.kind === 'weight'));
+  const highlights = result.highlights;
   const featuredRecord = highlights[0];
   const comicRecord = comic
     ? highlights.find(({ kind }) => kind === 'weight' || kind === 'pin') ?? featuredRecord
@@ -351,8 +356,8 @@ function ScoreReveal({ result, catalog, profileSex, workoutHeatmapFullColorSets,
                 {theme.pop ? <>
                   <View style={styles.banner}>
                     <View style={styles.bannerCopy}>
-                      <Text accessibilityRole="header" style={styles.headline}>Workout complete!</Text>
-                      <Text style={styles.caption}>{describeSessionGrade(result)}</Text>
+                      <Text accessibilityRole="header" style={styles.headline}>{result.historical ? 'Workout replay' : 'Workout complete!'}</Text>
+                      <Text style={styles.caption}>{caption}</Text>
                       {result.workout.lightDay && <Text style={styles.caption}>Light Day</Text>}
                       {result.recordCount > 0 &&
                         <Reveal change={Number(recordHit)} distance={5} popIn={recordHit} style={styles.recordLabel}>
@@ -377,8 +382,8 @@ function ScoreReveal({ result, catalog, profileSex, workoutHeatmapFullColorSets,
                         </>}
                       </View>
                       <ResultMedal bigWin={bigWin || !!result.recordCount}
-                        label={result.grade ? 'Session grade ' + result.grade : result.recordCount ? 'Personal record' : 'Workout saved'}>
-                        {result.grade ? <Text style={styles.scoreGrade}>{result.grade}</Text> :
+                        label={grade ? 'Session grade ' + grade : result.recordCount ? 'Personal record' : result.historical ? 'Workout replay' : 'Workout saved'}>
+                        {grade ? <Text style={styles.scoreGrade}>{grade}</Text> :
                           <MaterialCommunityIcons name={result.recordCount ? 'trophy' : 'check-bold'} size={35} color={ink} />}
                       </ResultMedal>
                     </View>
@@ -393,7 +398,7 @@ function ScoreReveal({ result, catalog, profileSex, workoutHeatmapFullColorSets,
                   <View style={styles.sessionHeading}>
                     <View style={styles.sessionHeadingText}>
                       <Text accessibilityRole="header" style={[styles.sessionTitle, newspaper && styles.printHeadline]}>
-                        {newspaper && featuredRecord ? `${name(featuredRecord.exerciseId)} sets a PR` : 'Workout complete'}
+                        {result.historical ? 'Workout replay' : newspaper && featuredRecord ? `${name(featuredRecord.exerciseId)} sets a PR` : 'Workout complete'}
                       </Text>
                       {result.recordCount > 0 && !comicRecord && !(newspaper && featuredRecord && result.recordCount === 1) && (
                         <Reveal change={Number(recordHit)} distance={4} popIn={recordHit} style={styles.recordLabel}>
@@ -403,11 +408,11 @@ function ScoreReveal({ result, catalog, profileSex, workoutHeatmapFullColorSets,
                         </Reveal>
                       )}
                       {result.workout.lightDay && <Text style={styles.sessionRecord}>Light Day</Text>}
-                      <Text style={styles.sessionCaption}>{describeSessionGrade(result)}</Text>
+                      <Text style={styles.sessionCaption}>{caption}</Text>
                     </View>
-                    {result.grade ? (
-                      <ResultMedal bigWin={bigWin} label={`Session grade ${result.grade}`}>
-                        <Text style={[styles.grade, bigWin && styles.gradeWin, newspaper && styles.printGrade]}>{result.grade}</Text>
+                    {grade ? (
+                      <ResultMedal bigWin={bigWin} label={`Session grade ${grade}`}>
+                        <Text style={[styles.grade, bigWin && styles.gradeWin, newspaper && styles.printGrade]}>{grade}</Text>
                       </ResultMedal>
                     ) : null}
                   </View>
@@ -441,9 +446,9 @@ function ScoreReveal({ result, catalog, profileSex, workoutHeatmapFullColorSets,
                 {result.plannedSets > 0 && result.workingSets > result.completedSets && (
                   <Text style={styles.meta}>{result.workingSets} working sets logged, including extras</Text>
                 )}
-                <View style={styles.levelCard}>
+                {(!result.missingAssessment || result.legacyGrade) && <View style={styles.levelCard}>
                   <LevelProgress ready={setsRevealed} training={result.training} newTrainingDay={result.newTrainingDay} />
-                </View>
+                </View>}
                 {!!result.muscleGoalGains.length && (
                   <MuscleGoalReveal gains={result.muscleGoalGains} ready={followGoals}
                     getScrollView={autoScroll} onComplete={setGoalsRevealed} />
@@ -456,8 +461,8 @@ function ScoreReveal({ result, catalog, profileSex, workoutHeatmapFullColorSets,
                     {featuredBadge.set ? ` · ${describeWorkingSet(featuredBadge.exerciseId, featuredBadge.set, unit)}` : ''}
                   </Text>}
                   {badgeTarget && <Text style={styles.meta}>{badgeTarget}</Text>}
-                  {supportingHighlights.map((highlight) => (
-                    <Text key={`${highlight.exerciseId}:${highlight.kind}`} style={styles.meta}>{describeHighlight(highlight, name, unit)}</Text>
+                  {supportingHighlights.map((highlight, index) => (
+                    <Text key={`${highlight.exerciseId}:${highlight.kind}:${index}`} style={styles.meta}>{describeHighlight(highlight, name, unit)}</Text>
                   ))}
                   {result.badgeChanges.filter((badge) => badge !== featuredBadge).map((badge) => (
                     <Text key={badge.exerciseId} style={styles.meta}>{name(badge.exerciseId)} · {badge.previous ? `${badge.previous} → ` : 'First placement · '}{badge.name}</Text>
@@ -478,11 +483,11 @@ function ScoreReveal({ result, catalog, profileSex, workoutHeatmapFullColorSets,
                 </MotionPressable>
               )}
               <View style={styles.footerActions}>
-                <MotionPressable accessibilityRole="button" onPress={() => { stop(); dismiss(onHistory); }} style={[styles.footerButton, styles.secondaryButton]}>
+                {onHistory && <MotionPressable accessibilityRole="button" onPress={() => { stop(); dismiss(onHistory); }} style={[styles.footerButton, styles.secondaryButton]}>
                   <Text style={styles.secondaryLabel}>View workout</Text>
-                </MotionPressable>
+                </MotionPressable>}
                 <MotionPressable accessibilityRole="button" onPress={() => { stop(); dismiss(); }} style={[styles.footerButton, styles.primaryButton]}>
-                  <Text style={styles.primaryLabel}>Done</Text>
+                  <Text style={styles.primaryLabel}>{result.historical ? 'Back to workout' : 'Done'}</Text>
                 </MotionPressable>
               </View>
             </View>

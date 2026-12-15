@@ -1186,3 +1186,26 @@ test('SQLite exercise records link pin improvements to the correct machine and s
   assert.equal((await store.getExerciseRecords(base)).bestSets[0].set.weightKg, 45);
   assert.equal(sql.writes.length, before);
 });
+
+test('SQLite recap replays saved gains and finish order without any writes', async t => {
+  const { replayWorkout } = await import('../src/workout-replay.ts');
+  const { store, sql, setNow } = await sandbox(t);
+  const bench = 'barbell-bench-press';
+  await store.setMuscleGoal('chest', 3);
+  await store.addSet(bench, { ...set(50), loggedAtMs: 10 });
+  await store.addSet(deadlift, set(70));
+  await store.addSet(squat, { ...set(60), loggedAtMs: 20 });
+  await store.addSet(bench, { ...set(55), loggedAtMs: 30 });
+  setNow(at(22, 13));
+  const result = await store.finishRankedWorkout();
+  const before = sql.writes.length;
+  assert.deepEqual((await store.getHistoryDay('2026-11-22'))[0].lifts.map(lift => lift.exerciseId), [squat, bench, deadlift]);
+  assert.equal((await store.getHomeTrainingHistory()).durationSeconds, 3600);
+  const { id, exercises } = result.workout;
+  const replay = replayWorkout(await store.getHistoryWorkout(id));
+  assert.ok(replay.muscleGoalGains.length);
+  assert.deepEqual(replay.muscleGoalGains, result.muscleGoalGains);
+  assert.equal(sql.writes.length, before);
+  await store.updateWorkout(id, exercises.slice(1), exercises);
+  assert.deepEqual(replayWorkout(await store.getHistoryWorkout(id)).muscleGoalGains, []);
+});

@@ -597,10 +597,10 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
     getHomeTrainingHistory: () => queued(async (): Promise<HomeTrainingHistory> => {
       const now = clock();
       const weekStart = localDay(new Date(weekBoundaries(now).start));
-      const weeklySets = await db.all<{ day: string } & ({ exerciseId: null } | {
+      const weeklySets = await db.all<{ day: string; sessionId: string; seconds: number } & ({ exerciseId: null } | {
         exerciseId: string; reps: number; weightKg: number; bodyweightKg: number | null; pinLevel: number | null;
       })>(`
-        SELECT s.training_day AS day, e.exercise_id AS exerciseId, e.reps, e.weight_kg AS weightKg,
+        SELECT s.id AS sessionId, s.duration_seconds AS seconds, s.training_day AS day, e.exercise_id AS exerciseId, e.reps, e.weight_kg AS weightKg,
           e.bodyweight_kg AS bodyweightKg, e.pin_level AS pinLevel
         FROM workout_sessions s
         LEFT JOIN set_entries e ON e.session_id = s.id AND e.is_warmup = 0
@@ -626,9 +626,13 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
         volumeKg += workingSetVolume(exerciseId, { reps, weightKg, bodyweightKg: bodyweightKg ?? undefined,
           pinLevel: pinLevel ?? undefined }, recapPinKgPerLevel);
       }
-      if (!latest) return { weekStart, trainingDays, workingSets, volumeKg, latest };
+      const durations = new Map(weeklySets.map(row => [row.sessionId, row.seconds]));
+      const durationSeconds = [...durations.values()].reduce((sum, seconds) => sum + seconds, 0);
+      const totals = { weekStart, trainingDays, workingSets, volumeKg, ...(durationSeconds && { durationSeconds }),
+        ...(weeklySets.some(row => row.exerciseId && row.pinLevel != null) && { estimatedVolume: true as const }) };
+      if (!latest) return { ...totals, latest };
       const { routineName, ...workout } = latest;
-      return { weekStart, trainingDays, workingSets, volumeKg, latest: { ...workout, ...(routineName ? { routineName } : {}) } };
+      return { ...totals, latest: { ...workout, ...(routineName ? { routineName } : {}) } };
     }),
 
     getHistoryMonth: (month: string) => queued(async () => {
@@ -674,6 +678,7 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
           SELECT id, completed_at, duration_seconds FROM workout_sessions WHERE training_day = ?
         ), ranked AS (
           SELECT e.session_id, e.exercise_id, e.reps, e.weight_kg AS weightKg, e.pin_level AS pinLevel, e.is_warmup,
+            MAX(e.logged_at_ms) OVER (PARTITION BY e.session_id, e.exercise_id) AS finishedAt,
             COUNT(*) OVER (PARTITION BY e.session_id, e.exercise_id) AS totalSets,
             SUM(e.is_warmup = 0) OVER (PARTITION BY e.session_id, e.exercise_id) AS workingSets,
             ROW_NUMBER() OVER (PARTITION BY e.session_id, e.exercise_id
@@ -696,7 +701,7 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
         LEFT JOIN exercise_logs l ON l.session_id = s.id
         LEFT JOIN ranked selectedSet ON selectedSet.session_id = l.session_id
           AND selectedSet.exercise_id = l.exercise_id AND selectedSet.rank = 1
-        ORDER BY s.completed_at DESC, s.id DESC, l.position
+        ORDER BY s.completed_at DESC, s.id DESC, selectedSet.finishedAt IS NULL, selectedSet.finishedAt, l.position
       `, day);
       const sessions = new Map<string, HistorySession>();
       for (const { exerciseId, totalSets, workingSets, reps, weightKg, pinLevel, grade, legacy, recordCount, split, routineName, ...session } of rows) {
@@ -896,7 +901,7 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       const goals = await readMuscleGoals();
       const trained = await readWeeklyCoverageRows(now, workout.id);
       const gains = muscleGoalGains(trained.filter((row) => !row.fromWorkout), trained.filter((row) => row.fromWorkout), goals);
-      await db.run('INSERT INTO workout_assessments (session_id, detail) VALUES (?, ?)', workout.id, JSON.stringify(assessment));
+      await db.run('INSERT INTO workout_assessments (session_id, detail) VALUES (?, ?)', workout.id, JSON.stringify({ ...assessment, muscleGoalGains: gains }));
       return { ...assessment, workout, muscleGoalGains: gains };
     })),
 

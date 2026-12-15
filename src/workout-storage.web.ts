@@ -12,7 +12,7 @@ import { exerciseName, exercises, namedMachine, type Exercise } from './exercise
 import { assessWorkout, badgesFromHistory, legacyBenchmarkVersion, profileLiftHistory, type AssessmentWorkout, type SessionAssessment, type SessionResult } from './ranking/workout-results.ts';
 import { defaultProfile, profileContext, summarizeProfileWorkouts, updateProfile, type Profile, type ProfileAction } from './training-profile.ts';
 import { countWorkoutWeeks, scheduleWorkoutGoal, summarizeWeeklyWorkouts, type WeeklyWorkoutGoals } from './weekly-workouts.ts';
-import { workoutCheckIn, checkWorkoutExercises, checkWorkoutLogGuard, checkWorkoutSet, recapPinKgPerLevel, sameWorkoutExercises, workingSetVolume, type Workout, type WorkoutCheckInSummary, type WorkoutCursor, type WorkoutDraft, type WorkoutExercise, type WorkoutLogGuard, type WorkoutSet } from './workout.ts';
+import { inCompletionOrder, workoutCheckIn, checkWorkoutExercises, checkWorkoutLogGuard, checkWorkoutSet, recapPinKgPerLevel, sameWorkoutExercises, workingSetVolume, type Workout, type WorkoutCheckInSummary, type WorkoutCursor, type WorkoutDraft, type WorkoutExercise, type WorkoutLogGuard, type WorkoutSet } from './workout.ts';
 
 const key = 'gym-tracker.workout-log';
 const pageSize = 30;
@@ -230,7 +230,7 @@ export async function finishRankedWorkout(options: WorkoutFinishOptions = {}): P
   const routines = options.updateRoutine && state.activeRoutine && !state.activeRoutine.unplanned && !state.activeRoutine.hasDeletedSet && !state.activeRoutine.lightDay
     ? upsertRoutine(state.routines ?? [], state.activeRoutine.routine) : state.routines;
   writeLog({ weeklyRoutine: state.weeklyRoutine, weeklyWorkoutGoals: state.weeklyWorkoutGoals, profile: state.profile, goals: state.goals, routines,
-    draft: [], workouts: [{ ...saved, assessment }, ...state.workouts] });
+    draft: [], workouts: [{ ...saved, assessment: { ...assessment, muscleGoalGains: gains } }, ...state.workouts] });
   return { ...assessment, workout, muscleGoalGains: gains };
 }
 
@@ -393,7 +393,7 @@ export async function loadHistoryDay(day: string): Promise<HistorySession[]> {
     completedAt: workout.completedAt,
     durationSeconds: workout.durationSeconds ?? 0,
     ...(workout.routineName ? { routineName: workout.routineName } : {}),
-    lifts: workout.exercises.map(({ exerciseId, sets }) => ({ exerciseId, totalSets: sets.length, workingSets: sets.filter((set) => !set.isWarmup).length, highlight: highlightSet(sets) })),
+    lifts: inCompletionOrder(workout.exercises).map(({ exerciseId, sets }) => ({ exerciseId, totalSets: sets.length, workingSets: sets.filter((set) => !set.isWarmup).length, highlight: highlightSet(sets) })),
     ...(workout.assessment ? { rank: { grade: workout.assessment.grade, recordCount: workout.assessment.recordCount } }
       : workout.rank ? { rank: { ...rankedSummary(workout.rank), legacy: true } } : {}),
     ...(workout.split ? { split: workout.split } : {}),
@@ -447,21 +447,25 @@ export async function loadHomeTrainingHistory(): Promise<HomeTrainingHistory> {
   const dates = new Set<string>();
   let workingSets = 0;
   let volumeKg = 0;
+  let durationSeconds = 0;
+  let estimatedVolume = false;
   for (const workout of workouts) {
     const day = workoutDay(workout);
     if (day < weekStart || day > today) continue;
     dates.add(day);
+    durationSeconds += workout.durationSeconds ?? 0;
     for (const { exerciseId, sets } of workout.exercises) {
       for (const set of sets) {
         if (set.isWarmup) continue;
         workingSets++;
+        estimatedVolume ||= set.pinLevel !== undefined;
         volumeKg += workingSetVolume(exerciseId, set, recapPinKgPerLevel);
       }
     }
   }
   const last = workouts[0];
   return {
-    weekStart,
+    weekStart, ...(durationSeconds && { durationSeconds }), ...(estimatedVolume && { estimatedVolume: true as const }),
     trainingDays: [...dates].sort(),
     workingSets,
     volumeKg,

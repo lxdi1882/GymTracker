@@ -1,4 +1,6 @@
 import { weekSchedule, weekdayIndex, type WeeklyRoutine } from '../weekly-routine';
+import { replayWorkout, type Recap } from '../workout-replay';
+import type { HistoryWorkout } from '../history';
 import type { WorkoutResume } from '../workout-resume';
 import { AndroidHaptics, ImpactFeedbackStyle, impactAsync, performAndroidHapticsAsync } from 'expo-haptics';
 import { AppState, Platform } from 'react-native';
@@ -73,7 +75,7 @@ export function useGymTrackerViewModel(restTimerPreferences: RestTimerPreference
   const [trainingProfile, setTrainingProfile] = useState<Awaited<ReturnType<typeof loadTrainingProfile>> | null>();
   const [profile, setProfile] = useState<Awaited<ReturnType<typeof loadProfile>>>();
   const [profileFailed, setProfileFailed] = useState(false);
-  const [sessionResult, setSessionResult] = useState<Awaited<ReturnType<typeof finishRankedWorkout>> | null>(null);
+  const [sessionResult, setSessionResult] = useState<Recap | null>(null);
   const [progressFailed, setProgressFailed] = useState(false);
   const [recapAttempt, setRecapAttempt] = useState(0);
   const [currentDay, setCurrentDay] = useState(() => trainingDay(new Date()));
@@ -490,6 +492,7 @@ export function useGymTrackerViewModel(restTimerPreferences: RestTimerPreference
     currentDay, currentWeek, weeklyWorkouts, weeklyWorkoutsFailed, retryWeeklyWorkouts, changeWeeklyWorkoutGoal,
     openMuscleSplit: () => followLink({ tab: 'muscle-split' }),
     openMuscleGoals: () => followLink({ tab: 'muscle-goals' }),
+    showReplay: (detail: HistoryWorkout) => setSessionResult(replayWorkout(detail)),
     openRecords: (exerciseId?: string) => followLink({ tab: 'records', exerciseId }),
     openGraphs: () => followLink({ tab: 'graphs' }),
     openCheckInGraph: () => followLink({ tab: 'graph-check-in' }),

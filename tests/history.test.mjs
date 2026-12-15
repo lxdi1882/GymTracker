@@ -136,6 +136,7 @@ test('Home loads distinct training days and one compact last-workout summary', a
   assert.deepEqual(recap.trainingDays, ['2026-11-16', '2026-11-18']);
   assert.equal(recap.workingSets, 8);
   assert.equal(recap.volumeKg, 2410);
+  assert.equal(recap.estimatedVolume, true);
   assert.deepEqual({ ...recap.latest }, { day: '2026-11-18', totalSets: 5, exerciseId: 'barbell-squat' });
   assert.equal(queries.length, 2);
   assert.match(plan(queries[0]), /SEARCH s USING INDEX workout_training_day_idx/);
