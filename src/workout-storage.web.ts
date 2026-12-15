@@ -1,3 +1,4 @@
+import { exerciseRecords } from './exercise-records.ts';
 import { validateWeek, weekSchedule, type WeeklyRoutine } from './weekly-routine.ts';
 import { withPendingSetInput, type PendingSetInput, type WorkoutResume } from './workout-resume.ts';
 import { normalizePreferences, type AppPreferences } from './app-preferences.ts';
@@ -528,6 +529,10 @@ export async function loadLiftPerformance(exerciseId: string, metric: LiftMetric
       return point.id === focusId || index === 0 || index >= sessionCount - 2 || slot(index) > slot(index - 1);
     }),
   };
+}
+
+export async function loadExerciseRecords(id: string) {
+  return exerciseRecords(id, savedRankWorkouts(readLog(), new Date()));
 }
 
 export async function loadLiftRecords(exerciseId: string): Promise<LiftRecords> {

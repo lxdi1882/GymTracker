@@ -141,6 +141,10 @@ export async function loadLiftPerformance(exerciseId: string, metric: LiftMetric
   return (await getWorkoutRepository()).getLiftPerformance(exerciseId, metric, range, focusId);
 }
 
+export async function loadExerciseRecords(id: string) {
+  return (await getWorkoutRepository()).getExerciseRecords(id);
+}
+
 export async function loadLiftRecords(exerciseId: string) {
   return (await getWorkoutRepository()).getLiftRecords(exerciseId);
 }

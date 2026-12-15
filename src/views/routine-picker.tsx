@@ -561,7 +561,7 @@ export function RoutinePicker({ scheduledRoutine, onPlanWeek, machinePicker, mac
               <Text style={styles.primaryText}>Save routine</Text>
             </MotionPressable>
           )}
-          {details && <ExerciseDetails exercise={details} onClose={() => setDetails(undefined)} />}
+          {details && <ExerciseDetails catalog={catalog} exercise={details} onClose={() => setDetails(undefined)} />}
         </SafeAreaView>
       )}
     </MotionSheet>

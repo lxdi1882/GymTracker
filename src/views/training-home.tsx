@@ -22,7 +22,7 @@ const longDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 's
 const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 const ranges = [{ value: 'week', label: 'This week' }, { value: 'today', label: 'Today' }] as const;
 
-export function TrainingHome({ onPlanWeek, scheduledRoutine, weeklyRoutine, visible, today, profile, trainingLevel, weeklyWorkouts, draft, recap, progressFailed,
+export function TrainingHome({ onRecords, onPlanWeek, scheduledRoutine, weeklyRoutine, visible, today, profile, trainingLevel, weeklyWorkouts, draft, recap, progressFailed,
   catalog, onProfile, onWorkout, onHistory, onRetry, onProfileChange, trainingPlan, trainingPlanFailed,
   onGraphs, onMuscleGoals, onMuscleSplit, historyRevision, workoutHeatmapFullColorSets, getScrollView }: HomeProps) {
   const { colors } = useTheme();
@@ -166,19 +166,20 @@ export function TrainingHome({ onPlanWeek, scheduledRoutine, weeklyRoutine, visi
         {profile && <WeeklyCheckIn profile={profile} onChange={onProfileChange} />}
         <View style={s.links}>
           {([
+            ['Records', 'trophy-outline', mango, () => onRecords()],
             ['Graphs', 'chart-timeline-variant', coral, onGraphs],
             ['Muscle split', 'chart-donut', mango, onMuscleSplit],
             ['Weekly muscle goals', 'bullseye-arrow', mint, onMuscleGoals],
           ] as const).map(([label, icon, bg, press], i) => (
             <MotionPressable accessibilityRole="button" key={label} onPress={press}
-              style={[s.link, { backgroundColor: bg }, i === 2 && s.full]}>
+              style={[s.link, { backgroundColor: bg }, i === 3 && s.full]}>
               <View style={s.line}>
                 <Icon name={icon} size={26} color={ink} />
                 <Icon name="arrow-top-right" size={20} color={ink} />
               </View>
               <View>
                 <Text style={s.linkTitle}>{label}</Text>
-                {i === 2 && <Text style={[s.label, s.ink]}>{trainingCoverageStatus(trainingPlan, trainingPlanFailed)}</Text>}
+                {i === 3 && <Text style={[s.label, s.ink]}>{trainingCoverageStatus(trainingPlan, trainingPlanFailed)}</Text>}
               </View>
             </MotionPressable>
           ))}

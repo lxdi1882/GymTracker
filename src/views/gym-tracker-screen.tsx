@@ -1,4 +1,3 @@
-import { WeeklyRoutineSheet } from './weekly-routine';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { NavigationBar } from 'expo-navigation-bar';
 import { StatusBar } from 'expo-status-bar';
@@ -33,9 +32,11 @@ import type { WorkoutResume } from '../workout-resume';
 import { BottomNavigation } from './bottom-navigation';
 import { baseExerciseId, exerciseName, supportsPinLevel } from '../exercises';
 import { ExercisePicker } from './exercise-picker';
+import { WeeklyRoutineSheet } from './weekly-routine';
 import { HomeScreen } from './home-screen';
 import { GraphExerciseScreen } from './graph-exercise-screen';
 import { BodyweightGraphScreen, GraphsScreen } from './graphs-screen';
+import { RecordsScreen } from './records-screen';
 import { HistoryScreen } from './history-screen';
 import { MuscleSplitScreen } from './muscle-split-screen';
 import { ProfileScreen } from './profile-screen';
@@ -61,7 +62,7 @@ import { parseWorkoutNotificationTarget, supportsWorkoutNotifications, syncWorko
 
 const tabs = ['home', 'history', 'profile'];
 const titles = { home: 'Home', workout: 'Workout', 'muscle-split': 'Muscle split', 'muscle-goals': 'Weekly muscle goals',
-  history: 'History', graphs: 'Graphs', 'graph-exercises': 'Exercises', 'graph-bodyweight': 'Bodyweight', 'graph-check-in': 'Sleep & Energy',
+  history: 'History', records: 'Personal records', graphs: 'Graphs', 'graph-exercises': 'Exercises', 'graph-bodyweight': 'Bodyweight', 'graph-check-in': 'Sleep & Energy',
   progress: 'Exercise graph', profile: 'Profile', settings: 'Settings' };
 const hiddenScene = Platform.OS === 'web' ? { opacity: 0, visibility: 'hidden' as const } : { opacity: 0 };
 const paperGrain = require('../../assets/paper-grain.png');
@@ -120,7 +121,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
     loaded, busy, error, progressFailed, trainingPlan, trainingPlanFailed, routineGoals, retryTrainingPlan, changeGoal,
     profile, profileFailed, trainingProfile, saveProfile, sessionResult, closeSessionResult,
     currentDay, currentWeek, weeklyWorkouts, weeklyWorkoutsFailed, retryWeeklyWorkouts, changeWeeklyWorkoutGoal,
-    selectTab, openSettings, openWorkout, openHistory, openProgress, openGraphs, openGraphExercises, openBodyweightGraph, openCheckInGraph, openMuscleSplit, openMuscleGoals, removeSet, finishWorkout,
+    openRecords, selectTab, openSettings, openWorkout, openHistory, openProgress, openGraphs, openGraphExercises, openBodyweightGraph, openCheckInGraph, openMuscleSplit, openMuscleGoals, removeSet, finishWorkout,
     retryWorkoutLog, retryProgress,
     weeklyRoutine, scheduledRoutine, planningWeek, planWeek, saveWeek, closeWeek,
     routines, activeRoutine, workoutResume, routinePicker, beginRoutine, saveRoutineTemplate, addRoutineLift, swapRoutineLift, addNamedMachine, addRoutineSlot, removeRoutineSlot, logRoutineSlot, discardWorkout, setFeedback, canUndoRemove, undoRemoveSet,
@@ -540,6 +541,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                           catalog={catalog}
                           historyRevision={historyRevision}
                           workoutHeatmapFullColorSets={workoutHeatmapFullColorSets}
+                          onRecords={openRecords}
                           onPlanWeek={planWeek}
                           weeklyRoutine={weeklyRoutine}
                           scheduledRoutine={scheduledRoutine}
@@ -595,6 +597,9 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                               }
                             }} />
                         )
+                      ) : route.tab === 'records' ? (
+                        <RecordsScreen catalog={catalog} exerciseId={route.exerciseId} lifts={trainingProfile && trainingProfile.lifts}
+                          onChoose={openRecords} onRetry={retryProgress} revision={historyRevision} onHistory={openHistory} onGraph={openProgress} />
                       ) : route.tab === 'history' ? (
                         <HistoryScreen nested={!!parentTab} catalog={catalog} initialDay={route.day}
                           initialWorkoutId={route.workoutId} onProgress={openProgress}
@@ -611,6 +616,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                           revision={historyRevision}
                           onChooseExercise={() => openGraphExercises(route.exerciseId)}
                           onChooseMachine={chooseProgressMachine}
+                          onRecords={openRecords}
                           onHistory={openHistory}
                         />
                       )}
@@ -632,7 +638,7 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
           {keypadOpen && <RoutineKeypad editor={editor} busy={busy} />}
           {!keyboardOpen && !keypadOpen && tab !== 'settings' && (
             <BottomNavigation
-              current={tab === 'progress' || tab === 'graphs' || tab === 'graph-exercises' || tab === 'graph-bodyweight' || tab === 'graph-check-in'
+              current={tab === 'records' || tab === 'progress' || tab === 'graphs' || tab === 'graph-exercises' || tab === 'graph-bodyweight' || tab === 'graph-check-in'
                 || tab === 'workout' || tab === 'muscle-split' || tab === 'muscle-goals'
                 ? routes[0].tab === 'history' ? 'history' : routes[0].tab === 'profile' ? 'profile' : 'home'
                 : tab}

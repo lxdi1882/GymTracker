@@ -148,7 +148,7 @@ export function GraphExerciseScreen({ heading, catalog, selected, revision, app,
   return (
     <>
       {picker}
-      {details && <ExerciseDetails exercise={details} onClose={() => setDetails(undefined)} />}
+      {details && <ExerciseDetails catalog={catalog} exercise={details} onClose={() => setDetails(undefined)} />}
     </>
   );
 }

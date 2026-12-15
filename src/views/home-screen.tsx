@@ -60,6 +60,7 @@ export type HomeProps = {
   workoutHeatmapFullColorSets: WorkoutHeatmapFullColorSets;
   onWorkout: () => void;
   onPlanWeek: () => void;
+  onRecords: (exerciseId?: string) => void;
   weeklyRoutine: WeeklyRoutine;
   scheduledRoutine?: Routine;
   onHistory: (day: string) => void;
@@ -74,7 +75,7 @@ export function HomeScreen(props: HomeProps) {
   return useTheme().pop ? <TrainingHome {...props} /> : <ClassicHome {...props} />;
 }
 
-function ClassicHome({ onPlanWeek, weeklyRoutine, scheduledRoutine, visible, today, draft, profile, trainingLevel, weeklyWorkouts, onProfile, onProfileChange, trainingPlan, trainingPlanFailed, recap, progressFailed, catalog, historyRevision, workoutHeatmapFullColorSets, onWorkout, onHistory, onGraphs, onMuscleGoals, onMuscleSplit, onRetry, getScrollView }: HomeProps) {
+function ClassicHome({ onPlanWeek, onRecords, weeklyRoutine, scheduledRoutine, visible, today, draft, profile, trainingLevel, weeklyWorkouts, onProfile, onProfileChange, trainingPlan, trainingPlanFailed, recap, progressFailed, catalog, historyRevision, workoutHeatmapFullColorSets, onWorkout, onHistory, onGraphs, onMuscleGoals, onMuscleSplit, onRetry, getScrollView }: HomeProps) {
   const theme = useTheme();
   const { colors } = theme;
   const newspaper = theme === themes['training-times'];
@@ -239,6 +240,7 @@ function ClassicHome({ onPlanWeek, weeklyRoutine, scheduledRoutine, visible, tod
 
       <HomeShortcut icon="calendar-sync" title="Weekly routine" onPress={onPlanWeek}
         description={scheduledRoutine?.name ?? (weeklyRoutine.some(Boolean) ? 'Rest today' : 'Plan your week')} />
+      <HomeShortcut icon="trophy-outline" title="Personal records" onPress={() => onRecords()} />
 
       <View style={[styles.lastWorkout, styles.weekSummary, newspaper && styles.printColumn, comic && styles.comicPanel]}>
         <Text accessibilityRole="header" style={[styles.sectionTitle, newspaper && styles.kicker, comic && styles.comicHeading,

@@ -143,7 +143,7 @@ export function ExercisePickerContent({ selected, catalog, excluded, swapping, m
           </Reveal>
         </>
       )}
-      {details && <ExerciseDetails exercise={details} onClose={() => setDetails(undefined)} />}
+      {details && <ExerciseDetails catalog={catalog} exercise={details} onClose={() => setDetails(undefined)} />}
     </SafeAreaView>
   );
 }

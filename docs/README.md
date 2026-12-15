@@ -26,6 +26,10 @@ Open **Weekly routine** on Home or in the routine picker. Assign any saved day r
 
 **Start workout** puts today's scheduled routine first. Other routines, Light Day and an empty workout remain available. An active draft always takes precedence. Planning does not change weekly goals or log a workout.
 
+## Personal records
+
+Open [Records](../src/views/records-screen.tsx) from Home or an exercise graph. Search by exercise or machine and tap a dated result to open the workout. Exercise Info keeps the animated guide and has a Records tab with a machine selector. [Record calculations](../src/exercise-records.ts) exclude warmups, keep pin levels separate from weights and use saved assessments for improvements. Older workouts show comparable best sets. Graphs retain measure and date filters.
+
 ## Appearance and feedback
 
 Fresh installs use **Pop · System**, which follows the device’s light or dark mode. Select **Pop · Light** or **Pop · Dark** in **Profile → Settings → Appearance** to pin a mode. Existing explicit theme selections are preserved. [Theme styles](../src/theme.ts) supply the palette and display type. [The gym cat](../src/views/gym-cat.tsx) and [shared motion and illustration components](../src/views/rhythm.tsx) give Home, the workout screens and the recap their visual identity. The cat lifts on Home and dances during the recap. These animations are silent and pause when the app goes into the background. **Reduce motion** keeps both poses still.

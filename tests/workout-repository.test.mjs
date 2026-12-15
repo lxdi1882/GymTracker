@@ -1165,3 +1165,24 @@ test('the weekly program repeats by weekday and references saved routines across
   await reopened.finishRankedWorkout();
   assert.deepEqual((await reopened.loadWorkoutContext()).weeklyRoutine, remaining);
 });
+
+test('SQLite exercise records link pin improvements to the correct machine and session', async t => {
+  const { store, setNow, sql } = await sandbox(t);
+  const base = 'lat-pulldown-machine';
+  const machine = await store.saveNamedMachine(base, 'Window');
+  await store.addSet(base, set(45));
+  await store.addSet(machine.id, { ...set(0, 7), pinLevel: 5 });
+  await store.finishRankedWorkout();
+  setNow(at(23));
+  await store.addSet(machine.id, { ...set(0, 9), pinLevel: 5 });
+  await store.addSet(machine.id, { ...set(0, 12), pinLevel: 8, isWarmup: true });
+  const result = await store.finishRankedWorkout();
+  const before = sql.writes.length;
+  const records = await store.getExerciseRecords(machine.id);
+  assert.equal(records.bestSets.length, 1);
+  assert.equal(records.bestSets[0].set.reps, 9);
+  assert.equal(records.estimate, undefined);
+  assert.deepEqual(records.improvements, [{ day: '2026-11-23', workoutId: result.workout.id, changes: result.highlights }]);
+  assert.equal((await store.getExerciseRecords(base)).bestSets[0].set.weightKg, 45);
+  assert.equal(sql.writes.length, before);
+});

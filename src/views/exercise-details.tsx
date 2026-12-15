@@ -5,7 +5,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import instructions from '../exercise-instructions.json';
 import { exerciseArtwork, type ExerciseArtwork } from '../exercise-artwork';
-import { baseExerciseId, type Exercise } from '../exercises';
+import { ExerciseRecords } from './records-screen';
+import { baseExerciseId, machineLabel, type Exercise } from '../exercises';
 import { exerciseMuscleAllocation, heatmapRegions, type HeatmapRegion } from '../muscle-heatmap';
 import { MotionPressable, ReducedMotion, Reveal, motion, nativeMotion } from '../motion';
 import { MotionSheet } from '../motion-sheet';
@@ -79,7 +80,10 @@ function ExerciseDemo({ artwork, name }: { artwork: ExerciseArtwork; name: strin
   );
 }
 
-export function ExerciseDetails({ exercise, onClose }: { exercise: Exercise; onClose: () => void }) {
+export function ExerciseDetails({ exercise, catalog, onClose }: { exercise: Exercise; catalog: Exercise[]; onClose: () => void }) {
+  const [records, setRecords] = useState(false);
+  const [machine, setMachine] = useState(exercise.id);
+  const machines = catalog.filter(item => baseExerciseId(item.id) === baseExerciseId(exercise.id));
   const { colors } = useTheme();
   const styles = useStyles();
   const id = baseExerciseId(exercise.id);
@@ -102,10 +106,29 @@ export function ExerciseDetails({ exercise, onClose }: { exercise: Exercise; onC
               onPress={() => dismiss()} style={styles.back} pressCorners={[24, 16]}>
               <MaterialCommunityIcons name="arrow-left" size={23} color={colors.onSurface} accessible={false} />
             </MotionPressable>
+            <View style={styles.tabs} accessibilityRole="tablist">
+              {['Guide', 'Records'].map((label, index) => {
+                const selected = records === !!index;
+                return <MotionPressable key={label} accessibilityRole="tab" accessibilityState={{ selected }}
+                  style={[styles.tab, selected && styles.selected]} pressCorners={[24, 16]} onPress={() => setRecords(!!index)}>
+                  <Text style={[styles.label, selected && { color: colors.onPrimary }]}>{label}</Text>
+                </MotionPressable>;
+              })}
+            </View>
           </View>
-          <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+          <ScrollView key={records ? 'records' : 'guide'} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
             <View style={styles.content}>
-              <Text accessibilityRole="header" style={styles.title}>{exercise.name}</Text>
+              <Text accessibilityRole="header" style={styles.title}>{records ? machines.find(item => item.id === machine)?.name ?? exercise.name : exercise.name}</Text>
+              {records ? <>
+                {machines.length > 1 && <View style={styles.machineRow}>
+                  {machines.map(item => <MotionPressable accessibilityRole="button" key={item.id}
+                    accessibilityState={{ selected: item.id === machine }} onPress={() => setMachine(item.id)}
+                    style={[styles.tab, item.id === machine && styles.selected]}>
+                    <Text style={[styles.label, item.id === machine && { color: colors.onPrimary }]}>{machineLabel(item)}</Text>
+                  </MotionPressable>)}
+                </View>}
+                <ExerciseRecords catalog={catalog} key={machine} exerciseId={machine} />
+              </> : <>
               {artwork && <ExerciseDemo key={id} artwork={artwork} name={exercise.name} />}
               <Reveal change={exercise.id} distance={8} springFade style={styles.sections}>
                 <View style={styles.facts}>
@@ -130,6 +153,7 @@ export function ExerciseDetails({ exercise, onClose }: { exercise: Exercise; onC
                   </View>
                 )}
               </Reveal>
+              </>}
             </View>
           </ScrollView>
         </SafeAreaView>
@@ -145,7 +169,11 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   infoBadge: { position: 'absolute', right: 1, bottom: 1, width: 18, height: 18, borderRadius: 9,
     backgroundColor: colors.surfaceContainer, alignItems: 'center', justifyContent: 'center' },
   page: { flex: 1, backgroundColor: colors.surface },
-  nav: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 20, paddingVertical: 4 },
+  tabs: { flexDirection: 'row', gap: 4, padding: 3, backgroundColor: colors.surfaceHigh, borderRadius: 28, flex: 1 },
+  tab: { minHeight: 48, borderRadius: 24, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center', flexGrow: 1, flexShrink: 1, backgroundColor: colors.surfaceHigh },
+  machineRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  selected: { backgroundColor: colors.primary },
+  nav: { flexDirection: 'row', gap: 12, alignItems: 'center', width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 20, paddingVertical: 4 },
   back: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.surfaceContainer,
     boxShadow: depth.compact, alignItems: 'center', justifyContent: 'center' },
   scroll: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 36 },

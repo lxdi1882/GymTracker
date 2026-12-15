@@ -9,7 +9,7 @@ type RequestResult<T> = { key: string; revision: number } & (
   | { status: 'loading' | 'error' }
 );
 
-function useHistoryResource<T>(key: string | null, load: (key: string) => Promise<T>, limit: number, revision: number) {
+export function useHistoryResource<T>(key: string | null, load: (key: string) => Promise<T>, limit: number, revision: number) {
   const cache = useMemo(() => new Map<string, T>(), [revision]);
   const [result, setResult] = useState<RequestResult<T> | null>(null);
   const [attempt, setAttempt] = useState(0);

@@ -501,7 +501,7 @@ export function RoutineWorkout({ active, draft, catalog, busy, editor, machineLo
             onSwap(menuLift.exerciseId);
           } : undefined} />
       )}
-      {details && <ExerciseDetails exercise={details} onClose={() => setDetails(undefined)} />}
+      {details && <ExerciseDetails catalog={catalog} exercise={details} onClose={() => setDetails(undefined)} />}
     </View>
   );
 }

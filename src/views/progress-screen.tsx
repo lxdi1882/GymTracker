@@ -1,6 +1,6 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useContext, useLayoutEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Platform, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 
 import { MotionPressable, ReducedMotion, Reveal, motion, nativeMotion } from '../motion';
@@ -113,7 +113,8 @@ function PerformanceChart({ points, selected, metric, onSelect }: {
             const start = index === 0 ? left - 6 : (dots[index - 1].x + x) / 2;
             const end = index === dots.length - 1 ? right + 6 : (x + dots[index + 1].x) / 2;
             return <Rect key={id} x={start} y={0} width={Math.max(1, end - start)} height={viewBoxHeight}
-              fill="transparent" onPressIn={() => setPressedId(id)} onPressOut={() => setPressedId(undefined)} onPress={() => onSelect(id)} />;
+              fill="transparent" onPress={() => onSelect(id)}
+              {...(Platform.OS !== 'web' && { onPressIn: () => setPressedId(id), onPressOut: () => setPressedId(undefined) })} />;
           })}
         </Svg>
         {width > 0 && chosen && (
@@ -187,16 +188,17 @@ function FilterGroup<T extends string>({ options, value, onChange, label }: {
           accessibilityLabel={option.description}
           accessibilityState={{ selected: value === option.id }}
           onPress={() => onChange(option.id)}
-          style={[styles.filterButton, value === option.id && styles.filterActive]}
+          pressCorners={[24, 16]} style={[styles.filterButton, value === option.id && styles.filterActive]}
         >
-          <Text style={styles.filterText}>{option.label}</Text>
+          <Text style={[styles.filterText, value === option.id && styles.filterSelected]}>{option.label}</Text>
         </MotionPressable>
       ))}
     </View>
   );
 }
 
-export function ProgressScreen({ catalog, exerciseId, liftHistories, target, pinMode, revision, onChooseExercise, onChooseMachine, onHistory }: {
+export function ProgressScreen({ catalog, exerciseId, liftHistories, target, pinMode, revision, onChooseExercise, onChooseMachine, onHistory, onRecords }: {
+  onRecords: (id: string) => void;
   catalog: Exercise[];
   exerciseId: string;
   liftHistories?: LiftHistory[];
@@ -213,15 +215,15 @@ export function ProgressScreen({ catalog, exerciseId, liftHistories, target, pin
   const [metricChoice, setMetricChoice] = useState<{ exerciseId: string; metric: LiftMetric }>();
   const activeMachine = catalog.find(({ id }) => id === exerciseId);
   const supportsPins = supportsPinLevel(exerciseId, activeMachine);
+  const liftHistory = liftHistories?.find(({ exerciseId: id }) => id === exerciseId);
   const metric = metricChoice?.exerciseId === exerciseId ? metricChoice.metric
-    : target?.metric ?? (pinMode ? 'pin' : supportsPins ? 'weight' : supportsRepChart(exerciseId) ? 'reps' : 'strength');
+    : target?.metric ?? (pinMode || liftHistory?.pinLevel !== undefined ? 'pin' : supportsPins ? 'weight' : supportsRepChart(exerciseId) ? 'reps' : 'strength');
   const [range, setRange] = useState<LiftRange>(() => {
     const start = liftRangeStart(new Date(), 'quarter');
     return start && target && target.completedAt < start ? 'all' : 'quarter';
   });
   const base = baseExerciseId(exerciseId);
   const name = exerciseName(base, catalog);
-  const liftHistory = liftHistories?.find(({ exerciseId: id }) => id === exerciseId);
   const tracked = new Set(liftHistories?.map(({ exerciseId: id }) => id));
   const machines = catalog.filter(({ id }) => baseExerciseId(id) === base && (tracked.has(id) || id === exerciseId));
   const [openGroup, setOpenGroup] = useState<string>();
@@ -238,7 +240,6 @@ export function ProgressScreen({ catalog, exerciseId, liftHistories, target, pin
         style={[styles.picker]}
       >
         <View style={styles.titleGroup}>
-          <Text style={styles.muted}>Exercise</Text>
           <Text style={styles.exercise}>{name || 'No exercises'}</Text>
         </View>
         <MaterialCommunityIcons name="chevron-down" size={23} color={colors.onPrimaryContainer} accessible={false} />
@@ -263,6 +264,16 @@ export function ProgressScreen({ catalog, exerciseId, liftHistories, target, pin
       ) : exerciseId !== base && (
         <Text style={styles.muted}>{machineLabel(activeMachine)}</Text>
       ))}
+      {exerciseId && (
+        <TrendPanel key={exerciseId} exerciseId={exerciseId} supportsPins={supportsPins} metric={metric} range={range} focusId={target?.workoutId} revision={revision}
+          onMetric={(metric) => setMetricChoice({ exerciseId, metric })} onRange={setRange} onHistory={onHistory} />
+      )}
+      <MotionPressable accessibilityRole="button" accessibilityLabel="View personal records" onPress={() => onRecords(exerciseId)}
+        style={styles.recordsLink} pressCorners={[24, 16]}>
+        <MaterialCommunityIcons name="trophy-outline" color={colors.onTertiaryContainer} size={24} />
+        <Text style={styles.recordTitle}>Personal records</Text>
+        <MaterialCommunityIcons name="arrow-top-right" color={colors.onTertiaryContainer} size={20} />
+      </MotionPressable>
       {liftHistory && (metric === 'pin') === (liftHistory.pinLevel !== undefined) && (
         <View style={styles.milestone}>
           <Text accessibilityRole="header" style={styles.recentTitle}>Next personal best</Text>
@@ -272,10 +283,6 @@ export function ProgressScreen({ catalog, exerciseId, liftHistories, target, pin
             reps: liftHistory.weightKg || liftHistory.pinLevel !== undefined ? liftHistory.reps : liftHistory.bestReps,
           }, unit)}</Text>
         </View>
-      )}
-      {exerciseId && (
-        <TrendPanel key={exerciseId} exerciseId={exerciseId} supportsPins={supportsPins} metric={metric} range={range} focusId={target?.workoutId} revision={revision}
-          onMetric={(metric) => setMetricChoice({ exerciseId, metric })} onRange={setRange} onHistory={onHistory} />
       )}
     </>
   );
@@ -302,18 +309,11 @@ function TrendPanel({ exerciseId, supportsPins, metric, range, focusId, revision
   const repsOnly = exerciseLoad(exerciseId) === 'reps-only';
   const measures = supportsPins || records?.bestRepsByPin ? [...metrics, pinMetric]
     : supportsRepChart(exerciseId) ? bodyweightMetrics : metrics;
-  const pins = Object.keys(records?.bestRepsByPin ?? {}).map(Number).sort((a, b) => a - b);
-  const highestPin = pins.at(-1);
-  const [recordPin, setRecordPin] = useState<{ pointId?: string; level: number }>();
-  const selectedPin = recordPin && recordPin.pointId === selected?.id && pins.includes(recordPin.level)
-    ? recordPin.level : selected?.pinLevel ?? highestPin;
-  const pinIndex = selectedPin === undefined ? -1 : pins.indexOf(selectedPin);
   const first = points?.[0];
   const last = points?.at(-1);
   const change = first && last ? last.value - first.value : 0;
   const delta = reps ? change : Math.round((pin ? change : displayWeight(change, unit)) * 10) / 10;
-  const formatSet = (point: LiftPerformancePoint) => (pin || supportsRepChart(exerciseId))
-    ? describeWorkingSet(exerciseId, point, unit) : `${formatWeight(point.weightKg, unit)} × ${point.reps}`;
+  const formatSet = (point: LiftPerformancePoint) => describeWorkingSet(exerciseId, point, unit);
   const focus = selected ? points?.indexOf(selected) ?? -1 : -1;
   const choosePoint = (index: number) => {
     const point = points?.[index];
@@ -322,6 +322,7 @@ function TrendPanel({ exerciseId, supportsPins, metric, range, focusId, revision
 
   return (
     <>
+      {!repsOnly && <FilterGroup options={measures} value={metric} onChange={onMetric} label="Measure" />}
       <View style={styles.chartCard} accessibilityState={{ busy: trend.pending }}>
         <View style={styles.chartHeader}>
           <View style={styles.titleGroup} accessibilityLiveRegion="polite">
@@ -377,7 +378,7 @@ function TrendPanel({ exerciseId, supportsPins, metric, range, focusId, revision
             </View>
             {points.length > 1 && (
               <Text style={styles.chartSmall}>
-                First to latest in this range · {trend.sessionCount} sessions
+                Change over {displayRange === 'all' ? 'all time' : displayRange === 'month' ? '30 days' : '90 days'} · {trend.sessionCount} sessions
                 {trend.sessionCount !== undefined && trend.sessionCount > points.length ? ` · ${points.length} plotted` : ''}
               </Text>
             )}
@@ -392,70 +393,7 @@ function TrendPanel({ exerciseId, supportsPins, metric, range, focusId, revision
         )}
       </View>
 
-      <View style={styles.controls}>
-        {!repsOnly && <FilterGroup options={measures} value={metric} onChange={onMetric} label="Measure" />}
-        <FilterGroup options={ranges} value={range} onChange={onRange} label="Date range" />
-      </View>
-
-      {pin && records && (
-        <View style={styles.records}>
-          <View style={[styles.record, styles.bestRecord]}>
-            <Text style={[styles.recordLabel, styles.bestText]}>Highest pin</Text>
-            <Text style={[styles.recordValue, styles.bestText]}>{highestPin ? `Pin ${highestPin}` : '—'}</Text>
-          </View>
-          <View style={styles.record}>
-            <Text style={styles.recordLabel}>{selectedPin ? `Best reps at Pin ${selectedPin}` : 'Best reps at a pin'}</Text>
-            <Text style={styles.recordValue} accessibilityLiveRegion="polite">
-              {selectedPin === undefined ? '—' : records.bestRepsByPin?.[selectedPin]}
-            </Text>
-            {pins.length > 1 && (
-              <View style={styles.pointSteps}>
-                {([-1, 1] as const).map((step) => {
-                  const level = pins[pinIndex + step];
-                  return (
-                    <MotionPressable key={step} accessibilityRole="button"
-                      accessibilityLabel={step < 0 ? 'Show best reps at previous pin' : 'Show best reps at next pin'}
-                      disabled={level === undefined} style={[styles.pointStep, level === undefined && styles.disabled]}
-                      onPress={() => setRecordPin({ pointId: selected?.id, level })}>
-                      <MaterialCommunityIcons name={step < 0 ? 'chevron-left' : 'chevron-right'} size={22} color={colors.onSurface} accessible={false} />
-                    </MotionPressable>
-                  );
-                })}
-              </View>
-            )}
-          </View>
-        </View>
-      )}
-      {!reps && !pin && (records ? (
-        <View style={styles.records}>
-          <View style={[styles.record, styles.bestRecord]}>
-            <Text style={[styles.recordLabel, styles.bestText]}>Best estimate</Text>
-            <Text style={[styles.recordValue, styles.bestText]}>{records.bestEstimate === null ? '—' : formatWeight(records.bestEstimate, unit, scoreFormat)}</Text>
-          </View>
-          <View style={styles.record}>
-            <Text style={styles.recordLabel}>Heaviest set</Text>
-            <Text style={styles.recordValue}>{records.heaviestWeight === null ? '—' : formatWeight(records.heaviestWeight, unit, scoreFormat)}</Text>
-          </View>
-        </View>
-      ) : records === null && <Text style={styles.muted}>Records are temporarily unavailable.</Text>)}
-
-      {!!points?.length && (
-        <View style={styles.recent}>
-          <Text accessibilityRole="header" style={styles.recentTitle}>Recent sets</Text>
-          {points.slice(-2).reverse().map((point) => (
-            <MotionPressable
-              key={point.id}
-              accessibilityRole="button"
-              accessibilityState={{ selected: point.id === selected?.id }}
-              onPress={() => trend.select(point.id)}
-              style={[styles.recentRow, point.id === selected?.id && styles.recentSelected]}
-            >
-              <Text style={styles.muted}>{dateFormat.format(dateForDay(point.day))}</Text>
-              <Text style={styles.set}>{formatSet(point)}</Text>
-            </MotionPressable>
-          ))}
-        </View>
-      )}
+      <FilterGroup options={ranges} value={range} onChange={onRange} label="Date range" />
     </>
   );
 }
@@ -490,21 +428,13 @@ const useStyles = createThemedStyles(({ display, colors, depth }) => StyleSheet.
   pointStep: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   chartStatus: { minHeight: 155, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   chartPending: { minHeight: 242 },
-  controls: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  filters: { flexDirection: 'row', flexShrink: 1, flexWrap: 'wrap', borderRadius: 15, padding: 3, backgroundColor: colors.surfaceHigh, boxShadow: depth.recessed },
-  filterButton: { minWidth: 48, minHeight: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
-  filterActive: { backgroundColor: colors.primaryContainer, boxShadow: depth.compact },
-  filterText: { color: colors.onSurface, fontSize: 13, fontWeight: '700' },
-  records: { flexDirection: 'row', flexWrap: 'wrap', gap: 11 },
-  record: { flex: 1, minWidth: 120, gap: 3, borderRadius: 17, padding: 13, backgroundColor: colors.surfaceHigh, boxShadow: depth.recessed },
-  bestRecord: { backgroundColor: colors.tertiaryContainer, boxShadow: depth.compact },
-  recordLabel: { color: colors.onSurfaceVariant, fontSize: 13 },
-  recordValue: { color: colors.onSurface, fontSize: 21, fontWeight: '800', fontVariant: ['tabular-nums'], ...display },
-  bestText: { color: colors.onTertiaryContainer },
+  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 3, borderRadius: 28, padding: 3, backgroundColor: colors.surfaceHigh },
+  filterButton: { minWidth: 64, flexGrow: 1, flexBasis: 72, minHeight: 48, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+  filterActive: { backgroundColor: colors.primary },
+  filterText: { color: colors.onSurfaceVariant, fontSize: 14, fontWeight: '700' },
+  filterSelected: { color: colors.onPrimary },
+  recordsLink: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, paddingHorizontal: 16, backgroundColor: colors.tertiaryContainer },
+  recordTitle: { flex: 1, fontWeight: '800', ...display, color: colors.onTertiaryContainer, fontSize: 17 },
   muted: { color: colors.onSurfaceVariant, fontSize: 13, lineHeight: 18 },
-  recent: { gap: 6 },
   recentTitle: { color: colors.onSurface, fontSize: 17, fontWeight: '800', ...display },
-  recentRow: { minHeight: 48, paddingHorizontal: 10, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 6, borderRadius: 12 },
-  recentSelected: { backgroundColor: colors.surfaceHigh },
-  set: { color: colors.onSurface, fontSize: 15, fontWeight: '700' },
 }));

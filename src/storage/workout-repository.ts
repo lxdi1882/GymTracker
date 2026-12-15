@@ -1,3 +1,4 @@
+import { exerciseRecords } from '../exercise-records.ts';
 import { validateWeek, weekSchedule, type WeeklyRoutine } from '../weekly-routine.ts';
 import { withPendingSetInput, type PendingSetInput, type WorkoutResume } from '../workout-resume.ts';
 import { normalizePreferences, type AppPreferences } from '../app-preferences.ts';
@@ -1055,6 +1056,8 @@ export async function createWorkoutRepository(db: Sqlite, clock: () => Date = ()
       `, exerciseId, now.toISOString(), ...(start ? [start] : []), focusId ?? null);
       return { sessionCount: rows[0]?.sessionCount ?? 0, points: rows.map(({ sessionCount: _, pinLevel, ...point }) => ({ ...point, ...(pinLevel != null ? { pinLevel } : {}) })) };
     }),
+
+    getExerciseRecords: (id: string) => queued(async () => exerciseRecords(id, await assessmentHistory(clock(), [id]))),
 
     getLiftRecords: (exerciseId: string) => queued(async (): Promise<LiftRecords> => {
       const records = await db.first<LiftRecords>(`

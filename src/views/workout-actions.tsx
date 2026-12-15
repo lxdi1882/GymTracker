@@ -293,7 +293,7 @@ export function WorkoutActions({ session, catalog, onClose, onChanged }: {
                 )} />
             </>
           )}
-          {details && <ExerciseDetails exercise={details} onClose={() => setDetails(undefined)} />}
+          {details && <ExerciseDetails catalog={catalog} exercise={details} onClose={() => setDetails(undefined)} />}
         </SafeAreaView>
       )}
     </MotionSheet>
