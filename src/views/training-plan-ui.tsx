@@ -69,7 +69,7 @@ export function WeeklyMuscleGoalsScreen({ plan, failed, onRetry }: GoalPlanProps
         </>
       )}
       {plan && !groups.length && (
-        <Text style={styles.muted}>Set weekly muscle goals in Settings to see your progress here.</Text>
+        <Text style={styles.muted}>Choose muscles above to start tracking weekly goals.</Text>
       )}
     </>
   );

@@ -1,6 +1,6 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { useContext, useLayoutEffect, useRef } from 'react';
-import { Animated, Image, StyleSheet, Text, View } from 'react-native';
+import { useContext, useLayoutEffect, useRef, type ComponentPropsWithRef } from 'react';
+import { Animated, Image, Platform, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
 import { MotionPressable, ReducedMotion, Reveal, motion } from '../motion';
@@ -8,7 +8,11 @@ import { type TrainingLevel } from '../ranking/ranking';
 import { createThemedStyles, useTheme } from '../theme';
 import type { Profile } from '../training-profile';
 
-const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+// React Native Animated adds a native-only prop that SVG forwards to the DOM.
+function WebCircle({ collapsable: _, ...props }: ComponentPropsWithRef<typeof Circle> & { collapsable?: boolean }) {
+  return <Circle {...props} />;
+}
+export const AnimatedCircle = Animated.createAnimatedComponent(Platform.OS === 'web' ? WebCircle : Circle);
 const radius = 39;
 const circumference = 2 * Math.PI * radius;
 
@@ -42,7 +46,7 @@ function TrainingLevelRing({ training, compact }: { training?: TrainingLevel; co
       <View style={[styles.ring, compact && styles.compactRing, { width: size, height: size, borderRadius: size / 2 }]}>
         <Svg width={size} height={size} viewBox="0 0 92 92" style={StyleSheet.absoluteFill} aria-hidden>
           <Circle cx={46} cy={46} r={radius} stroke={compact ? '#ffffff66' : colors.outlineVariant} strokeWidth={6} fill="none" />
-          <AnimatedCircle cx={46} cy={46} r={radius} origin="46, 46" rotation={-90}
+          <AnimatedCircle cx={46} cy={46} r={radius} transform="rotate(-90 46 46)"
             stroke={compact ? '#fff' : colors.primary} strokeWidth={6} strokeLinecap="round" fill="none"
             strokeDasharray={[circumference, circumference]}
             strokeDashoffset={progress.interpolate({ inputRange: [0, 1], outputRange: [circumference, 0] })} />

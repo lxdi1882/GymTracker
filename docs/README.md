@@ -20,9 +20,13 @@ The shell has three tabs: Home, History, and Profile. Workout, Muscle Split, Gra
 | Profile, theme, weight units, and settings | [profile-screen.tsx](../src/views/profile-screen.tsx), [settings-screen.tsx](../src/views/settings-screen.tsx), [training-profile.ts](../src/training-profile.ts), [app-preferences.ts](../src/app-preferences.ts), [UI/UX guide](ui-ux.md) |
 | Database, workout persistence, and migrations | [native storage facade](../src/workout-storage.ts), [SQLite repository](../src/storage/workout-repository.ts), [schema and migrations](../src/storage/schema.ts), [web storage](../src/workout-storage.web.ts) |
 
+## Home
+
+[Pop](../src/views/training-home.tsx) and [Classic](../src/views/home-screen.tsx) keep the cover on Profile. On Pop, tap the plan beside the lifting cat to edit the weekly routine. **Start workout** opens the picker, and **Resume workout** returns to a draft. The week shows training days, gym time, working volume, sets and PRs. Volume marked ≈ includes estimated pin loads. **Weekly goals** opens both the training-day controls and muscle goals. Changes to the weekly workout goal start next Monday.
+
 ## Weekly routine
 
-Open **Weekly routine** on Home or in the routine picker. Assign any saved day routine to one or more weekdays and leave the others as rest days. **Save week** repeats the schedule every Monday through Sunday in local time. Set every day to Rest to clear it. [Weekly routine](../src/views/weekly-routine.tsx) uses [stable routine IDs](../src/weekly-routine.ts), so renaming or editing a routine updates its scheduled days. Deleting a routine clears only its assignments.
+Tap today’s plan on Home or open **Weekly routine** in the routine picker. Assign any saved day routine to one or more weekdays and leave the others as rest days. **Save week** repeats the schedule every Monday through Sunday in local time. Set every day to Rest to clear it. [Weekly routine](../src/views/weekly-routine.tsx) uses [stable routine IDs](../src/weekly-routine.ts), so renaming or editing a routine updates its scheduled days. Deleting a routine clears only its assignments.
 
 **Start workout** puts today's scheduled routine first. Other routines, Light Day and an empty workout remain available. An active draft always takes precedence. Planning does not change weekly goals or log a workout.
 

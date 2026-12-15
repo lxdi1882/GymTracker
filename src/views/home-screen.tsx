@@ -1,5 +1,7 @@
 import type { Routine } from '../routines';
 import type { WeeklyRoutine } from '../weekly-routine';
+import { homeStats } from './home-stats';
+import { GymCat } from './gym-cat';
 import { TrainingHome } from './training-home';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { isLoaded, loadAsync } from 'expo-font';
@@ -20,7 +22,7 @@ import type { TrainingLevel } from '../ranking/ranking';
 import { defaultProfile, type Profile, type ProfileAction } from '../training-profile';
 import { WeeklyCheckIn } from './profile-screen';
 import { ComicPanelGutter, ComicSpread } from './comic-art';
-import { HomeProfile } from './home-profile';
+import { AnimatedCircle, HomeProfile } from './home-profile';
 import { workoutWeek, type WeeklyWorkouts } from '../weekly-workouts';
 import { HeatmapToggle, MuscleHeatmapCard } from './muscle-heatmap-card';
 import { trainingCoverageStatus } from './training-plan-ui';
@@ -31,14 +33,12 @@ const dateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'nu
 const homeDateFormat = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 const weekdays = new Intl.DateTimeFormat(undefined, { weekday: 'narrow' });
 const countFormat = new Intl.NumberFormat();
-const compactVolumeFormat = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 const spokenDay = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
 const heatmapRanges = [{ value: 'week', label: 'This week' }, { value: 'today', label: 'Today' }] as const;
 const comicWorkoutArtwork = require('../../assets/last-rep-clank.png');
 const dotMatrixFont = 'GymTrackerDots';
 const monoFont = Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' });
 const roundedFont = Platform.select({ ios: 'Arial Rounded MT Bold', android: 'sans-serif', default: 'ui-rounded, system-ui, sans-serif' });
-const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 const calendarRingRadius = 21;
 const calendarRingLength = 2 * Math.PI * calendarRingRadius;
 
@@ -216,7 +216,7 @@ function ClassicHome({ onPlanWeek, onRecords, weeklyRoutine, scheduledRoutine, v
           onPress={onWorkout} style={[styles.start, newspaper && styles.printStart, comic && styles.comicStart,
             daylight && styles.daylightStart]}
           pressCorners={newspaper || comic ? undefined : [28, 16]}>
-          {!comic && <MaterialCommunityIcons name="dumbbell" size={25} color={startInk} accessible={false} />}
+          {!comic && <View style={styles.cat}><GymCat active={visible} /></View>}
           <View style={styles.copy}>
             <Text style={[styles.startText, comic && styles.comicAction, daylight && styles.daylightAction]}>{draft ? 'Resume workout' : 'Start workout'}</Text>
             {draft && (
@@ -239,7 +239,7 @@ function ClassicHome({ onPlanWeek, onRecords, weeklyRoutine, scheduledRoutine, v
       </Reveal>
 
       <HomeShortcut icon="calendar-sync" title="Weekly routine" onPress={onPlanWeek}
-        description={scheduledRoutine?.name ?? (weeklyRoutine.some(Boolean) ? 'Rest today' : 'Plan your week')} />
+        description={scheduledRoutine ? 'Today · ' + scheduledRoutine.name : weeklyRoutine.some(Boolean) ? 'Rest today' : 'Plan your week'} />
       <HomeShortcut icon="trophy-outline" title="Personal records" onPress={() => onRecords()} />
 
       <View style={[styles.lastWorkout, styles.weekSummary, newspaper && styles.printColumn, comic && styles.comicPanel]}>
@@ -249,21 +249,13 @@ function ClassicHome({ onPlanWeek, onRecords, weeklyRoutine, scheduledRoutine, v
         </Text>
         {recap ? (
           <View style={styles.weekStats}>
-            <View style={styles.weekStat}>
-              <Text style={[styles.weekValue, weeklyNumber]} accessibilityLabel={formatWeight(recap.training.volumeKg, unit)}>
-                {formatWeight(recap.training.volumeKg, unit, compactVolumeFormat)}
-              </Text>
-              <Text style={[styles.detail, styles.weekCentered]}>Volume</Text>
-            </View>
-            <View style={styles.weekStat}>
-              <Text style={[styles.weekValue, weeklyNumber, (dotMatrix || dusk) && styles.accentValue,
-                daylight && styles.daylightRecord]}>{countFormat.format(recap.progress.recordCount)}</Text>
-              <Text style={[styles.detail, styles.weekCentered]} accessibilityLabel="Personal records">PRs</Text>
-            </View>
-            <View style={styles.weekStat}>
-              <Text style={[styles.weekValue, weeklyNumber]}>{countFormat.format(recap.training.workingSets)}</Text>
-              <Text style={[styles.detail, styles.weekCentered]}>Sets</Text>
-            </View>
+            {homeStats(recap, unit).map(({ label, value, spoken }) => (
+              <View key={label} style={styles.weekStat}>
+                <Text style={[styles.weekValue, weeklyNumber, label === 'PRs' && (dotMatrix || dusk) && styles.accentValue,
+                  label === 'PRs' && daylight && styles.daylightRecord]} accessibilityLabel={spoken}>{value}</Text>
+                <Text style={[styles.detail, styles.weekCentered]}>{label}</Text>
+              </View>
+            ))}
           </View>
         ) : <Text style={[styles.detail, styles.weekCentered]}>{progressFailed ? 'Couldn’t load weekly stats.' : 'Loading…'}</Text>}
       </View>
@@ -279,7 +271,7 @@ function ClassicHome({ onPlanWeek, onRecords, weeklyRoutine, scheduledRoutine, v
         splitComicPage && styles.comicShortcutStrip]}>
         <HomeShortcut icon="chart-line" title="Graphs" onPress={onGraphs} tile={splitComicPage ? 'blue' : undefined} />
         {!splitComicPage && <View style={styles.divider} />}
-        <HomeShortcut icon="target" title="Weekly muscle goals" tile={splitComicPage ? 'yellow' : undefined}
+        <HomeShortcut icon="target" title="Weekly goals" tile={splitComicPage ? 'yellow' : undefined}
           description={trainingCoverageStatus(trainingPlan, trainingPlanFailed)} onPress={onMuscleGoals} />
         {!splitComicPage && <View style={styles.divider} />}
         <HomeShortcut icon="chart-donut" title="Muscle split" onPress={onMuscleSplit} tile={splitComicPage ? 'paper' : undefined} />
@@ -329,7 +321,7 @@ function CalendarGoalRing({ count, goal, visible, compact, fontScale }: {
       style={[styles.calendarRing, { width: size, height: size }]}>
       <Svg width={size} height={size} viewBox="0 0 48 48" style={StyleSheet.absoluteFill}>
         <Circle cx={24} cy={24} r={calendarRingRadius} stroke={colors.outlineVariant} strokeWidth={3} fill="none" />
-        <AnimatedCircle cx={24} cy={24} r={calendarRingRadius} origin="24, 24" rotation={-90}
+        <AnimatedCircle cx={24} cy={24} r={calendarRingRadius} transform="rotate(-90 24 24)"
           stroke={colors.primary} strokeLinecap="round" strokeWidth={3} fill="none"
           strokeDasharray={[calendarRingLength, calendarRingLength]}
           strokeDashoffset={progress.interpolate({ inputRange: [0, 1], outputRange: [calendarRingLength, 0] })}
@@ -387,6 +379,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
     paddingHorizontal: 11, paddingVertical: 4, borderRadius: 10 },
   duskDateRow: { alignSelf: 'flex-start', borderBottomWidth: 1, borderColor: colors.primary, paddingBottom: 4 },
   duskDate: { color: colors.primary, letterSpacing: 0.35 },
+  cat: { width: 52, aspectRatio: 240 / 226, backgroundColor: '#FFF9E9', borderRadius: 20 },
   start: { minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16,
     paddingVertical: 10, borderRadius: 28, backgroundColor: colors.primary, boxShadow: depth.raised },
   copy: { flex: 1, minWidth: 0, gap: 3 },
@@ -423,7 +416,7 @@ const useStyles = createThemedStyles(({ colors, depth }) => StyleSheet.create({
   lastWorkout: { borderRadius: 24, backgroundColor: colors.surfaceContainer, boxShadow: depth.compact },
   weekSummary: { padding: 14, gap: 9 },
   weekStats: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 8 },
-  weekStat: { flexGrow: 1, flexBasis: 0, minWidth: 66, alignItems: 'center', gap: 2 },
+  weekStat: { flexGrow: 1, flexBasis: '41%', minWidth: 80, alignItems: 'center', gap: 2 },
   weekCentered: { textAlign: 'center' },
   weekValue: { color: colors.onSurface, fontSize: 20, fontWeight: '800', fontVariant: ['tabular-nums'], textAlign: 'center' },
   dotWeekTitle: { fontFamily: monoFont, fontSize: 13, letterSpacing: 1, textTransform: 'uppercase' },

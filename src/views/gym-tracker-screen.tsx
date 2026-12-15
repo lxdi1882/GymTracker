@@ -41,8 +41,8 @@ import { HistoryScreen } from './history-screen';
 import { MuscleSplitScreen } from './muscle-split-screen';
 import { ProfileScreen } from './profile-screen';
 import { ActivityScreen } from './profile-showcase';
-import { SettingsScreen } from './settings-screen';
-import { WeeklyMuscleGoalsScreen } from './training-plan-ui';
+import { SettingsScreen, WeeklyWorkoutGoal } from './settings-screen';
+import { MuscleGoalSettings, WeeklyMuscleGoalsScreen } from './training-plan-ui';
 import { ProgressScreen } from './progress-screen';
 import type { MachinePicker } from './machine-options';
 import type { MachineLoadPreferences } from './machine-load-choice';
@@ -61,7 +61,7 @@ import { useGymTrackerViewModel } from '../view-models/use-gym-tracker-view-mode
 import { parseWorkoutNotificationTarget, supportsWorkoutNotifications, syncWorkoutNotification, workoutNotificationSet } from '../workout-notifications';
 
 const tabs = ['home', 'history', 'profile'];
-const titles = { home: 'Home', workout: 'Workout', 'muscle-split': 'Muscle split', 'muscle-goals': 'Weekly muscle goals',
+const titles = { home: 'Home', workout: 'Workout', 'muscle-split': 'Muscle split', 'muscle-goals': 'Weekly goals',
   history: 'History', records: 'Personal records', activity: 'Training activity', graphs: 'Graphs', 'graph-exercises': 'Exercises', 'graph-bodyweight': 'Bodyweight', 'graph-check-in': 'Sleep & Energy',
   progress: 'Exercise graph', profile: 'Profile', settings: 'Settings' };
 const hiddenScene = Platform.OS === 'web' ? { opacity: 0, visibility: 'hidden' as const } : { opacity: 0 };
@@ -556,7 +556,12 @@ function GymTrackerContent({ app }: { app: ReturnType<typeof useAppPreferences> 
                       ) : route.tab === 'muscle-split' ? (
                         <MuscleSplitScreen catalog={catalog} revision={historyRevision} />
                       ) : route.tab === 'muscle-goals' ? (
-                        <WeeklyMuscleGoalsScreen plan={trainingPlan} failed={trainingPlanFailed} onRetry={retryTrainingPlan} />
+                        <>
+                          <WeeklyWorkoutGoal summary={weeklyWorkouts} failed={weeklyWorkoutsFailed}
+                            onRetry={retryWeeklyWorkouts} onChange={changeWeeklyWorkoutGoal} />
+                          <MuscleGoalSettings plan={trainingPlan} failed={trainingPlanFailed} onRetry={retryTrainingPlan} onGoal={changeGoal} />
+                          <WeeklyMuscleGoalsScreen plan={trainingPlan} failed={trainingPlanFailed} onRetry={retryTrainingPlan} />
+                        </>
                       ) : route.tab === 'workout' ? (
                         activeRoutine && (
                           <RoutineWorkout active={activeRoutine} draft={draft} catalog={catalog} busy={busy || app.saving} editor={editor} machineLoad={machineLoad}

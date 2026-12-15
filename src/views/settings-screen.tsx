@@ -213,7 +213,7 @@ function PreferenceSwitch({ label, description, checked, disabled, onPress }: {
   );
 }
 
-function WeeklyWorkoutGoal({ summary, failed, onRetry, onChange }: {
+export function WeeklyWorkoutGoal({ summary, failed, onRetry, onChange }: {
   summary?: WeeklyWorkouts;
   failed: boolean;
   onRetry: () => void;

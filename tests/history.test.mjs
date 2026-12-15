@@ -470,3 +470,13 @@ test('muscle report groups arm heads and compares working-set shares over two eq
     ['Abductors', 'Arms', 'Adductors', 'Glutes']);
 
 });
+
+test('Home uses the same time, volume estimates, units and working set totals in both themes', async () => {
+  const { homeStats } = await import('../src/views/home-stats.ts');
+  const progress = { recordCount: 2 };
+  const training = { durationSeconds: 4140, estimatedVolume: true, volumeKg: 1000, workingSets: 5 };
+  const stats = homeStats({ training, progress }, 'kg');
+  assert.deepEqual(stats.map(item => item.value), ['1h 9m', '≈1K kg', '5', '2']);
+  assert.equal(homeStats({ training, progress }, 'lb')[1].value, '≈2.2K lb');
+  assert.equal(homeStats({ training: { ...training, durationSeconds: 10 }, progress }, 'kg')[0].value, '<1 min');
+});
